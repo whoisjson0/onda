@@ -1,0 +1,116 @@
+// passes.onda: passes on cores (docs/LANGUAGE.md, section 11).
+use system
+
+var near: [float] = []
+var seen_at: [int] = [0 for i in 0..10]
+var hits: [int] = []
+var most_: [float] = [0.0]
+var long_sum: [long] = [long(0)]
+let rows = 16
+let table = [i * 2 for i in 0..64]
+
+pass shade[x, y](k: float) -> float on cores = smooth(0, k, near[y * 64 + x])
+pass place[x, y]() -> int on cores = y * 1000 + x
+pass cube[x, y, z]() -> int on cores = z * 10000 + y * 100 + x
+pass row[i](xs: [int], by: int) -> int on cores = xs[i] * by + table[i % 64]
+pass count[x, y]() on cores { sum(&seen_at[int(near[y * 64 + x] * 9)], 1) }
+pass clear[band](var part: near by 64 * rows) on cores { for i in 0..part.count { part[i] = band } }
+pass bands[k](var a: near by 10, var b: hits by 3) on cores {
+  for i in 0..a.count { a[i] = k * 100 + i }
+  b[0] = k; b[2] = a.count
+}
+pass highest[i](xs: [float]) on cores { largest(&most_[0], xs[i]) }
+pass lowest[i](xs: [float]) on cores { smallest(&most_[0], xs[i]) }
+pass add_long[i]() on cores { sum(&long_sum[0], long(i) * i) }
+pass blur[i](old: [float], var here: near by 1) on cores {
+  let n = old.count
+  here[0] = old[max(i - 1, 0)] + old[i] + old[min(i + 1, n - 1)]
+}
+pass colours[x, y]() -> vec3 on cores { if x == y { return (1, 1, 1) } return (x, y, 0) }
+pass busy[i](times: int) -> float on cores {
+  var x = i * 1.0
+  for k in 0..times { x = sin(x) + i }
+  return x
+}
+fn total(xs: [int]) -> int = sum(xs)
+
+// = 12 | 0 1 2 3 1000 1001 | 2003
+export fn places() {
+  let a = place[4, 3]()
+  print("{a.count} | {a[0]} {a[1]} {a[2]} {a[3]} {a[4]} {a[5]} | {a[11]}")
+}
+// = 24 | 0 1 100 10000 20301
+export fn three_counts() {
+  let a = cube[2, 4, 3]()
+  print("{a.count} | {a[0]} {a[1]} {a[2]} {a[8]} {a[a.count - 1]}")
+}
+// = 200 | 0 5 10 | 995 142
+export fn rows_of_points() {
+  let xs = [i for i in 0..200]
+  let a = row[xs.count](xs, 5 - 2); let b = row[3](xs, 3)
+  print("{a.count} | {b[0]} {b[1]} {b[2]} | {row[200](xs, 5)[199] - row[200](xs, 0)[199]} {table[199 % 64 + 64 - 64]  * 10 + 2}")
+}
+// = 2304 | 0 | 1 0.5
+export fn frames() {
+  near = [(i % 64) / 63.0 for i in 0..2304]
+  let s = shade[64, 36](.5)
+  near = [.25 for i in 0..2304]
+  print("{s.count} | {s[0]} | {s[63]} {shade[64, 36](k: .5)[2000]}")
+}
+// = 2304 | 1152 1152
+export fn counts() {
+  near = [(i % 2) / 2.0 for i in 0..2304]
+  seen_at = [0 for i in 0..10]
+  count[64, 36]()
+  print("{total(seen_at)} | {seen_at[0]} {seen_at[4]}")
+}
+// = 0 1 2 2 | 2100
+export fn parts() {
+  near = [9 for i in 0..2100]
+  clear[3]()
+  print("{near[0]} {near[1024]} {near[2048]} {near[2099]} | {near.count}")
+}
+// = 0 9 109 200 204 | 0 7 10 1 7 10 2 7 5
+export fn parts_of_two_lists() {
+  near = [1 for i in 0..25]; hits = [7 for i in 0..9]
+  bands[3]()
+  print("{near[0]} {near[9]} {near[19]} {near[20]} {near[24]} | {join(["{h}" for h in hits], " ")}")
+}
+// = 99 | -5
+export fn most_and_least() {
+  let xs = [(i * 37 % 100) - 0.0 for i in 0..1000]
+  most_ = [-1000.0]; highest[1000](xs)
+  let high = most_[0]
+  most_ = [1000.0]; lowest[1000]([x - 5 for x in xs])
+  print("{high} | {most_[0]}")
+}
+// = 333332833333500000
+export fn long_sums() {
+  long_sum = [0]
+  add_long[1000001]()
+  print("{long_sum[0] - 1000000000000}")
+}
+// = 1 3 6 9 | 7
+export fn old_and_new() {                          // the pass reads the picture as it was before
+  near = [0, 1, 2, 3, 4]
+  blur[5](near)
+  print("{near[0]} {near[1]} {near[2]} {near[3]} | {near[4] - 4}")
+}
+// = (1, 1, 1) (1, 0, 0) (0, 1, 0)
+export fn vectors() { let c = colours[2, 2](); print("{c[0]} {c[1]} {c[2]}") }
+// = 0 | 0
+export fn over_nothing() { let a = place[0, 5](); near = []; clear[0](); print("{a.count} | {near.count}") }
+// = 10000 true
+export fn the_same_as_alone() {
+  let a = busy[10000](20); var same = true
+  for i in 0..10000 { if a[i] != busy_alone(i, 20) { same = false } }
+  print("{a.count} {same}")
+}
+fn busy_alone(i, times: int) -> float { var x = i * 1.0; for k in 0..times { x = sin(x) + i } return x }
+// stop +2: a pass cannot run over fewer than 0 points
+export fn fewer_than_nothing() {
+  var n = -1
+  print("{place[n, 4]().count}")
+}
+// stop in row: there is no [3]: the list has 3, counted from 0
+export fn place_beyond_in_a_point() { let a = row[4]([1, 2, 3], 1); print("{a.count}") }

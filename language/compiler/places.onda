@@ -1,0 +1,218 @@
+// places.onda: places that change, and those that are looked at meanwhile. One place under two names at once
+// would make a film depend on how it is worked out, so it is refused.
+use system
+
+struct Touch {                    // a place: a name, and the way from it: xs[2].size
+  local, top: int = 0             // in locals or in decls
+  way: [int] = []                 // a field is -(its word), a known place in a list its number + 1, else 0
+  node: int = 0
+  part: int = 0                   // of lent(): the value that shows it in a new one: xs in [xs, ys] or
+                                  // Nest(xs)
+}
+var touched: [Touch] = []         // all places that something changed, in order
+var called: [int] = []            // all functions that were called or handed over, in order: in decls; one
+                                  // that was handed over itself: minus its number in locals
+
+fn root_of(n: int) -> int {                       // the name with which a place begins
+  var r = n
+  while nodes[r].kind in [.field, .place] { r = nodes[r].a }
+  return r
+}
+fn way_of(n: int) -> [int] {
+  let k = nodes[n].kind
+  if k == .field { return way_of(nodes[n].a) + [-nodes[n].word] }
+  if k != .place { return [] }
+  let b = nodes[n].b; let i = known_whole(b)
+  return way_of(nodes[n].a) + [i.known && i.whole >= 0 && i.whole < 2147483647 ? int(i.whole) + 1 : 0]
+}
+fn touch_of(n: int) -> Touch {
+  let r = root_of(n); let d = nodes[r].decl
+  if nodes[r].kind != .name { return Touch(node: n) }
+  return Touch(nodes[r].means == .local ? d : 0, nodes[r].means == .top ? d : 0, way_of(n), n)
+}
+fn may_be_same(p, q: Touch) -> bool {             // could one of the two hold the other?
+  if p.local != q.local || p.top != q.top || p.local + p.top == 0 { return false }
+  for i in 0..min(p.way.count, q.way.count) {
+    if p.way[i] != q.way[i] && p.way[i] != 0 && q.way[i] != 0 { return false }
+  }
+  return true
+}
+// The places that a value is only a view of. What is worked out anew has none: f(x), a + b, [x for ...],
+// "{a}". A list or a struct that is written out on the spot is new, but what stands in it may show such a
+// place.
+fn lent(n: int) -> [Touch] {
+  let d = nodes[n]; let r = root_of(n)
+  if d.kind == .lend { return lent(d.a) }
+  if d.kind == .choice { return lent(d.b) + lent(d.c) }
+  if d.kind == .list || is_struct_made(n) { return lent_by_parts(n) }
+  if r != n && nodes[r].kind != .name {           // picked out of such a value: (a ? xs : ys)[0], [xs, ys][i]
+    return [Touch(v.local, v.top, v.part > 0 ? v.way : v.way + way_of(n), v.node, v.part) for v in lent(r)]
+  }
+  if !(d.kind in [.name, .field, .place]) { return [] }
+  let t = touch_of(n)
+  return t.local + t.top > 0 ? [t] : []
+}
+fn is_struct_made(n: int) -> bool =
+  nodes[n].kind == .call && nodes[n].means == .top && decls[nodes[n].decl].kind == .struct_
+fn lent_by_parts(n: int) -> [Touch] {
+  var all: [Touch] = []
+  for e in nodes[n].kind == .list ? kids_of(n) : values_of_struct(n) {
+    let t = nodes[e].type
+    if !may_be_long(t) && form_of(t) != .fixed { continue }            // a number is copied anyway
+    for v in lent(e) { all += [Touch(v.local, v.top, v.way, v.node, v.part > 0 ? v.part : e)] }
+  }
+  return all
+}
+fn values_of_struct(n: int) -> [int] {            // Nest(xs): also of the fields that are left out
+  let d = nodes[n].decl; var all = [nodes[p].b for p in kids_of(decls[d].node)]
+  for k in kids_of(n) { if nodes[k].which < all.count { all[nodes[k].which] = nodes[k].b } }
+  return all
+}
+// Something changes what v shows. Inside a new value it is copied then; else it is a mistake, and the answer
+// is false.
+fn is_copied(v: Touch) -> bool {
+  if v.part > 0 { nodes[v.part].copy = true }
+  return v.part > 0
+}
+// Does something that changed (touched[from..to]) lie in what is looked at?
+fn clash(n: int, views: [Touch], from, to: int, how: text) {
+  for v in views {
+    for i in from..to {
+      if touched[i].node == v.node || !may_be_same(v, touched[i]) || is_copied(v) { continue }
+      tell_clash(n, v.node, touched[i].node, how)
+      return
+    }
+  }
+}
+fn tell_clash(n, seen_one, changed: int, how: text) {
+  let a = shown_place(seen_one, ".."); let b = shown_place(changed, "..")
+  if nodes[n].kind == .set && nodes[n].sign != .becomes {              // n += f(), and f changes n
+    let sign = spelled_as(nodes[n].sign); let let__ = "{spelled_as(.let_)} c {spelled_as(.becomes)} ..."
+    tell_node(n, "what stands behind {sign} changes {b}, too. \
+      Work it out before: {let__}; {shown_place(nodes[n].a, "..")} {sign} c")
+    return
+  }
+  let what = how == "while" ? "while {a} is in use here, {b} changes" : "one call uses {a} and changes {b}"
+  tell_node(n, "{what}: that may be the same place. Copy one first: {spelled_as(.let_)} c = ...")
+}
+fn shown_place(n: int, other: text) -> text {     // as it is written, other for what is no place
+  let d = nodes[n]
+  if d.kind == .name { return name_of(d.word) }
+  if d.kind == .lend { return shown_place(d.a, other) }
+  if d.kind == .field { return "{shown_place(d.a, "..")}.{name_of(d.word)}" }
+  if d.kind != .place { return other }
+  let i = nodes[d.b].kind == .number ? name_of(nodes[d.b].word) : shown_place(d.b, "..")
+  return "{shown_place(d.a, "..")}[{i}]"
+}
+
+// A place that is changed or handed over with &. Tells if it cannot be.
+fn change(n: int, how: text, meets: bool = false) -> bool {
+  let r = root_of(n); let d = nodes[r].decl; let name = name_of(nodes[r].word)
+  if nodes[r].type == wrong_type && nodes[r].means == .no_meaning || is_only_read(n) { return false }
+  touched += [touch_of(n)]
+  if nodes[r].kind != .name { tell_node(n, "only a {spelled_as(.var_)} can be {how}"); return false }
+  if nodes[r].means == .local {
+    if locals[d].changes || locals[d].type == wrong_type { return true }
+    tell_node(n, "{name} keeps its value. {why_it_stays(d)}")
+    return false
+  }
+  if nodes[r].means == .top && decls[d].kind == .top_var {
+    if stays_in_c(d) {
+      tell_node(n, "{name} keeps its value: it is an {spelled_as(.extern_)} {spelled_as(.let_)}. \
+        What changes is an {spelled_as(.extern_)} {spelled_as(.var_)}")
+      return false
+    }
+    if !meets { pieces[now.piece].changes += [Read(d, n)] }
+    return true
+  }
+  if nodes[r].means == .top && decls[d].kind == .dial {
+    tell_node(n, "{name} is a dial: it is set by film, mood and shot, once, and only read elsewhere")
+  } else if nodes[r].means == .top && decls[d].kind == .top_let && !film.system {
+    tell_node(n, "{name} is worked out once and keeps its value. \
+      What changes is a {spelled_as(.dial)}, set by the shots, or a {spelled_as(.var_)} inside a function")
+  } else if nodes[r].means == .top && decls[d].kind == .ink_name {
+    tell_node(n, "{name} is an ink: its colours stand in the looks")
+  } else { tell_node(n, "{name} cannot be changed") }
+  return false
+}
+fn stays_in_c(d: int) -> bool = nodes[node_of(d)].sign == .let_        // extern let; d: a .top_var
+fn is_only_read(n: int) -> bool {                 // is something on the way to n only read?
+  var k = n
+  while nodes[k].kind in [.field, .place] {
+    let why = why_only_read(k, form_of(nodes[nodes[k].a].type))
+    if why != "" { tell_node(n, why); return true }
+    k = nodes[k].a
+  }
+  return false
+}
+fn why_only_read(k: int, f: Form) -> text {       // f: of what the step k leads into; "": it may change
+  let part = shown_place(k, "this"); let adds = spelled_as(.adds)
+  if nodes[k].kind == .field && nodes[k].means == .field {
+    let s = decls[nodes[k].decl].node
+    if leads_away(kid(s, nodes[k].which)) {
+      return "{part} leads to what lies elsewhere in C, and that is only read here"
+    }
+    for run in kids_of(s) {                       // tris: [Tri; n_tris]
+      let count = nodes[nodes[nodes[run].a].b]
+      if count.means == .field && count.which == nodes[k].which {
+        return "{part} says how many {name_of(nodes[run].word)} there are in C, and is only read here"
+      }
+    }
+  }
+  if nodes[k].kind == .field && nodes[k].means == .piece_of && nodes[k].sign == .count {
+    let more = f == .table ? "A table grows with every new key"
+      : f == .text ? "A text grows with {adds} \"...\"" : "A list grows with {adds} [x]"
+    return "{part} is only read. {more}{(f == .table ? "" : "; its beginning is x[0{spelled_as(.up_to)}n]")}"
+  }
+  if f == .text { return "the letters of a text do not change: make a new one, \"\{a}\{b}\"" }
+  if f == .ink {
+    return "{part} comes from the look of the shot and is only read. \
+      A colour of your own: {spelled_as(.var_)} c = {part}"
+  }
+  return f == .look ? "{part} is only read. \
+    Other colours stand in a look of their own at the top: {spelled_as(.look)} NAME \{ ... }" : ""
+}
+fn why_it_stays(l: int) -> text {
+  let n = locals[l].node
+  if locals[l].carried_by > 0 { return "It is a value of the part" }
+  if nodes[n].sign == .for_ { return "{spelled_as(.for_)} sets it anew in every round" }
+  if nodes[n].sign == .in_ { return "It is a copy; to change the list write list[i] = ..." }
+  if nodes[n].sign == .text {
+    return "It is a copy. Put the new text together: out {spelled_as(.adds)} {name_of(locals[l].word)}"
+  }
+  return "To change it, declare it with {spelled_as(.var_)}"
+}
+
+// ---- the same through functions that change something at the top: known only when all bodies are read ----
+struct Later {
+  node: int
+  seen: [int]                     // the values that are looked at meanwhile
+  changed: [int]                  // the places that are handed over with &
+  calls: [int]                    // as in called: the functions that run meanwhile
+  whole: bool                     // also what only the points of a pass change
+}
+var later: [Later] = []
+struct Walk { node, over, from, to: int }         // a loop over a list, and what its body called
+var walks: [Walk] = []
+
+fn since(calls: int) -> [int] = called[calls..called.count]
+fn watch(n: int, seen, changed, calls: [int], whole: bool = false) {
+  if calls.count > 0 && seen.count + changed.count > 0 { later += [Later(n, seen, changed, calls, whole)] }
+}
+fn stays_in_use(n, e, from: int, calls: [int]) {  // the value of e, while what stands beside it is worked out
+  if form_of(nodes[e].type) in [.list, .text] {
+    clash(n, lent(e), from, touched.count, "while")
+    watch(n, [e], [], calls)
+  }
+}
+fn tops_in(seen: [int]) -> [Touch] {              // the vars of the top that these values show
+  var some: [Touch] = []
+  for e in seen { for t in lent(e) { if t.top > 0 && decls[t.top].kind == .top_var { some += [t] } } }
+  return some
+}
+fn note_walk(n, over, from, calls: int) {         // for x in over: a copy, if the body changes it
+  for v in lent(over) {
+    for i in from..touched.count { if may_be_same(v, touched[i]) && !is_copied(v) { nodes[n].copy = true } }
+  }
+  if calls < called.count { walks += [Walk(n, over, calls, called.count)] }
+}

@@ -1,0 +1,43 @@
+# What engine/onda.h has and a film in Onda calls otherwise or does not have, and why. All else
+# stands by its own name in language/own/film.onda or shapes.onda. "tests/language.sh hut" compares:
+# "<" is a name that is missing there and here, ">" one that is here though it is not missing.
+Cam.F Cam.R Cam.U Cam.f  ahead, right, up, zoom
+Course.width  spot.width
+Film.begin  no need: nothing is kept from one frame to the next
+Film.ground Film.path Film.scenery Film.world Film.casters Film.over Film.light  blocks of the film
+Film.haze  haze_range
+Film.looks Film.materials Film.shots  each is declared by itself
+Film.n_looks Film.n_materials Film.n_shots  the compiler counts them
+Film.sound  missing: only a film in C has sound
+Flare.at  p
+Frame.clock  shot.start + t
+Frame.ink  the inks by their names
+Frame.layer  layer n { ... }
+Frame.scene  the engine's own
+Frame.u Frame.e Frame.seconds Frame.n Frame.pass  shot.u, .e, .length, .frame, .pass
+Ground.height Ground.kind Ground.hole Ground.lie Ground.n_lies  functions in ground { }
+Look.ink Look.band Look.sun Look.haze Look.under Look.lit  the lines of look { }
+Material.name Material.flags Material.seed  the name behind the word material; traits; its number, else its name
+Part.mat Part.flags  material, traits
+Path.x Path.y Path.bed  path_x, path_y and bed in ground { }
+Plan.cam  cams
+Shot.name Shot.seconds Shot.scene  shot "Name" 8s { }
+Shot.hold Shot.take  settings of a shot
+Shot.id  missing: a shot is known by its place in the film
+Sky.band Sky.disc Sky.disc_size Sky.ring  sky, sun_colour, sun_size, rings
+Sky.cloud Sky.drift Sky.turn  cloud_light and cloud_dark, cloud_drift, star_turn
+Spot.nl Spot.jn  light, luck
+Spot.glow Spot.plain Spot.fade FADES  settings of a material
+Streaks.count Streaks.c Streaks.fade  what draw_streaks() takes
+Streaks.radius Streaks.keep_w Streaks.keep_h  the same
+V.x V.y V.z  vec3 and colour
+GRAIN_X GRAIN_Y GRAIN_PATH  .x, .y, .path
+GROUND SKY  the ground is material 1; the sky has none
+ROUND  .soft
+STRAIGHT EASED SMOOTH tween()  keys()
+camera() use_look()  camera = Camera(...), look = ...
+lathe()  revolve() with unrolled: true
+scatter()  cells()
+group_begin() group_end()  group (x, z) { ... }
+v3() add() sub() mul() mulv() mad()  (x, y, z) and + - *
+clamp() cross() dot() floori() len() lerp() mix() norm() smooth()  words of the language itself

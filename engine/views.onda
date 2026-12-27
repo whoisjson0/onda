@@ -1,0 +1,149 @@
+// views.onda: the camera over a whole shot: what it ever sees, and how near it comes.
+use system
+
+let plan_cams = 13                                // PLAN_CAMS of internal.h
+let missed = 3.0                                  // metres: nearer things may slip by between two views
+// The plan's cameras, and behind them more, where it turns or passes too much between two.
+var views: [Eye] = []
+// The whole way, for a take: 13 cameras are too few for minutes. Every quarter of a second, or for more
+// than four minutes 1024 times. Straight between them. Empty where the plan has to do.
+var route: [Eye] = []
+// From one camera of the route to the next, with what every place asks of it.
+struct Leg {
+  step: vec3; l, gone: float      // the way, its length squared and its length
+  least, most: float              // of the zooms at both ends
+  turn: float                     // how far a thing may move in the picture on the way, and a little for
+                                  // camera shake
+}
+var legs: [Leg] = []
+// How far the camera has come at each camera of the route. Between two pieces no distance changes by more
+// than the way between them, so what is much too far spares all pieces that follow soon after.
+var come: [float] = []
+var widest_zoom = 1.0                             // of all cameras of the route
+
+fn are_far_apart(a, b: Eye) -> bool {
+  let narrow = min(min(a.lens.cx, a.lens.cy) / a.lens.zoom, min(b.lens.cx, b.lens.cy) / b.lens.zoom)
+  if dot(a.ahead, b.ahead) < cos(atan(narrow)) { return true }
+  let step = b.o - a.o
+  return len(step + a.ahead * -dot(step, a.ahead)) > 2 * narrow * missed
+}
+fn view_between(f, make: long, a: Eye, ua: float, b: Eye, ub: float, halvings: int) {
+  if halvings == 0 || !are_far_apart(a, b) { return }
+  let u = (ua + ub) / 2; let c = cam_at(f, make, u)
+  views += [c]
+  view_between(f, make, a, ua, c, u, halvings - 1)
+  view_between(f, make, c, u, b, ub, halvings - 1)
+}
+// make: gives the camera at a share of the shot, handed on.
+export fn look_ahead(f, make: long, plan: [Eye; 13]) {
+  views = []
+  for c in plan { views += [c] }
+  if is_early() { return }
+  for i in 0..plan_cams - 1 { view_between(f, make, plan[i], i / 12.0, plan[i + 1], (i + 1) / 12.0, 6) }
+}
+export fn follow(f, make: long, seconds: float) { // 0 seconds: no route
+  let count = seconds > 0 ? int(clamp(ceil(seconds * 4) + 1, 2, 1024)) : 0
+  route = []
+  for i in 0..count { route += [cam_at(f, make, i / float(count - 1))] }
+  legs = []
+  for i in 0..route.count - 1 {
+    let a = route[i]; let b = route[i + 1]; let step = b.o - a.o; let l = dot(step, step)
+    legs += [Leg(step, l, sqrt(l), min(a.lens.zoom, b.lens.zoom), max(a.lens.zoom, b.lens.zoom),
+      len(b.ahead - a.ahead) + len(b.right - a.right) + abs(b.lens.zoom / a.lens.zoom - 1) + .06)]
+  }
+  come = [0.0]; widest_zoom = 0
+  for w in legs { come += [come[come.count - 1] + w.gone]; widest_zoom = max(widest_zoom, w.most) }
+}
+
+export fn is_ever_seen(p: vec3, r: float) -> bool {
+  for c in views { if is_in_view(c, p, r) { return true } }
+  return false
+}
+
+// From which pieces of the route might something in this ball be seen, from .. to metres away at a zoom
+// of 1? Only those in `among` are asked.
+fn all_pieces() -> [int] = [i for i in 0..route.count - 1]
+fn pieces_near(among: [int], p: vec3, r, from, to: float) -> [int] {
+  var found: [int] = []; var spared = 0.0
+  for i in among {
+    if come[i + 1] < spared { continue }
+    let away = away_from(i, p)
+    if away - r > to * legs[i].most { spared = spared_until(i, away - r - to * widest_zoom); continue }
+    if is_piece_near(i, p, away, r, from) { found += [i] }
+  }
+  return found
+}
+fn is_any_near(among: [int], p: vec3, r, from, to: float) -> bool {
+  var spared = 0.0
+  for i in among {
+    if come[i + 1] < spared { continue }
+    let away = away_from(i, p)
+    if away - r > to * legs[i].most { spared = spared_until(i, away - r - to * widest_zoom); continue }
+    if is_piece_near(i, p, away, r, from) { return true }
+  }
+  return false
+}
+// How far a place is from a piece of the route.
+fn away_from(i: int, p: vec3) -> float {
+  let w = legs[i]; let q = p - route[i].o
+  return len(q - w.step * (w.l > 1e-4 ? clamp(dot(q, w.step) / w.l, 0, 1) : 0))
+}
+// Pieces that end before this are too far, too, if piece i is by this much. A little is left for rounding,
+// more after a long way: come is a sum of up to 1024.
+fn spared_until(i: int, much: float) -> float = come[i] * .9999 + much * .999 - .05
+fn is_piece_near(i: int, p: vec3, away, r, from: float) -> bool {
+  let w = legs[i]
+  if away + r + w.gone < from * w.least { return false }
+  return is_in_view(route[i], p, r + w.gone + w.turn * (away + w.gone))
+}
+
+// The closest the camera ever comes to a place, from above. Its cameras are joined by straight lines.
+export fn nearest(x, z: float) -> float {
+  var least = 1e18
+  if route.count == 0 {
+    for i in 0..plan_cams {
+      least = min(least, across(views[i].o, views[min(i + 1, plan_cams - 1)].o, x, z))
+    }
+    return sqrt(least)
+  }
+  // a first look at every 16th camera, so that most pieces are too far from the start
+  for i in 0..div(route.count, 16) {
+    let c = route[i * 16].o
+    least = min(least, (x - c.x) * (x - c.x) + (z - c.z) * (z - c.z))
+  }
+  least = least * 1.001 + .01                     // so that rounding hides no piece from what follows
+  var spared = 0.0
+  for i in 0..route.count {
+    let last = i == route.count - 1
+    if come[last ? i : i + 1] < spared { continue }
+    let d = across(route[i].o, route[last ? i : i + 1].o, x, z)
+    if d > least { spared = spared_until(i, sqrt(d) - sqrt(least)) } else { least = d }
+  }
+  return sqrt(least)
+}
+// How far, squared, a place is from the straight way between two cameras, from above.
+fn across(c, next: vec3, x, z: float) -> float {
+  var qx = x - c.x; var qz = z - c.z
+  let ex = next.x - c.x; let ez = next.z - c.z; let l = ex * ex + ez * ez
+  let u = l > 1e-4 ? clamp((qx * ex + qz * ez) / l, 0, 1) : 0
+  qx -= ex * u; qz -= ez * u
+  return qx * qx + qz * qz
+}
+
+// stroke_size() of both/camera.onda, the smallest within r of a spot
+fn least_stroke(x, z, r: float) -> float {
+  var least = 1e9
+  for i in 0..plan_cams {
+    let c = views[i]; let ax = c.o.x; let az = c.o.z
+    var d = 0.0
+    if i < plan_cams - 1 {
+      let ex = views[i + 1].o.x - ax; let ez = views[i + 1].o.z - az; let l = ex * ex + ez * ez
+      let u = l > 1e-4 ? clamp(((x - ax) * ex + (z - az) * ez) / l, 0, 1) : 0
+      d = hypot(x - ax - ex * u, z - az - ez * u)
+    } else {
+      d = hypot(x - ax, z - az)
+    }
+    least = min(least, max(d - r, 4) / c.lens.zoom)
+  }
+  return least * stroke_unit()
+}

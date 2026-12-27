@@ -1,0 +1,100 @@
+// keys() against the engine's tween(), whose numbers keys.c prints, and round and round; sky_at()
+// against the sky that the engine draws. The film stops with a message if something is not right.
+film "Keys" { }
+ink stone
+look seven {
+  stone 1 1 1 | .5 .5 .5 | 0 0 0
+  sky 1 0 0 | 0 1 0 | 0 0 1 | 1 1 0 | 0 1 1 | 1 0 1 | 0 0 0
+  sun 1 1 1; haze .5 .5 .5; under .5 .5 .5
+}
+struct Same { stops: [vec2]; way: Between; x, value: float }
+let tide = [(0, 5.5), (1.9, 4), (3.1, 2.3), (5.4, -.4), (7.2, -2.3), (8.9, -2.3), (14.3, 4.2)]
+let jump = [(-1, 0), (1, 1), (1, -3), (1.5, -3), (2.25, 40)]
+let one = [(2, 7)]
+fn sure(good: bool, what: text) { if !good { stop("wrong: {what}") } }
+
+thing as_in_c() {
+  for s in from_c {
+    let got = keys(s.x, s.stops, way: s.way)
+    sure(got == s.value, "keys at {s.x}, {s.way}: {got}, and the engine has {s.value}")
+  }
+}
+// three rounds written out: the middle one is what `every` has to give
+let rounds = {
+  var all: [vec2] = []
+  for k in -1..2 { for p in tide { all += [(p.x + 16 * k, p.y)] } }
+  return all
+}
+thing round_and_round() {
+  for way in [Between.smooth, .eased, .straight] {
+    for i in 0..160 {
+      let want = keys(i * .1, rounds, way: way)
+      for more in [0, 16, -32] {
+        let got = keys(i * .1 + more, tide, 16, way)
+        sure(abs(got - want) < 1e-4, "{way} at {i * .1} + {more}: {got}, not {want}")
+      }
+    }
+  }
+  let wave = [(0, 3), (2, 6), (6, 0)]             // 1.5 more a second, before the join and after it
+  let before = (keys(8, wave, 8) - keys(7.99, wave, 8)) / .01
+  let after = (keys(.01, wave, 8) - 3) / .01
+  sure(abs(before - 1.5) < .02 && abs(after - 1.5) < .02, "a kink at the join: {before}, {after}")
+  for i in 0..80 {                                // a last stop that is the first again
+    sure(keys(i * .1, wave + [(8, 3)], 8) == keys(i * .1, wave, 8), "a closed round, at {i * .1}")
+  }
+  sure(keys(3, [], 8) == 0 && keys(9, one, 4) == 7, "no stop, and one")
+}
+thing at_the_seam() {                             // a jump where one round ends and the next begins
+  for rate in [24, 25, 30, 60] { for start in [0, .1, .2, .3, .7, 1.1, -3.3, 12.6] {
+    for long in [.5, 1, 1.7, 2.4, 4, 6, 7.7] { for way in [Between.smooth, .eased, .straight] {
+      let stops = [(start, -4), (start + long, 4)]
+      for i in 0..250 {
+        let got = keys(i / float(rate), stops, long, way)
+        sure(got >= -4 && got <= 4, "picture {i} of {rate} a second, {start} + {long}, {way}: {got}")
+      }
+    } }
+  } }
+  let up = [(.2, (0, -4, 0)), (4.2, (0, 4, 0))]; let there = keys(105 / 25.0, up, 4, .straight)
+  sure(abs(there.y) <= 4 && there.x == 0, "a place at the seam: {there}")
+}
+thing goes_on() {                                 // ends: .running, before, at and after its stops
+  for way in [Between.smooth, .straight] { for i in -100..200 {
+    let x = i / 25.0; let got = keys(x, [(.2, -4), (4.2, 4)], way: way, ends: .running)
+    sure(abs(got - (2 * (x - .2) - 4)) < 1e-4, "running on at {x}: {got}")
+  } }
+}
+
+// ---- the sky
+fn off(a, b: colour) -> float = abs(a.r - b.r) + abs(a.g - b.g) + abs(a.b - b.b)
+fn nearest(c: colour) -> int {                    // which of the seven bands is it?
+  var best = 0
+  for k in 1..7 { if off(c, sky[k]) < off(c, sky[best]) { best = k } }
+  return best
+}
+over {
+  if shot.number == 1 { return }
+  var drawn = [0 for k in 0..7]; var wanted = [0 for k in 0..7]
+  for y in 0..picture.h {
+    for x in 0..picture.w {
+      drawn[nearest(colour_at(x, y))] += 1; wanted[nearest(sky_at(ray_at(x, y)))] += 1
+    }
+  }
+  var lower = 0                                   // pixels by which the engine's bands end lower
+  for k in 0..6 {
+    lower += wanted[k] - drawn[k]
+    let angle = lower / float(picture.w) / cam.zoom           // it lets them wander by .025
+    sure(abs(angle) < (shot.number == 2 ? .025 : .004), "band {k} ends {angle} lower")
+  }
+}
+material Mirror 2 { traits = [.ownlight, .even, .noedge]; gap = 0; paint = sky_at(spot.p - cam.o) }
+let n = (0, 0, -1)
+mood up(turned: float) {
+  camera = Camera(from: (0, 0, 0), to: (sin(turned), .36, cos(turned)), angle: 38°)
+  sun = (0, -1, 0)
+}
+shot "Keys" 1s { use up(0); world { as_in_c(); round_and_round(); at_the_seam(); goes_on() } }
+shot "Sky" 1s { use up(360° * shot.u) }
+shot "Mirror" 1s {
+  use up(0)
+  world { quad((-99, -99, 50), (99, -99, 50), (99, 99, 50), (-99, 99, 50), n, Mirror()) }
+}

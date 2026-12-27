@@ -1,0 +1,108 @@
+// powder.onda: puffs are soft balls with a rough edge. They are gathered at half size into one cloud
+// with a common surface, which is then coloured in four flat tones.
+use system
+
+// ---- one ball ----
+// The half of a side of the square that a ball can reach.
+export fn ball_reach(b: Ball) -> float = b.r * 1.35
+
+export fn bulge_at(b: Ball, x, y: int, var a: Bulge) -> bool { // is the ball there?
+  let u = (x - b.x) / b.r; let v = (b.y - y) / b.r; let d2 = u * u + v * v
+  if d2 > 1.8 { return false }
+  let s = u * b.cos - v * b.sin; let t = u * b.sin + v * b.cos // turns with the puff
+  a.gx = int(s * 330) + b.gx + 4096
+  a.gy = int(t * 330) + b.gy + 4096
+  a.fx = int(s * 120) + b.gy + 4096
+  a.fy = int(t * 120) + b.gx + 4096
+  a.g = wide_grain(a.gx, a.gy)
+  a.m = mid_grain(a.fx, a.fy)
+  let edge = 1 + .13 * a.g + .07 * a.m
+  a.h2 = edge * edge - d2
+  if a.h2 <= 0 { return false }
+  a.u = u
+  a.v = v
+  a.h = sqrt(a.h2)
+  a.z = b.z - a.h * b.metres
+  return true
+}
+export fn makes_front(b: Ball) -> bool = b.density > .12
+
+export fn gather(b: Ball, a: Bulge, front: float, var c: Cloud) {
+  c.thickness += b.density * a.h * a.h2 / (a.h2 + .10) * 1.5
+  var behind = (a.z - front) / (.42 * b.metres + 1.5)
+  if behind > 4 { return }
+  if behind < 0 { behind = 0 }
+  var w = 1 - behind * .25
+  w *= w
+  w *= w
+  w *= min(1, b.density * 1.6) * a.h
+  let ds = -1.5 * (wide_grain(a.gx + 24, a.gy) - a.g) - .55 * (mid_grain(a.fx + 8, a.fy) - a.m)
+  let dt = -1.5 * (wide_grain(a.gx, a.gy + 24) - a.g) - .55 * (mid_grain(a.fx, a.fy + 8) - a.m)
+  c.weight += w
+  c.normal.x += w * (a.u + (ds * b.cos + dt * b.sin))
+  c.normal.y += w * (a.v + (-ds * b.sin + dt * b.cos))
+  c.normal.z -= w * a.h
+  c.z += w * a.z
+  if w > c.best {
+    c.best = w
+    c.puff = b.number
+  }
+}
+
+// ---- the cloud ----
+export fn powder_tones(f: Frame) -> Tones {
+  let lit = f.ink[film.powder_ink][0]; let half = f.ink[film.powder_ink][1]
+  let shade = f.ink[film.powder_ink][2]
+  return Tones([lit, mix(lit, half, .42), mix(lit, half, .85), mix(half, shade, .55)])
+}
+// Where a pixel lies among the points of the half-size picture: the first of the four round it,
+// and the way to the others.
+export fn among_points(x, points: int, var first: int) -> float {
+  let h = x * .5 - .25
+  first = int(clamp(h, 0, points - 2))
+  return clamp(h - first, 0, 1)
+}
+// The puff that weighs most at the nearest of the four points where there is any.
+fn heaviest(a, b, c, d: Cloud, fx, fy: float) -> int {
+  let weight: [float; 4] = [a.weight, b.weight, c.weight, d.weight]
+  let puff: [int; 4] = [a.puff, b.puff, c.puff, d.puff]
+  var n = (fx < .5 ? 0 : 1) + (fy < .5 ? 0 : 2)
+  if weight[n] <= 0 {
+    n = 0
+    while n < 3 && weight[n] <= 0 { n += 1 }
+  }
+  return puff[n]
+}
+// Draws the cloud on a pixel. a, b, c, d: the four points round it, row by row. near: 1 / distance of
+// what is there. Gives 1 / distance of the cloud where it is solid, or 0.
+export fn cloud_over(f: Frame, tones: Tones, a, b, c, d: Cloud, fx, fy: float, x, y: int, near: float,
+                     var out: vec3) -> float {
+  let ca = .955336511; let sa = .295520216        // the slant of the marker, .3
+  let ka = (1 - fx) * (1 - fy); let kb = fx * (1 - fy); let kc = (1 - fx) * fy; let kd = fx * fy
+  let w = a.weight * ka + b.weight * kb + c.weight * kc + d.weight * kd
+  if w < 1e-4 { return 0 }
+  let z = (a.z * ka + b.z * kb + c.z * kc + d.z * kd) / w
+  let thickness = a.thickness * ka + b.thickness * kb + c.thickness * kc + d.thickness * kd
+  var n = a.normal * ka + b.normal * kb + c.normal * kc + d.normal * kd
+  n = (n.x / w, n.y / w, n.z / w)
+  let room = (near > 0 ? 1 / near : 1e9) - z
+  if room <= 0 { return 0 }
+  n = norm(f.cam.R * n.x + (f.cam.U * n.y + f.cam.F * n.z))
+  var puff = Puff((0, 0, 0), 0, 0, 0, 0, 0, 0, 0)
+  puff_of(f, heaviest(a, b, c, d, fx, fy), &puff)
+  let px = (x - puff.x) / canvas.unit; let py = (y - puff.y) / canvas.unit
+  let along = px * ca - py * sa; let across = px * sa + py * ca
+  let jag = mid_grain(int(along * .55) + puff.seed * 91 + 8192, int(across * 3.4) + puff.seed * 37 + 8192)
+  let soft = film.early != 0 ? max(3, z * .035) : puff.r
+  let cover = (1 - exp(-1.9 * thickness)) * smooth(0, soft, room) + .10 * jag
+  let body = smooth(.40, .52, cover)
+  let light = .74 * dot(n, f.sun) + .30 * n.y + .085 * jag + .30 * (rnd(puff.seed, 8, 410) - .5)
+  var colour = tones.v[light > .50 ? 0 : light > .26 ? 1 : light > -.06 ? 2 : 3]
+  colour = mix(colour, f.haze, smooth(haze_range.near, haze_range.far, z) * .35)
+  if body < 1 {                                   // a thin veil round the solid part
+    let veil = cover > .10 ? smooth(.10, .40, cover) * (jag > -.35 ? .62 : .30) : 0
+    out = mix(out, mix(tones.v[0], tones.v[1], .5), veil * (1 - body))
+  }
+  if body > 0 { out = mix(out, colour, body) }
+  return body > .6 ? 1 / z : 0
+}

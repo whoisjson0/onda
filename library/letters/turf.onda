@@ -1,0 +1,39 @@
+// Words on the land, cut into the turf down to pale chalk.
+material Chalk (lit, half, shade: colour, size: float) {
+  traits = [.local, .noedge, .nocrease]; nib = 8
+  length = 7; gap = .1
+  paint = hairs(lit, half, shade, size)
+}
+material Turf (c: colour) {
+  traits = [.local, .noedge, .nocrease]
+  nib = 9; gap = 0; paint = c
+}
+
+// Height of the drawn land: it lies in squares, straight between corners
+fn on_land(p: vec3) -> float {
+  var cell = 3.0; while 88 * cell < camera_near(p.x, p.z) && cell < 400 { cell *= 2 }
+  let x = floor(p.x / cell) * cell; let z = floor(p.z / cell) * cell; let u = (p.x - x) / cell
+  let near_side = mix(height(x, z), height(x + cell, z), u)
+  let far_side = mix(height(x, z + cell), height(x + cell, z + cell), u)
+  return max(height(p.x, p.z), mix(near_side, far_side, (p.z - z) / cell))
+}
+// Words laid on the ground, for a camera that looks down. face: where the tops of the letters point, else away from it
+export thing words_laid(words: text, place: vec3, size: float = 0, shown: float = 1, weight: float = 1,
+  side: WordsSide = .middle, face: vec3 = (0, 0, 0), tint: colour = by_itself, seed: int = 0) {
+//   of place only x and z count. The rest as in words
+  if shown <= 0 { return }
+  let v = view_of(words, (place.x, height(place.x, place.z), place.z), face, size, weight, true, seed)
+  let c = inks_of(v, tint, false); let id = id_of(words, seed)
+  let rim = clamp(3 * v.unit / v.size, .03, .055)
+  for b in bits(words, side, shown, weight) {
+    if !seen(put(v, b.way[0], 0), 2 * v.size) { continue }
+    let own = id + (b.letter & 15); let still = flight_of(v, b, 0)
+    let cut = brush(v, b, still, 5, wider_by(v, rim), 0, (.3 * rim, .5 * rim))
+    let floor_ = brush(v, b, still, 8, 1, 0, (0, 0))
+    lay(v, cut, .012 + .0006 * b.run, 5, Turf(c.edge, id: own, grain: .y), b)
+    lay(v, floor_, .024 + .002 * b.run, 8, Chalk(c.lit, c.half, c.shade, v.size, id: own, grain: .y), b)
+  }
+}
+thing lay(v: View, points: [vec3], up: float, columns: int, part: Part, b: Bit) {
+  mesh(columns, [(p.x, on_land(p) + up * v.size + .02, p.z) for p in points], part, marked(v, b, columns))
+}

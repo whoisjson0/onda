@@ -1,0 +1,6 @@
+// A colour of the light that a library makes on the way to its ink.
+export material Clay { ink = clay }
+export ink clay = shine | look.haze | faded(look.under)
+let shine = look.sun * .5
+let less = shine * 1.5
+fn faded(c: colour) -> colour = c * less.r

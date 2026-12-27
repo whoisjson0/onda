@@ -1,0 +1,14 @@
+// outside.onda: what the compiler asks the system for. It is C, in glue.c.
+use system
+
+extern fn arguments() -> [text]                   // of the command line, without the name of the program
+extern fn read_whole(path: text) -> text?         // a file
+extern fn names_in(folder: text) -> [text]?       // its files, in the order of their bytes; no hidden ones.
+                                                  // [] if there is no such folder
+extern fn say(line: text)                         // to the standard output
+extern fn complain(line: text)                    // to the standard error
+extern fn number_from(digits: text) -> float      // the nearest one, as C reads it
+extern fn write_whole(path, content: text) -> nothing?                 // a file
+extern fn number_times(digits: text, times: float, by: text) -> float  // digits * times / by, rounded once
+extern fn from_degrees(digits: text) -> float
+extern fn digits_after(x: float, count: int) -> text  // 2.50: so many digits after the point

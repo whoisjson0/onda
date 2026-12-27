@@ -1,0 +1,64 @@
+// The film of page.c in Onda, with a..b by c, group, casters, a let in a material, a lit above 1 and glides
+// over a part of the shot. Both draw the same bytes.
+film "Posts" { powder_ink = snow }
+ink snow, wood, dark
+look day {
+  snow   .92 .96 1 | .56 .70 .92 | .30 .40 .74
+  wood   .80 .50 .30 | .52 .30 .30 | .26 .16 .36
+  dark   .30 .26 .42 | .20 .16 .34 | .10 .08 .24
+  sky    1 .90 .74 | .96 .84 .80 | .82 .82 .88 | .62 .78 .94 | .42 .66 .92 | .26 .52 .88 | .16 .40 .80
+  sun    1 .96 .84; haze .80 .86 .96; under .96 .50 .40
+  lit    1.08 1.03 .96 | .80 .78 .90 | .48 .46 .70
+}
+ground { fn height(x, z: float) -> float = 6 * noise(x / 60, z / 60, 3) }
+
+struct Coat { c: colour; shines: bool }
+fn coat_of(id: int) -> Coat =
+  id % 3 == 0 ? Coat(rgb(1, .8, .3), true) : Coat(rgb(.8, .3 + .1 * (id % 4), .3), false)
+
+material Ground 1 { ink = snow; traits = [.soft] }
+material Post 2 { ink = wood; traits = [.local] }
+material Lamp 3 {
+  let coat = coat_of(spot.id); let base = coat.c * lit[spot.tone]
+  traits = [.soft]
+  glow = coat.shines
+  paint = coat.shines ? coat.c : mix(base, wood[spot.tone], .3)
+}
+material Roof 4 {
+  let wide = 11.5
+  ink = dark; nib = wide; gap = wide / 23
+}
+
+thing roof(z: float) { box((9, height(9, z) + 7, z), (6, .3, 2.4), Roof(id: 40)) }
+
+scenery {
+  for z in 0..90 by 10 {
+    group (-6, z) {
+      let y = height(-6, z)
+      box((-6, y + 2, z), (.3, 2.6, .3), Post(grain: .y, id: z))
+      if z % 20 == 0 { continue }
+      for k in 0..=1 by .25 { lump((-6 + k, y + 4.6 + k, z), .34, Lamp(id: z + int(k * 4))) }
+    }
+  }
+  for i in 8..0 by -2 { box((4, height(4, i * 6) + 1, i * 6), (.5, 1.4, .5), Post(grain: .y, id: 100 + i)) }
+}
+fn is_gone(x, z: float) -> bool = z > 45 && z < 75 && x < 0
+
+world {
+  roof(30 + 4 * t)
+  if shot.number == 2 { hide_groups(is_gone) }
+}
+casters { roof(cam.o.z + 14) }
+
+shot "Along the posts" 4s {
+  camera = Camera(from: (0, 9, (-14 ~> 30 from 10% to 80%)), to: (-3, 5, (20 -> 60 from 1s to 3.5s)),
+    angle: (46° ~> 30° from 25% to 2s))
+  sun = (-.6, .45, -.5)
+  shadow_size = 60
+}
+shot "The gap" 3s {
+  let gone = shot.length - .5
+  camera = Camera(from: (3, 10, 10), to: (-6, 4, 60), angle: 50°, shake: (0 -> .8 from gone - 1 to gone))
+  sun = (-.6, .45 + .1 * shot.u, -.5)
+  shadow_size = 60
+}

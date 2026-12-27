@@ -1,0 +1,44 @@
+// A field of posts with pennants and some leaves: a front runs through, at .4 s it is at the first of them
+use wind
+film "The front" { powder_ink = smoke; haze_range = Haze(near: 200, far: 900, most: .7) }
+ink grass, smoke, cloth, wood, leaf
+ground { size = 4096
+  fn height(x, z: float) -> float = 2 * noise(x / 90, z / 90, 1)
+  fn kind(p, n: vec3) -> Ink = grass
+}
+material Ground 1 { ink = grass; traits = [.soft, .lifts]; gap = 0 }
+material Post 2 { ink = wood; traits = [.casts] }
+material Pennant 3 { ink = cloth; traits = [.nearsize, .casts] }
+material Leaf 4 { ink = leaf; traits = [.nearsize] }
+look day {
+  grass  .72 .80 .36 | .40 .62 .36 | .16 .34 .46
+  smoke    1   1 .95 | .86 .88   1 | .58 .62 .96
+  cloth    1 .42 .26 | .86 .22 .26 | .46 .12 .36
+  wood   .92 .86 .76 | .62 .52 .54 | .32 .26 .44
+  leaf   .98 .80 .22 | .82 .52 .18 | .44 .24 .30
+  sky      1 .90 .62 |   1 .82 .60 | .92 .86 .78 | .62 .84 .92 | .34 .72 .94 | .18 .56 .92 | .10 .42 .86
+  sun      1 .97 .80; haze .60 .74 .97; under 1 .46 .24
+}
+thing pennant(x, z: float) {
+  let top = (x, height(x, z) + 5, z); box((x, top.y - 2.5, z), (.08, 2.5, .08), Post())
+  var a = top; let v = wind_at(top); let k = len(v)
+  for i in 0..6 {                                     // it hangs in still air and stands straight out from 14 m/s on
+    let hang = exp(-k * k / 60) * 1.45; let flap = .35 * sin(t * (5 + .3 * k) - i * 1.3 + x) * min(k / 12, 1)
+    let way = norm((v.x, 0, v.z) + (0, .001, 0)); let side = (-way.z, 0, way.x)
+    let b = a + (way * cos(hang) + side * flap - (0, 1, 0) * sin(hang)) * .75
+    let h = 1.0 * (1 - i / 6.0); let l = 1.0 * (1 - (i + 1) / 6.0)
+    quad(a, b, b - (0, l, 0), a - (0, h, 0), side, Pennant(id: i)); a = b
+  }
+}
+world {
+  for i in 0..9 { for j in 0..9 { pennant(-60 + i * 15, -50 + j * 15) } }
+  // leaves let go one after the other, each drawn while the air carries it
+  for i in 0..160 {
+    let from = (-90 + 150 * rnd(i, 1, 7), 0, -60 + 130 * rnd(i, 2, 7))
+    let p0 = (from.x, height(from.x, from.z) + 1 + 6 * rnd(i, 3, 7), from.z)
+    let p = p0 + wind_blown(p0, 0); let s = .8 * (.6 + .4 * rnd(i, 4, 7))
+    let a = t * 3 + i; quad(p, p + (s, s * sin(a), 0), p + (s, s * sin(a), s), p + (0, 0, s), (0, 1, 0), Leaf(id: i))
+  }
+}
+mood blow { wind = (mix(2.5, 22, smooth(.4, .8, t)), 0, 3); gusts = .6; wind_front = (-60, 0, 0) }
+shot "The front" 6s { use blow; camera = Camera(from: (-20, 7, -84), to: (-6, 6, 0), angle: 52°); sun = (-.5, .6, -.5) }

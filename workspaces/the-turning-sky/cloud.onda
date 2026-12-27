@@ -1,0 +1,219 @@
+// The clouds. Three sizes of heads, each a dome that turns itself inside out: what is on it moves from the crown over the
+// side and is swallowed under the skirt. Big: from the cast (cloud_cast.onda). Mid: born on a big one, carried by its
+// streaming. Small: dents in the skin of a mid one, carried by the streaming of that. All of it is a formula of the time.
+fn aloft(p: vec3) -> vec3 {                         // flat below; pressed flat at the ceiling
+  let h = p.y - ceiling; return (p.x, h > 0 ? ceiling + 1900 * (1 - exp(-h / 1900)) : max(p.y, base), p.z)
+}
+fn drawn(p: vec3, b: Now) -> vec3 {                 // what dissolves gets flat, and long along the wind
+  if b.gone <= 0 { return p }
+  let q = p - b.p; return b.p + (q.x, q.y * (1 - .4 * b.gone), q.z) + wind_aloft * (.9 * b.gone * dot(q, wind_aloft))
+}
+let side_aloft = cross((0, 1, 0), wind_aloft)
+
+// ---- the middle ones: each big one has places for 42
+let slots = 42; let gap = .145                      // one is born every so many seconds
+struct Mid { p: vec3; r: float; up, side, front: vec3; born: float; big: int }
+fn away(theta0, k: float) -> float = 2 * atan(tan(theta0 / 2) * exp(k))     // the streaming: slow at the crown, quick at the side
+let core = .77                                      // the smooth inside of a big one, as a share of its size
+let hiders = [(o.d.x, o.d.y, o.d.z, o.w) for o in trunk_balls] + [(b.p.x, b.p.y, b.p.z, .96 * core * b.r) for b in big_now if b.on && b.gone <= 0 && b.p.y < 8500 && b.p.y > base + core * b.r]
+let trunk_balls = {                                 // balls that lie inside the trunks
+  var all: [Bump] = []
+  for k in trunks { if k.on { for j in 0..8 { let y = base + k.wide + 1.3 * k.wide * j; if y + k.wide < min(k.top, 9000) {
+    let high = (y - base) / 10000; all += [Bump(storm_now + round_axis((k.x, 0, k.z), turn_at(y) - k.turned) + wind_aloft * (1700 * high * high) + (0, y, 0), .92 * k.wide)] } } } }
+  return all
+}
+fn hidden(p: vec3, r: float) -> bool {              // inside or behind the inside of a big one: then nobody sees it
+  let far = len(p - eye_now); let way = (p - eye_now) / far
+  for b in hiders {
+    let q = (b.x, b.y, b.z) - eye_now; let to = dot(q, way); let by = sqrt(max(dot(q, q) - to * to, 0)); let c = b.w - r * 1.35
+    if by < c && far > to || len(p - (b.x, b.y, b.z)) < c { return true }
+  }
+  return false
+}
+fn calm(seed: int) -> bool = rnd(seed, 0, 12) < .4    // a great smooth shoulder; the others are full of small heads
+fn mid_at(i, j: int) -> Mid {                       // the j-th that is born on big one i
+  let n = big_now[i]; let born = (j + .8 * rnd(n.seed, j, 1)) * gap; let age = t - born
+  let none = Mid((0, 0, 0), 0, (0, 1, 0), (1, 0, 0), (0, 0, 1), born, i)
+  if age <= 0 || !n.on { return none }
+  let from = 8° + mix(74°, 118°, smooth(2, 9, n.age)) * sqrt((j * .7548 + .3 * rnd(n.seed, j, 2)) % 1); let round = 360° * ((j * .5698 + .3 * rnd(n.seed, j, 3) + .37 * n.seed) % 1) + n.round
+  let a = away(from, streamed(n.age) - streamed(n.age - age))
+  let grown = smooth(-.4, 3, age); let left = smooth(165°, 128°, a) * smooth(slots * gap - .2, slots * gap - 1.6, age)
+  let own = calm(n.seed) ? .34 + .26 * rnd(n.seed, j, 4) : .20 + .38 * pow(rnd(n.seed, j, 4), 2); let r = n.r * own * grown * left
+  let d = (sin(a) * cos(round), cos(a), sin(a) * sin(round)); let p = n.p + d * (n.r * mix(.42, 1.04 - .55 * own, grown) * mix(.7, 1, left))
+  if r < .03 * n.size * max(n.r / n.size, .2) || p.y < base - .8 * r || dot(d, norm(n.p - eye_now)) > .7 || !seen(p, 1.6 * r) || hidden(p, r) { return none }
+  let up = norm(d + (0, .55, 0)); let side = (-sin(round), 0, cos(round))
+  return Mid(p, r, up, side, cross(side, up), born, i)
+}
+let mids = {
+  var all: [Mid] = []; let last = floor(t / gap)
+  for i in 0..lane_count { all += [mid_at(i, last - (last - s) % slots) for s in 0..slots] }       // place s keeps the same head all its life
+  return all
+}
+
+// ---- what is hidden needs no mesh. A coarse picture of how far away the nearest solid thing is: the insides, and what surely
+// belongs to each head. A head that lies behind it everywhere is left out; the others still have it as a neighbour.
+let cell = .01; let cells_x = 236; let cells_y = 148
+let ahead = norm(towards_now); let across = norm(cross((0, 1, 0), ahead)); let upward = cross(ahead, across)
+struct Range { from, to: int }
+fn cells_of(x, z, r, half: float) -> Range {        // from which cell to which a ball reaches, seen from the eye
+  let h = sqrt(x * x + z * z); if r >= .98 * h { return Range(1, -1) }
+  let a = atan2(x, z); let b = asin(r / h); if abs(a) + b > 80° { return Range(1, -1) }
+  return Range(int(clamp(floor(tan(a - b) / cell + half), -1, 2 * half)), int(clamp(ceil(tan(a + b) / cell + half), -1, 2 * half)))
+}
+fn from_eye(p: vec3) -> vec3 { let q = p - eye_now; return (dot(q, across), dot(q, upward), dot(q, ahead)) }
+let nearest = {
+  var all = [1000000.0 for i in 0..cells_x * cells_y]
+  let solid = hiders + [(m.p.x, m.p.y, m.p.z, .78 * m.r) for m in mids if m.r > 0 && big_now[m.big].gone <= 0]
+  for b in solid {
+    let q = from_eye((b.x, b.y, b.z)); let away = len(q); let r = b.w - .8 * cell * away; if r <= 0 || q.z <= 0 { continue }
+    let xs = cells_of(q.x, q.z, r, cells_x / 2.0); let ys = cells_of(q.y, q.z, r, cells_y / 2.0)
+    for j in max(ys.from, 0)..min(ys.to, cells_y - 1) + 1 { for i in max(xs.from, 0)..min(xs.to, cells_x - 1) + 1 {
+      let w = norm(((i + .5 - cells_x / 2.0) * cell, (j + .5 - cells_y / 2.0) * cell, 1)); let to = dot(q, w); let s = r * r - away * away + to * to
+      if s <= 0 { continue }
+      let front = to - sqrt(s); let y = eye_now.y + front * (across.y * w.x + upward.y * w.y + ahead.y * w.z)
+      if y > base + 20 && y < ceiling && front < all[j * cells_x + i] { all[j * cells_x + i] = front }       // where the clouds are flat nothing is sure
+    } }
+  }
+  return all
+}
+fn is_shown(m: Mid) -> bool {
+  if m.r <= 0 { return false }
+  if big_now[m.big].gone > 0 || m.p.y + 1.35 * m.r > ceiling || m.p.y < base { return true }
+  let q = from_eye(m.p); let away = len(q); let r = 1.35 * m.r + .8 * cell * away; if q.z <= 0 { return true }
+  let xs = cells_of(q.x, q.z, r, cells_x / 2.0); let ys = cells_of(q.y, q.z, r, cells_y / 2.0); if xs.to < xs.from || ys.to < ys.from { return true }
+  for j in max(ys.from, 0)..min(ys.to, cells_y - 1) + 1 { for i in max(xs.from, 0)..min(xs.to, cells_x - 1) + 1 {
+    let w = norm(((i + .5 - cells_x / 2.0) * cell, (j + .5 - cells_y / 2.0) * cell, 1)); let to = dot(q, w); let s = r * r - away * away + to * to
+    if s > 0 && nearest[j * cells_x + i] > to - sqrt(s) { return true }
+  } }
+  return false
+}
+struct Grid { x, y: int }
+fn grid_of(m: Mid, b: Now) -> Grid {                // as fine as it is large in the picture; it covers the side towards the eye only
+  let px = 1060 * m.r / len(m.p - eye_now); let n = b.size < 1300 && px > 40 ? 32 : px < 11 ? 14 : px < 20 ? 20 : px < 38 ? 28 : px < 75 ? 36 : 44
+  return Grid(n, int(.41 * n + .5))
+}
+
+// ---- the small ones: they only ever stand out; young, hard and many at the crown
+let bumps = 34; let quick = .06
+struct Bump { d: vec3; w: float }                   // where on it, how wide (as an angle)
+fn bumps_of(m: Mid) -> [Bump] {
+  let n = big_now[m.big]; let last = floor((t - m.born) / quick); let id = n.seed * 64 + int(floor(m.born / gap)) % 64
+  let fresh = (1 - .25 * smooth(3, 6, t - m.born)) * smooth(.30, 0, n.gone) * (calm(n.seed) ? .6 : 1)            // the older, the smoother; one that dissolves loses them first
+  var all: [Bump] = []; if fresh < .05 { return all }
+  all += [Bump(m.up, .36 * fresh)]                  // the crown itself, else it would be a pit between those that leave it
+  for s in 0..bumps {
+    let j = last - s; let age = t - m.born - (j + .8 * rnd(id, j, 5)) * quick; if age < 0 { continue }
+    let a = away(6° + 56° * rnd(id, j, 6), .9 * age); let c = 360° * rnd(id, j, 7)
+    let w = (.20 + .28 * pow(rnd(id, j, 8), 1.5)) * smooth(0, .7, age) * smooth(125°, 65°, a) * smooth(bumps * quick, bumps * quick - .8, age) * fresh
+    if w > .02 { all += [Bump(m.side * (sin(a) * cos(c)) + m.up * cos(a) + m.front * (sin(a) * sin(c)), w)] }
+  }
+  return all
+}
+fn skin_out(d: vec3, all: [Bump]) -> float {        // how far out the skin lies there, as a share of the radius
+  var best = 0.0
+  for b in all { best = max(best, b.w * b.w - 2 + 2 * dot(d, b.d)) }
+  return .88 + .85 * sqrt(best)
+}
+
+// ---- light: the large form decides, a head adds to it: little in the shade, more on the lit side
+let iced_over = smooth(36, 43, t) * smooth(56, 51.5, t)                    // in the shade of its own ice the open sky lights it, from the side and above
+let to_sun = norm(mix(norm(sun_now), norm((.62, .70, -.36)), iced_over))
+let moonlit = smooth(94, 101, t)
+fn large_light(p: vec3, b: Now) -> float {
+  let stem = dot(norm((p.x - b.axis.x, .45 * b.size, p.z - b.axis.z)), to_sun)
+  return .42 * dot(norm(p - b.p), to_sun) + .62 * stem - .75 * smooth(base + b.size, base, p.y)
+}
+fn own_share(large: float) -> float = mix(.13, .52, smooth(-.35, .25, large))
+
+thing head(m: Mid, id: int) {
+  let all = bumps_of(m); let b = big_now[m.big]; let v = norm(b.p - eye_now); let back = atan2(v.z, v.x)
+  let grid = grid_of(m, b); let columns = grid.x; let rows = grid.y; let to_eye = norm(eye_now - m.p); let right = norm(cross((0, 1, 0), to_eye)); let below = cross(right, to_eye)
+  var near: [vec4] = []                             // the others that touch it: x, y, z, r
+  for o in mids { if o.r > 0 && o.p != m.p && len(o.p - m.p) < 1.25 * (o.r + m.r) { near += [(o.p.x, o.p.y, o.p.z, o.r)] } }
+  var over: [vec4] = []                             // the big ones that may stand between it and the sun
+  for g, k in big_now { if g.on && k != m.big { let q = g.p - m.p; let to = dot(q, to_sun); if to > -m.r && dot(q, q) - to * to < (1.05 * g.r + 1.5 * m.r) * (1.05 * g.r + 1.5 * m.r) { over += [(g.p.x, g.p.y, g.p.z, g.r * (1 - .7 * g.gone))] } } }
+  var points: [vec3] = []; var marks: [vec3] = []; let soft = .22 * m.r
+  let ice = .7 * smooth(ceiling + 300, ceiling + 3000, m.p.y)              // ice has few lumps
+  for n in 0..(rows + 1) * (columns + 1) {
+    let a = 114° * div(n, columns + 1) / rows; let c = 360° * (n % (columns + 1)) / columns
+    let d = right * (sin(a) * cos(c)) + to_eye * cos(a) + below * (sin(a) * sin(c))
+    if dot(d, v) > .5 { points += [aloft(drawn(m.p + d * (m.r * .88), b))]; marks += [(back, a, -.3)]; continue }        // seen by nobody
+    let p = m.p + d * (m.r * mix(skin_out(d, all), .95, ice))
+    var dark = 0.0; var lift = 0.0
+    for o in near {
+      let q = p - (o.x, o.y, o.z); let e = len(q) - .88 * o.w
+      if e < soft {                                 // where two meet the skin is drawn up a little, and dark
+        let f = 1 - abs(e) / soft; if f > 0 { lift = max(lift, .25 * soft * f * f); dark = max(dark, .9 * f) }
+      }
+      let to = -dot(q, to_sun)                      // it stands between here and the sun
+      if to > 0 { let by = sqrt(max(dot(q, q) - to * to, 0)); dark = max(dark, .7 * smooth(o.w, .6 * o.w, by) * smooth(.2 * o.w, .8 * o.w, to)) }
+    }
+    var shade = 0.0
+    for g in over {
+      let q = (g.x, g.y, g.z) - p; let to = dot(q, to_sun)
+      if to > 0 { let by = sqrt(max(dot(q, q) - to * to, 0)); shade = max(shade, smooth(1.05 * g.w, .75 * g.w, by) * smooth(0, .6 * g.w, to)) }
+    }
+    let large = bulged(sunk(large_light(p, b) - .9 * shade, b.deep, p.y), p); let q = p - b.p
+    points += [aloft(drawn(p + d * lift, b))]
+    // the strokes lie on the big head and stream with it: its angles; the seam is behind
+    marks += [(back + 180° + (atan2(q.z, q.x) - back) % 360° - b.round, acos(clamp(q.y / max(len(q), 1), -1, 1)), large - own_share(large) * .8 * dark)]
+  }
+  if b.melts { mesh(columns, points, Old(id: id), marks) } else { mesh(columns, points, Cloud(id: id), marks) }
+}
+fn cloud_air(c: colour) -> colour = mix(c, air_tone, 1 - exp2(-spot.dist / air_far))
+fn tone_of(l: float) -> int = l < -.62 ? 5 : l < -.12 ? 4 : l < .10 ? 3 : l < .33 ? 2 : l < .74 ? 1 : 0
+// lightning lights the heads round it from inside; those before it stay dark
+struct Glow { p: vec3; k: float }
+let night_bolts = [Bolt(99 + 1.15 * i + .7 * rnd(i, 1, 95), .22 + .5 * rnd(i, 2, 95), 1.2 + .6 * rnd(i, 3, 95),
+  (13000 * ((i * .618 + .2 * rnd(i, 4, 95)) % 1 - .5), 2400 + 6000 * rnd(i, 5, 95), 2600)) for i in 0..18]
+let glows = {
+  let v = storm_now - eye_now; let near = norm((-v.x, 0, -v.z)); let right = cross(near, (0, 1, 0)); var all = [Glow((0, 0, 0), 0) for i in 0..4]; var n = 0
+  for b in bolts + night_bolts { let k = flare_up(t - b.from, b.long) * b.bright; if k > .01 && n < 4 { all[n] = Glow(storm_now - right * b.p.x + (0, b.p.y, 0) + near * b.p.z, k); n += 1 } }
+  return all
+}
+let by_bolt = [#FFF8E8, #F6E4FF, #CDB4FA, #9C86EA, #6A58C8, #4438A0]
+fn lit_cloud(l: float) -> colour {
+  var glow = 0.0; for g in glows { if g.k > 0 { let d = len(spot.p - g.p) / mix(2300, 4000, moonlit); glow += g.k * exp(-d * d) } }
+  let k = glow * (1.3 + .5 * spot.luck); let tone = tone_of(l - .95 * moonlit - .8 * smooth(67, 75, t) * smooth(90, 88, t))
+  return cloud_air(k > .12 ? mix(cloud_tones[tone], by_bolt[moonlit > .5 ? clamp(tone - min(int(k * 4), 2), 1, 5) : clamp(tone - int(k * 4), 0, 5)], min(k * 1.6, 1)) : cloud_tones[tone])
+}
+fn paled(k: float, c: colour) -> colour = mix(c, air_tone, k)          // a young tower or cloud comes out of the haze, a dissolving one goes back into it
+fn cloud_colour() -> colour {
+  let gone = big_now[div(spot.id, slots)].gone; let large = spot.local.z
+  return paled(big_now[div(spot.id, slots)].pale, lit_cloud(mix(large + own_share(large) * 1.25 * (spot.light - .25) + .07 * spot.luck, .10 + .3 * spot.light, .6 * gone)))
+}
+fn streaming(i: int) -> Course { let b = big_now[i]; return Course(s: (spot.local.y - streamed(b.age)) * b.size, t: spot.local.x * b.size * .9, seed: b.seed) }
+material Cloud 20 { ink = scud; traits = [.noedge, .nocrease]; nib = 9; length = 6; gap = 0; haze = 0; flow = streaming(div(spot.id, slots)); paint = cloud_colour() }
+fn soft(l, top: float) -> float = l < top - .25 ? l : top - .25 + .3 * (l - top + .25)      // no more than about top, but never all of it the same: else it changes its tone at one blow
+fn inside_colour() -> colour {
+  let b = big_now[spot.id]; return paled(b.pale, lit_cloud(bulged(sunk(soft(large_light(spot.p, b) - .12, .5) + .12 * spot.luck, b.deep, spot.p.y), spot.p)))
+}
+material Inside 21 { ink = scud; traits = [.noedge, .nocrease]; nib = 9; length = 6; gap = 0; haze = 0; flow = streaming(spot.id)
+  paint = inside_colour() }
+
+// ---- what dissolves: dry air breaks it into a few large tatters, and the wind draws them out
+fn eaten(i: int) -> float {
+  let b = big_now[i]; let gone = b.gone; if gone <= 0 { return 0 }
+  let q = spot.p - b.p; let r = b.size; let along = dot(q, wind_aloft); let side = dot(q, side_aloft)
+  let hole = .5 + 1.7 * (noise_at((along / (r * (.9 + 1.5 * gone)) + 9, q.y / (.55 * r) + 9, side / (2 * r) + 5), 61 + b.seed) - .5)
+  return smooth(-.05, .05, gone * (1.45 + .5 * gone * gone * gone) - 1.15 * hole - .14 + .05 * spot.luck)
+}
+material Old 22 { ink = scud; traits = [.noedge, .nocrease]; nib = 9; length = 6; gap = 0; haze = 0
+  flow = streaming(div(spot.id, slots)); paint = cloud_colour(); fade = eaten(div(spot.id, slots)) }
+material OldInside 25 { ink = scud; traits = [.noedge, .nocrease]; nib = 9; length = 6; gap = 0; haze = 0
+  flow = streaming(spot.id); paint = inside_colour(); fade = eaten(spot.id) }
+thing inside(i: int) {
+  let b = big_now[i]; let v = norm(b.p - eye_now); let back = atan2(v.z, v.x); var points: [vec3] = []; var marks: [vec3] = []
+  for n in 0..17 * 29 {
+    let a = 180° * div(n, 29) / 16; let c = back + 360° * (n % 29) / 28
+    points += [aloft(drawn(b.p + (sin(a) * cos(c), cos(a), sin(a) * sin(c)) * (b.r * core), b))]; marks += [(c - b.round, a, 0)]
+  }
+  if b.melts { mesh(28, points, OldInside(id: i), marks) } else { mesh(28, points, Inside(id: i), marks) }
+}
+
+thing clouds() {
+  for m, id in mids { if is_shown(m) { head(m, id) } }
+  for b, i in big_now { if b.on { inside(i) } }
+  for k, i in trunks { if k.on { trunk(k, i) } }
+  base_disc(); ice(); rags()
+}

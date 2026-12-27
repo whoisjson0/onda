@@ -1,0 +1,105 @@
+film "Street" { haze_range = Haze(near: 60, far: 1500, most: .75) }
+use rain
+use wind
+// A village street at dusk in heavy rain: houses 9 m high at the ridge, posts of 7 m, a wood, hills
+ink grass, road, wall, roof, wood, fir, lamp
+
+ground {
+  size = 12288
+  fn height(x, z: float) -> float {
+    let far = smooth(150, 1500, hypot(x, z))
+    return .5 * noise(x / 30 + 60, z / 30 + 60, 1) * smooth(5, 12,
+      abs(x)) + far * 170 * pow(noise(x / 520 + 60, z / 520 + 60, 2), 2)
+  }
+  fn kind(p, n: vec3) -> Ink = abs(p.x + 1.5 * wander(p.z / 60, 4)) < 3.6 && abs(p.z) < 400 ? road : grass
+}
+
+thing house(x, z: float, seed: int) {
+  let w = 3.4
+  let l = 4.6
+  let e = 4.6
+  let r = 8.6
+  let y = height(x, z) - .4
+  box((x, y + e / 2, z), (w, e / 2, l), Wall(id: seed))
+  for s in [-1, 1] {
+    quad((x, y + r, z - l - .5), (x, y + r, z + l + .5), (x + s * (w + .7), y + e - .7, z + l + .5),
+      (x + s * (w + .7), y + e - .7, z - l - .5), norm((s * 1.0, .9, 0)), Roof(id: seed))
+    tri((x - w, y + e, z + s * l), (x + w, y + e, z + s * l), (x, y + r, z + s * l), (0, 0, s), (0, 0, s), (0, 0, s),
+      (0, 0, 0), (1, 0, 0), (0, 1, 0), Wall(id: seed))
+  }
+  let to = x < 0 ? 1 : -1
+  for k in [-2.6, 0, 2.6] { box((x + to * w, y + 2.4, z + k), (.06, .75, .5), Lamp(id: seed)) }
+}
+
+thing village() {
+  for i in 0..14 {
+    let s = i % 2 == 0 ? -1 : 1
+    house(s * (9.5 + 2.5 * rnd(i, 1, 5)), 4 + 13.0 * div(i, 2) + 4 * rnd(i, 2, 5), i)
+  }
+  for i in 0..14 {
+    let p = (5.0, height(5, 11.0 * i - 6), 11.0 * i - 6)
+    box(p + (0, 3.5, 0), (.11, 3.5, .11), Wood(id: i))
+    box(p + (0, 6.4, 0), (.9, .08, .08), Wood(id: i))
+  }
+  for i in 0..150 {
+    let x = 420 * (rnd(i, 1, 6) - .5)
+    let z = 30 + 420 * rnd(i, 2, 6)
+    if abs(x) < 24 { continue }
+    tree((x, height(x, z) - .3, z), 8 + 9 * rnd(i, 3, 6), Tree(id: i), seed: i)
+  }
+}
+
+scenery { village() }
+material Ground 1 {
+  ink = grass
+  traits = [.soft, .lifts]
+  gap = 0
+  paint = rain_ground(kind(spot.p, spot.n)[spot.tone], .8)
+}
+material Wall 2 {
+  ink = wall
+  traits = [.lifts]
+  gap = 0
+}
+material Roof 3 {
+  ink = roof
+  traits = [.lifts]
+  gap = 0
+}
+material Wood 4 {
+  ink = wood
+  traits = [.lifts]
+  gap = 0
+}
+material Tree 5 {
+  ink = fir
+  traits = [.soft, .lifts]
+  gap = 0
+}
+material Lamp 6 {
+  ink = lamp
+  traits = [.lifts]
+  gap = 0
+  glow = true
+}
+
+look dusk {
+  grass .40 .36 .34 | .27 .26 .34 | .16 .17 .28
+  road  .56 .42 .42 | .38 .32 .42 | .24 .22 .34
+  wall  .82 .60 .52 | .52 .42 .50 | .32 .29 .42
+  roof  .52 .28 .30 | .35 .20 .30 | .20 .14 .26
+  wood  .34 .25 .28 | .23 .18 .26 | .14 .12 .20
+  fir   .22 .24 .30 | .14 .17 .26 | .08 .11 .20
+  lamp  1 .80 .44 | .96 .70 .38 | .86 .58 .34
+  sky .90 .62 .46 | .78 .54 .50 | .62 .46 .52 | .48 .39 .52 | .38 .33 .49 | .30 .28 .45 | .25 .24 .41
+  sun 1 .80 .56
+  haze .62 .47 .50
+  under .24 .18 .36
+}
+
+shot "Street" 8s {
+  use rainy(.9)
+  wind = (5, 0, -3)
+  camera = Camera(from: (-2 + .1 * t, 1.8, -16), to: (1.5, 4.2, 20), angle: 48°)
+  sun = (-.6, .25, .7)
+}

@@ -1,0 +1,69 @@
+// outside.onda: what the engine's files in Onda ask of those in C. The answers are in glue.c.
+use system
+
+extern fn is_early() -> bool                      // film.early
+extern fn refuse(f: long, what: text)             // tells it, names the shot and ends the program
+
+// ---- the scene of a Frame ----
+extern fn add_tri(f: long, a, b, c, na, nb, nc, la, lb, lc: vec3, p: Piece)
+extern fn stick_last(f: long)                     // the last triangle: its strokes are not those of the world
+extern fn sticks_to_itself(mat: int) -> bool      // LOCAL
+extern fn has_facets(mat: int) -> bool            // FACETS
+extern fn is_round(mat: int) -> bool              // ROUND
+extern fn follows_faces(mat: int) -> bool         // FACES
+extern fn has_directions(mat: int) -> bool        // of its own, for its strokes
+extern fn less_turns(seed: int) -> float          // seed, less whole turns, worked out in double
+extern fn has_plan(f: long) -> bool               // else the engine is only asking where the camera goes
+extern fn put_one(f, put: long, x, z, near: float, a, b: int)          // calls what scatter() was given
+extern fn points_of(profile: long, n: int) -> [vec3]                  // only to be looked at
+// A corner of a ring. In C, and never inlined: it must come out the same to the last digit wherever
+// it is made, or cracks would show where two parts meet.
+extern fn place_on_ring(middle, x, z: vec3, cosine, sine, radius: float) -> vec3
+
+// ---- the camera ----
+extern fn cam_at(f, make: long, u: float) -> Eye
+extern fn is_in_view(c: Eye, p: vec3, r: float) -> bool                // in_view() of both/camera.onda
+
+// ---- the ground: land.c and camera.c ----
+extern fn land_centre() -> vec3                   // y is 0
+extern fn land_width() -> float
+extern fn land_at(f: long, x, z: float) -> float  // film.ground.height, checked
+extern fn normal_at(x, z, e: float) -> vec3       // ground_normal()
+extern fn kind_at(f: long, p, n: vec3) -> int     // ground_kind()
+extern fn is_hole(a, b, c, d: vec3, cell: float) -> bool               // film.ground.hole
+extern fn is_on_path(x, z: float) -> bool
+extern fn is_lifted() -> bool                     // LIFTS
+extern fn stroke_unit() -> float                  // canvas.unit
+extern fn size_of_stroke(f: long, p: vec3) -> float                    // stroke_size()
+extern fn add_mark(p, n: vec3, size, alpha, px: float, seed, kind: int)
+
+// ---- the sound ----
+extern fn tell(what: text)                        // a line to standard error
+extern fn whole(x: float) -> int                  // the nearest; of two the even one
+extern fn write_bytes(what: [byte])               // to standard output
+extern fn fill_sound(all: [float], from, n: int, begins: long)         // film.sound; from: where track[0] is
+
+// ---- what raster.onda draws ----
+enum Scene { drawn, casters }                     // casters: what is added only for the big shadow map
+struct Counts { tris, lines, still_tris, still_lines: int }
+struct Beam { a, b: vec3; width, fade: float }    // a line, as far as it throws a shadow
+extern fn counts(of: Scene) -> Counts
+extern fn corners(of: Scene, tri: int) -> [vec3; 3]
+extern fn beam(of: Scene, line: int) -> Beam
+extern fn is_hidden(tri: int) -> bool             // of what is drawn, as the next four
+extern fn is_veil(tri: int) -> bool               // FADES. In pass 1 none is: there it is a shape like others
+extern fn veil_row(number, row, from, to: int, near, step: float)      // draws a piece of a row of one
+extern fn material_of(tri: int) -> byte
+extern fn lift_of(tri: int) -> float              // lifted(its layer)
+extern fn casts_shadow(tri: int, is_still: bool) -> bool
+
+// ---- shadows.h ----
+extern fn margins_of(x, y: [float; 3], area: float) -> [float; 3]
+// How far towards the sun a triangle is in the middle of a map point; -1e9 where it does not cover that
+extern fn cast_there(x, y, d: [float; 3], area: float, beyond: [float; 3], col, row: int) -> float
+
+// ---- C looks at these from now on ----
+extern fn show_picture(near: [float], seen: [int], mats: [byte])
+extern fn show_shadows(m: ShadowMap, is_big: bool)
+extern fn signed_byte(x: float) -> byte           // C's int8_t; int() would keep cc from doing eight at once
+extern fn show_grain(fine, mid, broad: [byte])

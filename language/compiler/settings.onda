@@ -1,0 +1,371 @@
+// settings.onda: the blocks of film, mood and shot, and what holds in each shot.
+use system
+
+// ---- one block by itself ----
+fn tell_mood_rings() {
+  let needs = [d.kind == .mood ? moods_used_by(d.node) : [] for d in decls]
+  for d in in_rings(needs) {
+    if d in all_needed(d, needs) {
+      tell_node(node_of(d), "the mood {name_of(decls[d].word)} uses itself")
+      return
+    }
+  }
+}
+fn moods_used_by(n: int) -> [int] {
+  var all: [int] = []
+  for s in kids_of(nodes[n].b) {
+    let d = nodes[s].kind == .use ? nodes[nodes[s].b].decl : 0
+    if d > 0 { all += [d] }
+  }
+  return all
+}
+fn check_settings_blocks() {
+  check_left_out(.mood)
+  for d in all_of(.mood) {
+    let n = node_of(d)
+    begin(n, 0)
+    for p in kids_of(n) { let l = add_local(p, nodes[p].type); locals[l].view = true }
+    check_settings(n, .mood)
+  }
+  if film.node > 0 { begin(film.node, 0); check_settings(film.node, .film) }
+  let shots = [n for n in tops if nodes[n].kind == .shot]
+  film.lengths = []
+  for n in shots { let seconds = length_of_shot(n); film.lengths += [seconds] }
+  for n in shots { check_shot(n) }
+}
+fn check_values_of_mood(n: int) {                 // mood dusk(k: float)
+  for p in kids_of(n) {
+    nodes[p].type = kept_in_list(nodes[p].a, written_type(nodes[p].a))
+    if nodes[p].b > 0 { nodes[p].piece = new_piece() }
+    if nodes[p].mark == .var_ {
+      tell_node(p, "a mood changes nothing that is handed over: leave out {spelled_as(.var_)}")
+      nodes[p].mark = .no_word
+    }
+  }
+}
+fn length_of_shot(n: int) -> float {
+  let a = nodes[n].a
+  begin(n, new_piece())
+  let t = want(a, float_type, "the length of a shot"); let k = known(a)
+  let lengths = "4{spelled_as(.seconds)}, 8{spelled_as(.beats)}, 50{spelled_as(.frames)}"
+  if t != wrong_type && !k.known { tell_node(a, "the length of a shot must be known beforehand: {lengths}") }
+  else if k.known && !(as_float(k) * film.rate + .5 >= 1) {            // as the engine counts its frames
+    tell_node(a, "a shot lasts at least one frame, and there are {film.rate} in a second: {lengths}")
+  } else if k.known && as_float(k) > 86400 {
+    tell_node(a, "a shot lasts a day at most: 86400{spelled_as(.seconds)}")
+  }
+  return as_float(k)
+}
+fn check_shot(n: int) {
+  begin(n, new_piece())
+  if film.shots.count > 0 {
+    let first = tokens[nodes[film.shots[0].node].token].file
+    if tokens[nodes[n].token].file != first {
+      tell_token(nodes[n].token,
+        "all shots stand in one file, in the order of the film; the first is in {files[first].name}")
+    }
+  }
+  film.shots += [Shot(n, film.lengths[film.shots.count])]
+  check_settings(n, .shot)
+}
+fn check_settings(n: int, who: Word) {            // who: film, mood or shot
+  let all = kids_of(nodes[n].b); let outer = scope.count
+  for s in lets_in_order(all) { check_block_let(s, "Among settings") }
+  for s in all {
+    let kind = nodes[s].kind; let a = nodes[s].a
+    if s == 0 || kind in [.let_, .var_, .draws] { continue }
+    nodes[s].piece = new_piece()
+    now.piece = nodes[s].piece
+    if kind == .set && nodes[a].kind == .name {
+      if !is_set_twice(all, s) { check_setting(s, who) }
+    } else if kind == .use {
+      check_use(s)
+    } else if dial_at(s) > 0 {
+      tell_node(s, "a dial is set as a whole: {how_to_set(dial_at(s))}")
+    } else if kind == .do_ && nodes[nodes[s].b].kind in [.call, .moment] {
+      tell_node(s, "here only dials are set. \
+        What this {spelled_as(who)} draws goes into its own {spelled_as(.world)} \{ ... }")
+    } else {
+      tell_node(s, "here stand only {spelled_as(.let_)}, dial {spelled_as(.becomes)} value, \
+        {spelled_as(.use)}, {spelled_as(.world)} \{ }, {spelled_as(.scenery)} \{ } \
+        and {spelled_as(.casters)} \{ }. \
+        Work the value out in a block: name {spelled_as(.becomes)} \{ ...; {spelled_as(.return_)} x }")
+    }
+  }
+  check_drawings(all, who)
+  if who == .shot { check_question() }
+  leave_scope(outer)
+}
+fn dial_at(s: int) -> int {                       // camera(...), or camera.from = ...: that dial
+  let of = nodes[s].kind == .set ? nodes[s].a : nodes[nodes[s].b].kind == .call ? nodes[nodes[s].b].a : 0
+  let root = nodes[s].kind == .set ? root_of(of) : of
+  let d = nodes[root].kind == .name ? find(nodes[root].word, false) : 0
+  return decls[d].kind == .dial && !comes_from_engine(d) ? d : 0
+}
+fn comes_from_engine(d: int) -> bool =
+  decls[d].own && as_word(decls[d].word) in [.t, .shot, .cam, .plan, .spot, .picture]
+fn how_to_set(d: int) -> text =
+  decls[d].word == int(Word.camera) ? sample_camera("(0, 2, -9)", "(0, 1, 0)")
+    : "{name_of(decls[d].word)} {spelled_as(.becomes)} ..."
+fn is_set_twice(all: [int], s: int) -> bool {     // in one block
+  let word = nodes[nodes[s].a].word
+  for other in all {
+    if other == s { return false }
+    if nodes[other].kind != .set || nodes[nodes[other].a].kind != .name
+          || nodes[nodes[other].a].word != word {
+      continue
+    }
+    tell_node(s, "{name_of(word)} is set already, in line {place_of(nodes[other].token).line}")
+    return true
+  }
+  return false
+}
+fn check_drawings(all: [int], who: Word) {        // world and scenery of a mood or a shot see its lets
+  var seen: [Word] = []
+  for s in all {
+    let sign = nodes[s].sign
+    if nodes[s].kind != .draws { continue }
+    if who == .film {
+      tell_token(nodes[s].token, "this stands by itself, outside the {spelled_as(who)} block")
+      continue
+    }
+    if sign in seen {
+      let block = sign == .casters ? "{spelled_as(sign)} block" : spelled_as(sign)
+      tell_token(nodes[s].token, "there is a {block} in this {spelled_as(who)} already")
+      continue
+    }
+    seen += [sign]
+    nodes[s].piece = new_piece()
+    let before = now
+    now.piece = nodes[s].piece; now.gives = .nothing
+    now.draws = sign; now.owner = s
+    check_body(nodes[s].b)
+    now = before
+  }
+}
+fn lets_in_order(all: [int]) -> [int] {           // each after those that it reads
+  var left = [s for s in all if nodes[s].kind in [.let_, .var_]]; var done: [int] = []
+  while left.count > 0 {
+    var k = 0
+    while k < left.count && reads_one_of(nodes[left[k]].b, left, left[k]) { k += 1 }
+    if k == left.count {
+      tell_node(left[0], "{join([name_of(nodes[s].word) for s in left], " and ")} need each other")
+      for s in left { nodes[s].b = 0 }
+      return done + left
+    }
+    done += [left[k]]
+    left = left[0..k] + left[k + 1..left.count]
+  }
+  return done
+}
+fn reads_one_of(n: int, lets: [int], but: int) -> bool {  // does n name one of the lets?
+  if nodes[n].kind == .name {
+    for s in lets { if s != but && nodes[s].word == nodes[n].word { return true } }
+  }
+  for k in parts_of(n) { if reads_one_of(k, lets, but) { return true } }
+  return false
+}
+fn check_block_let(s: int, where: text) {         // of film, mood and shot, and of a material
+  nodes[s].piece = new_piece()
+  now.piece = nodes[s].piece; now.fixed = false
+  if nodes[s].kind == .var_ {
+    tell_node(s,
+      "a setting keeps its value: write {spelled_as(.let_)}. In a block \{ ... } {spelled_as(.var_)} is fine")
+  }
+  if nodes[s].word == int(Word.thrown) { tell_thrown(s, where) }
+  if nodes[s].c > 0 {
+    tell_node(nodes[s].c, "{spelled_as(.else_)} has no place here")
+    nodes[s].c = 0
+  }
+  check_let(s)
+}
+fn check_use(s: int) {                            // use dusk(.5)
+  let b = nodes[s].b; let f = nodes[b].kind == .call ? nodes[b].a : b
+  let d = nodes[f].kind == .name ? find(nodes[f].word, false) : 0
+  let name = nodes[f].kind == .name ? name_of(nodes[f].word) : "this"
+  if d == 0 || decls[d].kind != .mood {
+    if d == 0 || decls[d].kind != .wrong {
+      let more = d == 0 ? hint_here(nodes[f].word, "") : ""
+      tell_node(s, "{name} is no mood. {spelled_as(.use)} takes over the settings of a mood{more}")
+    }
+    return
+  }
+  nodes[b].means = .top; nodes[b].decl = d
+  if nodes[b].kind == .call { now.apart = true; fill(b, name, slots_of(d)); return }
+  for p in kids_of(node_of(d)) {
+    if nodes[p].b == 0 { tell_node(s, "{name} needs {name_of(nodes[p].word)}: {shown_type(nodes[p].type)}") }
+  }
+}
+fn check_setting(s: int, who: Word) {             // dial = value
+  let a = nodes[s].a; let b = nodes[s].b; let word = nodes[a].word
+  let w = as_word(word); let name = name_of(word)
+  let d = find(word, false); let fields = fields_named(.film_fields); let which = field_in(fields, word)
+  if nodes[s].sign != .becomes { tell_node(s, "a dial is set once, with {spelled_as(.becomes)}"); return }
+  if who == .film && w == .passes { check_passes(s, b); return }
+  if who == .film && which >= 0 { check_film_field(a, b, fields, which); return }
+  let is_mine = d > 0 && !decls[d].own                                 // the film has a dial of that name
+  if who == .shot && !is_mine && (w == .hold || w == .take) { check_number_of_shot(b, w); return }
+  if local_of(word) > 0 { tell_node(s, "{name} is a {spelled_as(.let_)} and keeps its value"); return }
+  if d > 0 && decls[d].kind == .wrong { visit(b); return }
+  if d == 0 || decls[d].kind != .dial { tell_node(s, no_dial(d, word, who)); visit(b); return }
+  if comes_from_engine(d) {
+    let more = w == .cam || w == .plan ? ": set {sample_camera("...", "...")}" : ""
+    tell_node(s, "{name} is given by the engine{more}")
+    return
+  }
+  nodes[a].means = .top; nodes[a].decl = d
+  nodes[a].type = decls[d].type; nodes[a].wanted = decls[d].type
+  need(b, decls[d].type, name)
+}
+fn check_film_field(a, b, fields, which: int) {   // tempo, rate, powder_ink, haze_range, early
+  let w = as_word(nodes[a].word)
+  name_field(a, fields, which)
+  if w == .tempo || w == .rate { if nodes[b].type == wrong_type { return } }  // looked at already
+  need(b, nodes[a].type, name_of(nodes[a].word))
+  if w == .powder_ink { film.powder_ink = b }
+  if w == .haze_range { film.haze_range = b }
+  if w == .early { film.early = b }
+}
+fn check_number_of_shot(b: int, w: Word) {        // hold = 2, take = 1
+  let name = spelled_as(w); let shot = film.shots.count - 1; let least = w == .hold ? 1 : 0
+  if want(b, int_type, name) == wrong_type { return }
+  let k = known_whole(b)
+  if !k.known || k.whole < least || k.whole > 1000 {
+    tell_node(b, w == .hold ? "{name} is a plain number: 2 draws every other frame and shows it twice"
+      : "{name} is a plain number from 0 to 1000: \
+        shots in a row with the same one are a single take, 0 is none")
+    return
+  }
+  if w == .hold { film.shots[shot].hold = int(k.whole) } else { film.shots[shot].take = int(k.whole) }
+}
+var passes_said = 0                               // the node passes = [...]
+fn check_passes(s, b: int) {                      // passes = [one, two]
+  let name = spelled_as(.passes); var all: [int] = []
+  passes_said = s
+  if nodes[b].kind != .list {
+    tell_node(s, "{name} is the list of their names, first to last: {name} {spelled_as(.becomes)} [one, two]")
+    return
+  }
+  for e in kids_of(b) {
+    let d = nodes[e].kind == .name ? find(nodes[e].word, true) : 0
+    if d == 0 || nodes[node_of(d)].sign != .pass {
+      tell_node(e, "{shown_place(e, "this")} is no pass")
+      continue
+    }
+    if d in all { tell_node(e, "a pass stands here twice"); continue }
+    nodes[e].means = .top; nodes[e].decl = d
+    all += [d]
+  }
+  film.passes = all
+}
+fn no_dial(d, word: int, who: Word) -> text {
+  let name = name_of(word)
+  if d == 0 && as_word(word) in [.hold, .take] {
+    return "{name} belongs to one shot: set it in the {spelled_as(.shot)} itself"
+  }
+  if field_in(fields_named(.film_fields), word) >= 0 || word == int(Word.passes) {
+    return "{name} holds for the whole film: set it in the {spelled_as(.film)} block"
+  }
+  if field_in(fields_named(.ground_fields), word) >= 0 {
+    return "{name} belongs in the {spelled_as(.ground)} block"
+  }
+  if d > 0 {
+    let hides = by_onda.values[word] > 0 && !decls[d].own
+    let own = hides ? " here, but your own {kind_of(d)} ({where_is(node_of(d))})" : ""
+    return "{name} is no dial{own}, so a {spelled_as(who)} cannot set it"
+  }
+  let near = nearest(name,
+    [name_of(x.word) for x in all_names_here() if decls[x.decl].kind == .dial]
+      + fields_of(fields_named(.film_fields)))
+  return "there is no dial {name}{hint_here(word, near)}"
+}
+fn kind_of(d: int) -> text {                      // in one word
+  let kind = decls[d].kind
+  let sign = nodes[node_of(d)].sign
+  if kind == .function { return sign == .fn_ ? "function" : spelled_as(sign) }
+  if kind == .top_let || kind == .top_var { return "value" }
+  return kind == .dial ? spelled_as(.dial) : kind == .look ? spelled_as(.look)
+    : kind == .ink_name ? spelled_as(.ink)
+    : kind == .material ? spelled_as(.material) : kind == .mood ? spelled_as(.mood)
+    : kind == .struct_ ? spelled_as(.struct_)
+    : spelled_as(.enum_)
+}
+
+// ======== what holds in each shot: film, its moods, the shot ========
+//
+// A line of its own beats every use beside it, of several uses the later wins, and the shot beats the film.
+
+fn gather_shots() { for i in 0..film.shots.count { gather_shot(i); find_moves(i); put_in_order(i) } }
+fn gather_shot(i: int) {
+  let n = film.shots[i].node
+  film.shots[i].scopes = [0]
+  for d in all_of(.dial) {
+    if is_in_film(d) && nodes[node_of(d)].b > 0 {
+      set_dial(i, Setting(d, value: nodes[node_of(d)].b, piece: decls[d].piece))
+    }
+  }
+  if film.node > 0 { take_block(i, film.node) }
+  if block_asked(i) > 0 { film.shots[i].drawn += [Drawn(block_asked(i), film.shots[i].scopes.count)] }
+  take_block(i, n)
+  let look = in_onda.values[int(Word.look)]
+  if film.looks.count > 0 && setting_of(i, look) < 0 {                 // nobody said which: the first
+    let first = film.looks[0].decl
+    let name = make(Node(.name, nodes[n].token, word: decls[first].word))
+    nodes[name].to = nodes[n].token
+    nodes[name].means = .top; nodes[name].decl = first; nodes[name].type = look_type
+    nodes[name].wanted = look_type
+    set_dial(i, Setting(look, value: name, piece: new_piece()))
+  }
+}
+fn setting_of(shot, dial: int) -> int {           // its place in settings; -1: nobody sets it
+  for s, k in film.shots[shot].settings { if s.dial == dial { return k } }
+  return -1
+}
+fn set_dial(shot: int, s: Setting) {              // instead of what held till now
+  let old = setting_of(shot, s.dial)
+  if old >= 0 {
+    let all = film.shots[shot].settings
+    film.shots[shot].settings = all[0..old] + all[old + 1..all.count]
+  }
+  film.shots[shot].settings += [s]
+}
+fn take_block(i, n: int) {                        // the settings of n, in a scope of their own
+  let me = film.shots[i].scopes.count
+  film.shots[i].scopes += [n]
+  take_block_as(i, n, me)
+}
+fn take_block_as(i, n, me: int) {
+  let all = kids_of(nodes[n].b)
+  for s in all { if nodes[s].kind == .use && nodes[nodes[s].b].decl > 0 { take_mood(i, nodes[s].b, me) } }
+  for s in all {
+    let d = nodes[s]
+    if d.kind == .let_ && d.decl > 0 { film.shots[i].settings += [Setting(0, d.decl, me, d.b, me, d.piece)] }
+  }
+  for s in all {
+    let d = nodes[s]
+    if d.kind == .set && nodes[d.a].means == .top {
+      set_dial(i, Setting(nodes[d.a].decl, value: d.b, reads: me, piece: d.piece))
+    }
+    if d.kind == .draws { film.shots[i].drawn += [Drawn(s, me)] }
+  }
+}
+let most_moods = 1000
+fn take_mood(i, use, from: int) {                 // from: the scope in which use stands
+  let mood = node_of(nodes[use].decl); let me = film.shots[i].scopes.count
+  if me == most_moods {
+    tell_token(nodes[film.shots[i].node].token,
+      "this shot uses moods more than {most_moods} times, one through the other")
+  }
+  if me >= most_moods { return }
+  film.shots[i].scopes += [mood]
+  for p, k in kids_of(mood) {
+    var s = Setting(0, nodes[p].decl, me, nodes[p].b, 0, nodes[p].piece)
+    if nodes[use].kind == .call {
+      for e in kids_of(use) {
+        if nodes[e].which == k { s.value = nodes[e].b; s.reads = from; s.piece = nodes[e].piece }
+      }
+    }
+    film.shots[i].settings += [s]
+  }
+  take_block_as(i, mood, me)
+}

@@ -1,0 +1,278 @@
+// write_system.onda: the values at the top, and the whole C text of system files.
+use system
+
+// ---- lets and vars of the top ----
+struct CStart { decl, chain: int }  // the lines that give a value to it when the program begins
+var c_starts: [CStart] = []
+var c_made_for_starts = 0         // names made up for these lines: they all stand in one function
+
+fn write_value(decl: int) {
+  let node = nodes[decls[decl].node]; let t = decls[decl].type; let name = c_value_name(decl)
+  if c_is_of_a_shot(decl) {       // worked out by the steps of each shot
+    c_go_to_end(c_values)
+    if !c_moves_somewhere(decl) { write_line("{c_static(decl)} {c_type(t)} {name};") }
+    return
+  }
+  c_go_to_end(c_values)
+  if node.mark == .extern_ {
+    let a = c_array(t); let is_there = c_is_in_header(t) || stays_in_c(decl)
+    if !is_there { write_line("extern {a.of} {name}{a.many};") }
+    return
+  }
+  let fixed = node.kind == .top_let ? "static const" : c_static(decl)
+  let is_known = decls[decl].value > 0; let x = values[decls[decl].value]
+  if node.kind == .top_let && c_can_stand(t) {
+    let things = types[t].form != .list ? [] : is_known ? [c_constant(y, types[t].of) for y in x.parts]
+      : c_fixed_things(node.b)
+    if things.count > 0 {         // of a list: in a table of their own
+      let of = c_type(types[t].of); let list = "{c_top(decl)}_list_"
+      if is_all_zero(things) { write_line("static const {of} {list}[{things.count}] = \{0};") }
+      else { write_table("static const {of} {list}[] =", things) }
+      write_line("UNUSED_ {fixed} {c_type(t)} {name} = \{({of} *){list}, {things.count}, PART_};")
+      return
+    }
+    if is_known { write_line("{fixed} {c_type(t)} {name} = {c_constant(x, t)};"); return }
+  }
+  let may = node.kind == .top_let ? c_can_stand(t) : types[t].form == .text || !c_owns(t)
+  let there = may && types[t].form != .list ? c_fixed(node.b) : ""
+  if there != "" { write_line("{fixed} {c_type(t)} {name} = {there};"); return }
+  let stays = types[t].form == .list && node.kind == .top_var
+  write_line("{c_static(decl)} {c_type(t)} {name}{(stays ? " = \{0, 0, STAYS_}" : "")};")
+  if (nodes[node.b].kind == .list || nodes[node.b].kind == .empty_table) && nodes[node.b].count == 0 {
+    return
+  }
+  c_starts += [CStart(decl, c_chain())]
+  c_here = c_starts[c_starts.count - 1].chain; c_deep = 1; c_token = node.token
+  let once = c_with_numbers && !c_is_from_table(decl)       // else again after each change of a number
+  if once { write_open("if (!is_ready_) \{") }
+  if c_with_numbers && !stays && c_owns(t) { write_line("free_{c_type(t)}_(&{name});") }
+  c_made_up = c_made_for_starts
+  let value = c_kept(node.b)
+  write_line(stays ? "set_{c_type(t)}_(&{name}, {value}, \"\");" : "{name} = {value};")
+  if once { write_close() }
+  c_made_for_starts = c_made_up; c_token = 0
+}
+fn c_static(decl: int) -> text {   // ONCE_: see onda-film.h
+  let where = c_is_film ? "ONCE_" : "static"
+  return c_is_read_top[decl] ? where : "UNUSED_ {where}"
+}
+fn write_table(head: text, things: [text]) {           // as many in a line as fit
+  var line = "{head} \{"
+  for s, i in things {
+    let more = "{s}{(i < things.count - 1 ? "," : "")}"
+    if line.count + more.count > 109 && i > 0 { write_line(line); line = "   " }
+    line += i > 0 ? " {more}" : more
+  }
+  write_line("{line}};")
+}
+fn c_is_fixed_value(n: int) -> bool {                  // one that C can put there before the program begins
+  let node = nodes[n]
+  if c_is_tabled(n) || node.kind == .minus && c_is_tabled(node.a) { return false }
+  if node.kind == .minus { return nodes[node.a].kind == .number }
+  if node.kind == .text { return node.count == 1 }
+  return node.kind == .number || node.kind in [.name, .dot, .field] && node.means in [.yes_no, .member]
+}
+// The same as it stands in the C text, also a list, a vector or a struct of such; "": it has to be worked out
+fn c_fixed(n: int) -> text {
+  let node = nodes[n]; let t = node.wanted; let form = types[t].form
+  if c_is_fixed_value(n) {
+    return node.kind == .text ? c_letters(words[nodes[kid(n, 0)].word]) : c_value(n).text
+  }
+  if node.type != t && !(form == .list && node.type == empty_list_type) { return "" }
+  if node.kind == .filled || node.kind == .each { return form == .fixed && c_is_zeros(n) ? "\{}" : "" }
+  if node.kind == .vector {
+    let parts = [c_fixed(k) for k in kids_of(n)]
+    return "" in parts ? "" : "\{{join(parts, ", ")}}"
+  }
+  if node.kind == .call {         // Pair(1, 2), but not pair_of(1, 2)
+    let is_struct_ = node.means == .top && decls[node.decl].kind == .struct_
+    return is_struct_ && form == .struct_ && !is_of_c(t) ? c_fixed_struct(n) : ""
+  }
+  if node.kind != .list || !(form in [.list, .fixed]) { return "" }
+  if node.count == 0 { return "\{0}" }
+  let things = c_fixed_things(n); let of = c_type(types[t].of)
+  if things.count == 0 { return "" }
+  if form == .fixed { return is_all_zero(things) ? "\{}" : "\{\{{join(things, ", ")}}}" }
+  return "\{({of} *)(const {of}[])\{{join(things, ", ")}}, {things.count}, PART_}"
+}
+// Those of a list; none: something in it has to be worked out
+fn c_fixed_things(n: int) -> [text] {
+  if nodes[n].kind != .list { return [] }
+  let things = [c_fixed(k) for k in kids_of(n)]
+  return "" in things ? [] : things
+}
+fn c_fixed_struct(n: int) -> text {
+  var all: [text] = []; let decl = nodes[n].decl
+  for g in c_given(n) {
+    let s = c_fixed(g.node)
+    if s == "" { return "" }
+    if !c_is_zero(g.node) { all += [".{c_field_name(decl, nodes[param(decl, g.which)].word)} = {s}"] }
+  }
+  return all.count == 0 ? "\{}" : "\{{join(all, ", ")}}"
+}
+let zeros = ["0", "0.f", "false", "\{}", "\{0}", "\{0.f, 0.f}", "\{0.f, 0.f, 0.f}", "\{0.f, 0.f, 0.f, 0.f}"]
+fn is_all_zero(things: [text]) -> bool {               // for them C has \{0}, and \{} inside of other braces
+  for s in things { if !(s in zeros) { return false } }
+  return true
+}
+fn c_letters(s: text) -> text = "\{{c_quoted(s)}, {s.count}, LITERAL_}"
+
+// ---- values that are known beforehand ----
+fn c_can_stand(t: int) -> bool {  // a table is made when the program begins
+  var all = [t]; var next = 0     // t and the types of its parts, each once: Tree may hold a [Tree]
+  while next < all.count {
+    let x = all[next]; let form = types[x].form
+    let is_made_later = c_is_own_struct(x, .camera_type) || c_is_own_struct(x, .part_type)
+    if form in [.table, .maybe, .function, .look] || is_made_later { return false }
+    let parts = form == .list || form == .fixed ? [types[x].of]
+      : form == .struct_ ? [nodes[p].type for p in kids_of(decls[types[x].decl].node)] : []
+    for p in parts { if !(p in all) { all += [p] } }
+    next += 1
+  }
+  return true
+}
+fn c_constant(x: Value, t: int) -> text {
+  let form = types[t].form
+  if form == .text { return c_letters(x.text) }
+  if form == .fraction { return c_float(x.x).text }
+  if form == .yes_no { return x.whole == 1 ? "true" : "false" }
+  if form == .enum_ { return c_member(types[t].decl, int(x.whole)) }
+  if form == .ink { return "{c_top(film.inks[int(x.whole)])}_ink_" }
+  if form == .material {
+    for m in film.materials { if decls[m].number == int(x.whole) { return "{c_top(m)}_mat_" } }
+  }
+  if form == .traits {
+    let set = [name for name, i in c_trait_names if (int(x.whole) >> i & 1) == 1]
+    return set.count == 0 ? "0" : join(set, " | ")
+  }
+  if form == .colour || form == .vector {
+    let all = [c_float(x.x).text, c_float(x.y).text, c_float(x.z).text, c_float(x.w).text]
+    return "\{{join(all[0..(form == .colour ? 3 : types[t].count)], ", ")}}"
+  }
+  if form == .struct_ { return c_constant_struct(x, t) }
+  if form == .fixed {
+    let all = [c_constant(y, types[t].of) for y in x.parts]
+    return is_all_zero(all) ? "\{}" : "\{\{{join(all, ", ")}}}"
+  }
+  if form == .list {
+    let of = c_type(types[t].of)
+    if x.parts.count == 0 { return "\{0}" }
+    let all = join([c_constant(y, types[t].of) for y in x.parts], ", ")
+    return "\{({of} *)(const {of}[])\{{all}}, {x.parts.count}, PART_}"
+  }
+  return c_whole(x.whole, form == .long).text
+}
+fn c_constant_array(x: Value, t: int) -> text {        // as C has it: \{a, b}, not the \{\{a, b}} of A_V_2
+  if types[t].form != .fixed { return c_constant(x, t) }
+  return "\{{join([c_constant_array(y, types[t].of) for y in x.parts], ", ")}}"
+}
+fn c_constant_struct(x: Value, t: int) -> text {
+  var all: [text] = []; let decl = types[t].decl
+  if is_of_c(t) && c_made_of_c[decl] == 0 { c_made_of_c[decl] = decls[decl].node }
+  for p, i in kids_of(decls[types[t].decl].node) {
+    let y = is_of_c(t) ? c_constant_array(x.parts[i], nodes[p].type) : c_constant(x.parts[i], nodes[p].type)
+    if !(y in ["0", "false", "0.f", "\{0}", "\{}", "\{\"\", 0, LITERAL_}"]) {
+      all += [".{c_field_name(types[t].decl, nodes[p].word)} = {y}"]
+    }
+  }
+  return "\{{join(all, ", ")}}"
+}
+
+// ---- in which order they get their values: each after those that it reads, through functions, too ----
+var c_order: [int] = []           // decls
+var c_is_visited: [bool] = []
+fn c_visit(decl: int) {
+  if c_is_visited[decl] { return }
+  c_is_visited[decl] = true
+  for k in c_all_below(decls[decl].node) { for d in c_asks(k) { c_visit(d) } }
+  if decls[decl].kind in [.top_let, .top_var] { c_order += [decl] }
+}
+// A function that runs before main: that of system files, as the engine's, before that of the film. (Among
+// several files of C a Mac does not look at the numbers but at the order in which they are linked.)
+fn write_starts() {
+  if !c_has_prepare() && !c_has_late_materials && !c_has_made_inks() { return }
+  c_order = []; c_is_visited = [false for d in decls]
+  for s in c_starts { c_visit(s.decl) }
+  c_go_to_end(c_is_film ? c_hooks : c_bodies)                   // behind all that it calls
+  let begin = "__attribute__((constructor({(c_is_film ? 300 : 200)}))) static void"
+  let is_told = c_is_film && is_asked()
+  if c_has_prepare() {
+    if c_is_film { write_edge("#if ONDA_ONCE != 1") }
+    write_open("{(c_is_film ? "static void" : begin)} prepare_(void) \{")
+    for d in c_order { for s in c_starts {
+      if s.decl != d { continue }
+      if is_told { write_line("slow_({c_quoted(name_of(decls[d].word))});") }
+      write_chain_here(s.chain)
+    } }
+    if is_told { write_line("slow_(0);") }
+    write_close()
+    if c_is_film { write_edge("#endif") }
+  }
+  if c_is_film { write_film_start(begin) }
+}
+fn c_has_prepare() -> bool = c_starts.count > 0 || c_with_numbers && c_works_out_once()
+fn write_chain_here(chain: int) { // all its lines, behind the last one
+  let first = c_lines[chain].next
+  if first == 0 { return }
+  c_lines[c_here].next = first
+  while c_lines[c_here].next > 0 { c_here = c_lines[c_here].next }
+}
+
+// ---- the whole text ----
+fn write_begin() {
+  c_lines = [CLine()]; c_here = 0; c_deep = 0; c_token = 0; c_made_up = 0
+  c_on_chip = false; c_parts_carry = false; c_flat = []; c_spot_known = []; c_angle = 0
+  c_found_reason = CReason(); c_stroke_calls = []
+  c_name_tops()
+  c_find_on_chip()
+  write_types_begin()
+  c_heads_of_functions = c_chain(); c_values = c_chain(); c_bodies = c_chain()
+  c_locals = [CLocal() for l in locals]
+  c_effects_begin()
+  c_in_use_begin()
+  c_is_used = [false for d in decls]; c_function_texts = [CTexts() for d in decls]
+  c_waiting_functions = []; c_values_used = []; c_starts = []; c_made_for_starts = 0
+  c_dropping = []; c_ready = []; c_ready_texts = []
+  c_find_read()
+}
+fn write_all_used() {             // writing one thing may ask for others
+  var f = 0; var v = 0; var d = 0
+  while f < c_waiting_functions.count || v < c_values_used.count || d < c_dropping.count {
+    if f < c_waiting_functions.count { write_function(c_waiting_functions[f]); f += 1 }
+    else if v < c_values_used.count { write_value(c_values_used[v]); v += 1 }
+    else { write_dropping(c_dropping[d]); d += 1 }
+  }
+  gather_functions()
+}
+fn c_has_passes() -> bool {
+  for f in c_waiting_functions { if nodes[decls[f].node].sign == .pass { return true } }
+  return false
+}
+fn c_use_what_must_be() {         // though nothing in the program asks for it
+  for d, i in decls {
+    if d.kind == .function && (nodes[d.node].mark == .extern_ || c_is_for_c(i)) {
+      c_is_used[i] = true; c_waiting_functions += [i]
+    }
+    if is_asked() { continue }
+    if is_in_film(i) && d.kind in [.top_let, .top_var] && d.value == 0 && c_effects(nodes[d.node].b).talks {
+      c_need_value(i)
+    }
+  }
+}
+fn write_system(places: bool) -> text {
+  write_begin()
+  c_go_to_end(c_values)
+  write_watched()
+  c_use_what_must_be()
+  write_all_used()
+  write_starts()
+  write_types()
+  write_structs_of_c()
+  let passes = c_has_passes() ? "#define ONDA_PASSES\n" : ""
+  var out = "// Written by the Onda compiler. Do not change it: change the .onda files.\n"
+  out += "{passes}#include \"onda-run.h\"\n\n"
+  for chain in [c_of_c, c_forward, c_structs, c_heads, c_families, c_heads_of_functions, c_values, c_bodies] {
+    out += "{c_text_of(chain, places)}\n"
+  }
+  return out
+}

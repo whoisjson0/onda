@@ -1,0 +1,115 @@
+// delta.onda: the river divides like the veins of the leaf. One flat sheet carries water, bars, mud, reeds and meadows; each corner
+// knows how far it is from the nearest water.
+struct Vein { ps: [vec2]; wide, thin: float }
+fn vein(from: vec2, way, long, bend, swing: float, seed, pieces: int) -> [vec2] {          // it turns by bend on its way, and swings to both sides
+  var ps: [vec2] = [from]; var p = from; let phase = 360° * rnd(seed, 0, 1050); let quick = 58° + 34° * rnd(seed, 1, 1050)
+  for i in 1..=pieces { let a = way + bend * i / float(pieces) + swing * (sin(quick * i + phase) - .6 * sin(phase) * smooth(4, 0, i)) + .24 * (rnd(seed, i, 123) - .5); p += (sin(a), cos(a)) * (long / pieces); ps += [p] }
+  return ps
+}
+let veins: [Vein] = {
+  var all: [Vein] = []
+  for i in later..12 { let side = (i + (i in [5, 6, 11] ? 1 : 0)) & 1 == 0 ? -1 : 1; let z = 3384 + 54.0 * i + 30 * rnd(i, 1, 890); let a = side * (34° + 30° * rnd(i, 2, 890)); let from = (river_x(z) + side * water_half(z) * .7, z); let long = (860 - 60 * i) * (.70 + .5 * rnd(i, 3, 890))
+    let arm = vein(from, a, long, -side * (4° + 30° * rnd(i, 4, 890)), 25°, 200 + i, 22); let wide = (12.0 - .5 * i) * (.45 + .8 * rnd(i, 5, 890)); all += [Vein(arm, wide, 1.1)]
+    var j = 2
+    for k in 0..6 { j += 2 + int(2.6 * rnd(i, 40 + k, 890)); if j > 20 { break } let s = rnd(i, 60 + k, 890) < .5 ? -1 : 1; let q = arm[j]; let d = arm[j + 1] - q
+      let own = vein(q, atan2(d.x, d.y) + s * (30° + 36° * rnd(i, k, 891)), (90 + 190 * rnd(i, k, 124)) * (1 - .035 * j), -s * (8° + 46° * rnd(i, 20 + k, 891)), 30°, 300 + 16 * i + k, 10); all += [Vein(own, 1.7 + 1.9 * rnd(i, k, 1051), .3)]
+      for m in 0..2 { let e = 1 + 3 * m + int(2 * rnd(i, 10 * k + m, 1052)); let q2 = own[e]; let d2 = own[e + 1] - q2; let s2 = rnd(i, 10 * k + m, 1053) < .5 ? 1 : -1; all += [Vein(vein(q2, atan2(d2.x, d2.y) + s2 * (34° + 36° * rnd(i, 10 * k + m, 1054)), 34 + 74 * rnd(i, 10 * k + m, 892), -s2 * 30°, 26°, 900 + 48 * i + 5 * k + m, 6), 1.3, .2)] } } }
+  return all
+}
+let delta_from = (-760.0, 3384.0); let delta_step = 5.2; let delta_columns = 270; let delta_rows = 152
+fn main_lane(z: float) -> float = keys(z, [(3365, -158), (3490, -136), (3640, -100), (3745, -72), (3850, -53), (3930, -42)])          // the river's main arm: no bank lies in it
+fn fan_edge(x: float) -> float = coast_z(x) + 22 + 74 * (noise(x / 96 + 20, 1, 893) - .5) + 34 * (noise(x / 33 + 20, 2, 893) - .5) + 13 * (noise(x / 12 + 20, 3, 893) - .5)                              // where the land ends
+// metres to the nearest water, below 0 in it; y: above 0 on mud that lies bare; z: metres to the sea
+let delta_marks: [vec3] = {
+  let count = (delta_columns + 1) * (delta_rows + 1); var offs = [90.0 for n in later..count]; let row = delta_columns + 1
+  for v in veins { let last = v.ps.count - 1
+    for i in 0..last { let a = v.ps[i]; let b = v.ps[i + 1]; let d = b - a; let w0 = mix(v.wide, v.thin, i / float(last)); let w1 = mix(v.wide, v.thin, (i + 1) / float(last)); let r = w0 + 50
+      let c0 = int(clamp((min(a.x, b.x) - r - delta_from.x) / delta_step, 0, delta_columns)); let c1 = int(clamp((max(a.x, b.x) + r - delta_from.x) / delta_step + 1, 0, delta_columns))
+      let r0 = int(clamp((min(a.y, b.y) - r - delta_from.y) / delta_step, 0, delta_rows)); let r1 = int(clamp((max(a.y, b.y) + r - delta_from.y) / delta_step + 1, 0, delta_rows))
+      for m in r0..=r1 { for k in c0..=c1 { let g = (delta_from.x + delta_step * k, delta_from.y + delta_step * m); let p = g + bent_at(g); let u = clamp(dot(p - a, d) / max(dot(d, d), .001), 0, 1); let n = m * row + k; offs[n] = min(offs[n], len(p - a - d * u) - mix(w0, w1, u)) } } } }
+  var all: [vec3] = []
+  for n in 0..count { let x = delta_from.x + delta_step * (n % row); let z = delta_from.y + delta_step * div(n, row); let free = smooth(3390, 3500, z); let rx = river_x(z); let side = x > rx ? 1 : 2; let e = (x, z) + bent_at((x, z)) * free
+    // the river itself: its banks go in and out, it opens towards the sea
+    let main_ = abs(e.x - rx) - water_half(z) * mix(1, .80, free) - free * (58 * (noise(z / 104 + 20, side, 894) - .5) + 24 * (noise(z / 37 + 20, side, 894) - .5)) - 40 * smooth(3930, 4075, z)
+    let sea_ = fan_edge(x) + .5 * (e.y - z) - z; let island = 80 * (noise(e.x / 46 + 20, e.y / 120 + 20, 1055) - .735) * free * smooth(4040, 3990, z) - 12 * (1 - free)          // and has islands of its own
+    var off = max(min(offs[n], main_), min(island, 9))
+    // mud before the mouth and in the wide arm: long, bent as the water goes round it, torn at its ends
+    var bar = 0.0; for b in bars { let q = (e.x - b.x, e.y - b.y); let a = b.w; let u = (q.x * cos(a) - q.y * sin(a)) / b.z; let v = (q.x * sin(a) + q.y * cos(a)) / (.24 * b.z); bar = max(bar, 1.12 - hypot(u, v + .7 * u * u) + .62 * (noise(e.x / 21, e.y / 16, 895) - .5)) }
+    let lane = abs(x - main_lane(z)) - 9 - 18 * noise(z / 31 + 20, x > main_lane(z) ? 1 : 2, 1071) - 8 * noise(x / 9 + 20, z / 9 + 20, 1072); if z < 3950 { off = min(off, lane); if lane < 12 { bar = min(bar, (lane - 3) / 14) } }          // the main arm stays open water all the way down
+    off = min(off, sea_); if bar > 0 && off < 14 * bar { off = min(14 * bar, 12) } else { bar = 0 }
+    all += [(off, bar, sea_)] }
+  return all
+}
+fn bent_at(g: vec2) -> vec2 = (38 * (noise(g.x / 74 + 20, g.y / 74 + 20, 922) - .5) + 15 * (noise(g.x / 17 + 20, g.y / 17 + 20, 923) - .5), 38 * (noise(g.x / 74 + 20, g.y / 74 + 20, 924) - .5) + 15 * (noise(g.x / 17 + 20, g.y / 17 + 20, 925) - .5))          // no arm runs straight, no island has corners
+let bars: [vec4] = [(-128, 3700, 46, -78°), (-20, 3835, 38, -100°), (-96, 3925, 34, -80°), (-150, 4078, 52, 10°), (30, 4082, 46, -14°), (-60, 4098, 30, 4°), (-262, 4046, 40, 24°), (150, 4060, 38, -22°), (-28, 3990, 24, -86°), (-400, 3990, 44, 28°), (262, 4010, 34, -30°)]
+let delta_level: [float] = [delta_y(delta_from.x + delta_step * (n % (delta_columns + 1)), delta_from.y + delta_step * div(n, delta_columns + 1)) for n in later..(delta_columns + 1) * (delta_rows + 1)]
+fn delta_y(x, z: float) -> float { let l = max(water_level(min(z, 4049)), .1) + .12; var h = -9.0; for a in -1..=1 { for b in -1..=1 { h = max(h, height(x + 3 * a, z + 3 * b)) } } return max(l, h + .35) }
+thing delta_now() {
+  if t < 218.4 || t > 258 { return }          // from 3:38 on: the bridge stands before it
+  var ps: [vec3] = []; let row = delta_columns + 1
+  for m, n in delta_marks { let x = delta_from.x + delta_step * (n % row); let z = delta_from.y + delta_step * div(n, row); let y = delta_level[n]
+    ps += [(x, z > 4020 ? mix(y, max(sea_at(x, z) + .25, .55 * smooth(-1, 8, m.x) + .15 + max(y - .7, 0)), smooth(4020, 4060, z)) - 5 * smooth(4150, 4176, z) : y, z)] }
+  mesh(delta_columns, ps, Delta(id: 1), delta_marks)
+}
+material Delta 131 { haze = .999; ink = water; traits = [.lifts, .noedge, .nocrease]; gap = 0; nib = 6; length = 8; along = (.94, 0, .34); across = (.34, 0, -.94); paint = delta_paint() }
+// where the sheet begins, the river and the land before it go over into it, patch by patch
+fn delta_paint() -> colour {
+  let p = spot.p; if p.z > 3700 { return delta_own() }
+  let own = delta_own(); let wet = spot.local.x < -1.5; let k = .72 * noise(p.x / 34 + 20, p.z / 24, 928) + .28 * (spot.luck + .5)          // the water goes over slowly, the land on its first 60 m: its banks, reeds and creeks begin at once behind the last beds
+  let much = 1.15 * (wet ? smooth(mix(3690, 3540, smooth(232.5, 236.5, t)), 3392, p.z) : smooth(3446, 3386, p.z)); let share = wet ? smooth(k - .22, k + .22, much) : smooth(k - .06, k + .06, much); if share <= 0 { return own }
+  let flat = smooth(.55, .06, abs(norm(p - cam.o).y)); let brown = smooth(3600, 2500, p.z)
+  let before = wet ? mix(mix(shown(water), shown(earth), .65 * brown), mirrored(p, .10), (.22 + .7 * flat) * (1 - .55 * brown)) : mix(delta_colour(p), rgb(.11, .11, .30), .52 + .28 * nightfall)
+  return mix(own, before, share)
+}
+fn delta_water(p: vec3, off, sea_, k: float) -> colour {          // bright where it holds the sky, silver under the moon, dull over mud that is near
+  let see = norm(p - cam.o); let flat = smooth(.75, .12, abs(see.y)); let streak = noise(p.x / 15 + p.z / 40, p.z / 7 - .3 * t, 897) + .25 * k
+  let own = mix(mix(water.shade, water.half, .45), mix(earth.half, sky[2], .35), .35 + .3 * (streak - .5)); let c = mix(mix(own, sky_seen_in(p, .05), .34 + .56 * flat), moonlight, .92 * moon_on(p, 1.0, streak)); let glow_ = mix(c, mix(sky[1], sky[3], .35), .62 * smooth(.95, .25, abs(see.y)))
+  let shoal_ = smooth(-7, 0, off)
+  let late = nightfall; let c0 = late >= 1 ? glow_ : mix(streak > .74 ? mix(glow_, sky[1], .40) : streak < .28 ? mix(glow_, own, .5) : glow_, rgb(.40, .28, .46), .22 * shoal_); if late <= 0 { return c0 }
+  let c1 = rose_on > 0 ? mix(glow_, mix(rose_of(p, k), moonlight, .8 * moon_on(p, 1, streak)), rose_on * (.76 - .20 * shoal_)) : glow_; return mix(c0, mix(c1, rgb(.36, .30, .52), .26 * shoal_), late)          // the last of the afterglow lies on the arms
+}
+fn delta_own() -> colour {
+  let p = spot.p; let l = spot.local; let k = spot.luck; let torn = noise(p.x / 7, p.z / 7, 896); let off = l.x + 3.6 * (torn - .5) + 1.0 * k; let dark_ = .40 * nightfall; let night_ = rgb(.06, .08, .24)
+  if p.x > 330 && p.y > 3.0 + 3 * noise(p.x / 20, p.z / 20, 1056) { return headland_colour(p, spot.n) }          // here the ground of the headland begins
+  if off < 0 || l.z < 4 {
+    let near_sea = l.z + 34 * (noise(p.x / 26 + 20, p.z / 26 + 20, 1057) - .5) + 9 * k; if p.z > 3960 && near_sea < 40 { let s = smooth(-4, 40, near_sea); let sea_ = sea_colour(); return s <= 0 ? sea_ : mix(sea_, delta_water(p, off, l.z, k), s) }
+    return delta_water(p, off, l.z, k) }
+  let mud = mix(rgb(.30, .25, .45), rgb(.45, .37, .56), noise(p.x / 13, p.z / 6, 1058) + .25 * k)
+  if l.y > 0 {                                    // bare mud: a wet rim that shines, then darker, then drier, with ripples and veins that drain it
+    let vein_ = abs(noise(p.x / 11 + .9 * noise(p.x / 5, p.z / 5, 1059), p.z / 9, 1060) - .5); let wet = delta_water(p, 0, l.z, k)
+    if off < 1.6 + 1.6 * k { return mix(wet, foam.half, .30) } let rise_ = smooth(1.5, 9, off); let wave_ = noise(p.x / 2.2 + 3 * noise(p.x / 19, p.z / 19, 1017), p.z / 9, 1018)
+    if vein_ < .030 * (1.3 - rise_) { return mix(wet, mud, .35) }
+    return mix(mix(wet, mud, .45 + .50 * rise_), wave_ > .58 ? rgb(.60, .52, .72) : night_, wave_ > .58 || wave_ < .34 ? .20 * rise_ : 0) }
+  // hair-thin creeks wind through the land, more of them near the arms
+  let creek = abs(noise(p.x / 44 + .9 * noise(p.x / 19, p.z / 19, 1061) + 20, p.z / 38 + .7 * noise(p.x / 15, p.z / 21, 1062) + 20, 1063) - .5); let creek2 = abs(noise(p.x / 19 + .8 * noise(p.x / 8, p.z / 8, 1064) + 20, p.z / 17 + 20, 1065) - .5)
+  let much = smooth(75, 8, off); if creek < .006 + .013 * much || off < 30 && creek2 < .016 * much { return mix(delta_water(p, -1, l.z, k), night_, .16) }
+  if off < 1.3 + .8 * k { return mix(delta_water(p, 0, l.z, k), foam.half, .22) }                    // the wet rim
+  if off < 3.4 + 5.0 * smooth(.45, .75, noise(p.x / 31, p.z / 27, 898)) { return mix(mud, night_, dark_ * .7) }          // a strip of mud, wide in the bends
+  // reeds along the water, their plumes hold the last light; behind them wet meadow in patches, pools
+  let belt = 10 + 17 * noise(p.x / 26, p.z / 26, 899); let patch = noise(p.x / 44, p.z / 37, 900) + .4 * (noise(p.x / 11, p.z / 11, 901) - .5) + .14 * k
+  if off < belt { let head = noise(p.x / 1.7, p.z / 4.5, 1066) + .4 * k + .22 * smooth(12, 4, off) - .20; return mix(head > .66 ? mix(crop.shade, rgb(.52, .42, .64), .6) : head > .42 ? mix(leaf.half, crop.shade, .45) : mix(leaf.shade, fir.shade, .4), night_, dark_ * (head > .66 ? .55 : 1)) }
+  let pond = noise(p.x / 19 + 40, p.z / 13 + 40, 902); if pond > .80 { return pond > .835 ? mix(delta_water(p, -1, l.z, k), night_, .25) : mix(earth.shade, night_, dark_) }
+  return mix(patch > .66 ? mix(grass.shade, grass.half, .5) : patch > .42 ? mix(grass.shade, leaf.shade, .40) : mix(leaf.shade, earth.shade, .3), night_, dark_)
+}
+// what stands there: tree groups and reed heads as low masses, seven houses on stilts with a lamp each, eel boats, fishing weirs
+struct Tuft { p: vec3; r: float; sort: int }
+let delta_tufts: [Tuft] = {
+  var all: [Tuft] = []; let row = delta_columns + 1
+  for i in later..5200 { let c = int(rnd(i, 1, 903) * (delta_columns - 1)); let m = int(rnd(i, 2, 903) * (delta_rows - 8)); let q = delta_marks[m * row + c]; if q.x < 7 || q.y > 0 || q.z < 14 { continue }
+    let x = delta_from.x + delta_step * c + 5 * rnd(i, 3, 903); let z = delta_from.y + delta_step * m + 5 * rnd(i, 4, 903); let grove = noise(x / 58, z / 58, 904)
+    if grove > .60 { all += [Tuft((x, .7, z), 1.8 + 2.6 * rnd(i, 5, 903), 1)] } else if q.x < 16 && rnd(i, 6, 903) < .5 { all += [Tuft((x, .5, z), 1.2 + 1.3 * rnd(i, 5, 903), 0)] } }
+  return all
+}
+let stilts: [vec2] = [(-250, 3560), (118, 3640), (-196, 3768), (70, 3872), (-318, 3850), (186, 3916), (-168, 3966)]
+let eel_boats: [vec3] = [(-105, 3650, 0), (-30, 3742, 2), (-88, 3860, 4), (-58, 4010, 1)]
+thing delta_things() {
+  if t < 218.4 || t > 254 { return }
+  for u, i in delta_tufts { let p = (u.p.x, max(height(u.p.x, u.p.z), 0) + .4, u.p.z); let ahead_ = p.z - cam.o.z; if ahead_ < -30 || !seen(p, 2 * u.r) { continue } lump(p + (0, .35 * u.r, 0), u.r, u.sort == 1 ? Grove(id: i & 4095) : Reeds_(id: i & 4095), squash: u.sort == 1 ? 1.05 : .55, rough: .4, seed: i, around: 6, down: 4) }
+  for q, i in stilts { let y = max(water_level(q.y), .3) + 1.6; place ((q.x, y, q.y), turn: 50° * i) { box((0, 1.4, 0), (3.2, 1.4, 2.4), Tarred(id: 100 + i)); gable((0, 2.8, 0), 3.7, 2.9, 1.7, 0, 700 + 2 * i); for a in [-1, 1] { for b in [-1, 1] { box((2.7 * a, -1.2, 1.9 * b), (.14, 1.5, .14), Post_(id: 300 + i)) } } }
+    glow((q.x, y + 1.7, q.y + 3.2), .55, .85 * smooth(223 + 1.1 * i, 226 + 1.1 * i, t), tint: rgb(1, .76, .40), dark: 1) }
+  for q, i in eel_boats { let x = q.x + 5 * sin(.05 * t + q.z); let y = water_level(q.y) + .35; place ((x, y, q.y), turn: 40° + 30° * i) { slab((0, 0, 0), (2.9, 0, 0), (0, .28, 0), (0, 0, .75), Tarred(id: 120 + i)); box((-1.6, .9, 0), (.22, .8, .22), Post_(id: 320 + i)) } glow((x, y + 1.9, q.y), .40, .9 * smooth(226 + 1.3 * i, 229 + 1.3 * i, t), tint: rgb(1, .80, .46), dark: 1) }
+  // fishing weirs: rows of stakes that bend to a point
+  for i in 0..5 { let c = [(-150, 3620), (-22, 3700), (-120, 3805), (-30, 3905), (-92, 3985)][i]; for j in 0..15 { let u = j / 7.0 - 1; let p = (c.x + 1.0 * u * 21, water_level(c.y) + .6, c.y + 0.0 + 16 * abs(u)); box(p, (.13, 1.0, .13), Post_(id: 340 + j)) } }
+}
+material Grove 132 { haze = .999; ink = leaf; traits = [.lifts, .soft]; nib = 7; paint = night_light() > .30 ? mix(leaf.half, grass.lit, .25) : night_light() > -.1 ? mix(leaf.half, leaf.shade, .5) : fir.shade }
+material Reeds_ 133 { haze = .999; ink = crop; traits = [.lifts, .soft]; nib = 6; paint = spot.n.y > .45 ? mix(crop.half, wall.half, .35) : mix(leaf.shade, crop.shade, .4) }

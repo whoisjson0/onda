@@ -1,0 +1,388 @@
+// render.onda: pieces drawn, several at a time, and joined to a video; stills; the list of shots.
+use system
+
+// ---- files that nobody needs any more
+fn remove_left(folder, start: text) {             // by a command that was killed
+  for name in all_names_in(folder) {              // the film's folder may be a hidden one
+    if is_at(name, 0, start) && is_left_file(name) { delete_file("{folder}/{name}") }
+  }
+}
+fn prepare() {
+  for folder in [".onda/pieces", ".onda/log", "out"] { make_folder(folder) }
+  // Now, not when all is drawn. out/ is the user's: there only names that this command makes are removed.
+  may_write_in("out") else why { give_up("cannot write into {shown("out")}: {why}") }
+  for start in ["still-", "{folder_of_film()}.", "{folder_of_film()}-"] { remove_left("out", start) }
+  remove_left(".onda/log", "still-")
+}
+fn remove_left_renders() {                        // only for the holder of the render lock
+  for folder in names_in(".onda/pieces") {
+    for name in names_in(".onda/pieces/{folder}") {
+      if is_part_file(name) { delete_file(".onda/pieces/{folder}/{name}") }
+    }
+  }
+  for name in names_in(".onda/log") { if is_at(name, 0, "fit.") { delete_file(".onda/log/{name}") } }
+}
+fn remove_old_pieces(folder: text, f: Film) {
+  let used = [p.path for p in f.pieces + f.asked]
+  for name in names_in(folder) { if !("{folder}/{name}" in used) { delete_file("{folder}/{name}") } }
+}
+
+// ---- drawing
+fn frames_of(p: Piece) -> int = p.end - p.first
+
+// Its part of the video put in its place; or what is wrong.
+fn check_piece(p: Piece, part: text, pair: int) -> nothing? {
+  let wrong = how_pair_went(pair)
+  if wrong != "" { return none(wrong) }
+  let n = pictures_in(part)
+  if n < 0 { return none("ffmpeg left a video that cannot be read") }
+  if n != frames_of(p) {
+    return none("the film ended by itself after {n} of {frames_of(p)} pictures. Does its code call exit()?")
+  }
+  move_there(part, p.path) else why { return none("cannot write {shown(p.path)}: {why}") }
+}
+
+struct Work { number: int; part: text }           // number: place in the list of pieces
+fn draw(f: Film, r: Request, todo: [Piece], jobs, already: int) {      // already: shots that are done
+  var works: [Work] = []                          // each that was started, by the number of its pair
+  var waits = [true for p in todo]; var waiting = todo.count; var again = [0 for p in todo]
+  var missing = [0 for s in f.shots]; var failed = [false for s in f.shots]
+  for p in todo { missing[p.shot] += 1 }
+  var live = 0; var finished = 0; var is_bad = false; var done = already; var first = -1
+  let began = seconds(); let total = r.to - r.from + 1; let command = video_arguments(f, r)
+  var m = watch_of(jobs); var states: [State] = []
+  expect_silence()
+  while live > 0 || waiting > 0 && !is_bad {
+    if r.jobs == 0 && look(&m, &states, first, todo.count, memory_of_pair, end_pair) { expect_silence() }
+    while live < m.most && waiting > 0 && !is_bad && seconds() >= m.rest {
+      let i = first_that(waits); let p = todo[i]
+      let part = "{p.path[0..p.path.count - 4]}.{own_number()}.part.mp4"
+      let pair = start_pair(film_arguments(f, r, p.first, p.end, !r.is_exact), command + [part], p.log)
+      if first < 0 { first = pair }
+      works += [Work(i, part)]; states += [.drawing]; waits[i] = false; waiting -= 1; live += 1
+    }
+    let pair = next_pair()
+    if pair == -2 { continue }
+    if pair < 0 {
+      let s = seconds() - began
+      say("at work for {div(s, 60)}:{s % 60:02}, {finished} of {todo.count} pieces drawn")
+      continue
+    }
+    let work = works[pair - first]; let p = todo[work.number]; let shot = f.shots[p.shot]; var is_right = true
+    let was_ended = states[pair - first] == .ended; let i = work.number
+    let was_stopped = pair_may_again(pair) && again[i] < most_again
+    if was_stopped && !was_ended && !is_bad { again[i] += 1; after_stop(&m, live); expect_silence() }
+    live -= 1; states[pair - first] = .over
+    if was_stopped || was_ended && how_pair_went(pair) != "" {         // else it was quicker
+      delete_file(work.part); waits[i] = true; waiting += 1
+      continue
+    }
+    check_piece(p, work.part, pair) else why {
+      is_right = false; is_bad = true; delete_file(work.part)
+      if failed[p.shot] { continue }              // its other pieces mostly fail for the same reason
+      let reason = pair_may_again(pair) ? "macOS stopped it on the graphics chip {again[i] + 1} times" : why
+      failed[p.shot] = true
+      warn("shot {shot.number} \"{shot.name}\" failed: {reason} ({times_of(p, r.set.fps)})")
+    }
+    tell_log(p.log, p.log)                             // also when all went well: it holds the film's warnings
+    if !is_right { continue }
+    finished += 1; missing[p.shot] -= 1
+    if missing[p.shot] == 0 {
+      done += 1; say("shot {shot.number} done ({done} of {total})  {shot.name}"); expect_silence()
+    } else if !is_terminal() && div(finished * 10, todo.count) > div((finished - 1) * 10, todo.count) {
+      let s = seconds() - began                   // for those who read the output: ten such lines at most
+      let share = div(finished * 100, todo.count)
+      say("{share}% drawn, {finished} of {todo.count} pieces, after {div(s, 60)}:{s % 60:02}")
+      expect_silence()
+    }
+  }
+  end_silence()
+  if !is_bad { return }
+  warn("no video was made: {total - done} of {total} shots are missing. What is finished is kept")
+  if on_chip(r) {
+    warn("if the graphics chip is at fault: --jobs 1 needs less memory, --engine c draws without the chip")
+  }
+  end_failed()
+}
+
+fn longest_first(shots: [Shot], pieces: [Piece]) -> [Piece] {          // by drawings; equal ones as they come
+  let lengths = [div(frames_of(p), shots[p.shot].hold) for p in pieces]
+  var left = pieces.count; var longest = 0; var all: [Piece] = []
+  for n in lengths { longest = max(longest, n) }
+  while left > 0 {
+    var next = 0
+    for p, i in pieces {
+      if lengths[i] == longest { all += [p]; left -= 1 }
+        else if lengths[i] < longest { next = max(next, lengths[i]) }
+    }
+    longest = next
+  }
+  return all
+}
+fn draw_missing(f: Film, r: Request, has_sound: bool) {                // those not there or not whole
+  var todo: [Piece] = []; var lacks = [false for s in f.shots]
+  for p in f.asked {
+    if pictures_in(p.path) == frames_of(p) { continue }
+    let shot = f.shots[p.shot]
+    if is_there(p.path) {
+      warn("a finished piece of shot {shot.number} \"{shot.name}\" ({times_of(p, r.set.fps)}) is damaged. \
+        It is drawn again")
+    }
+    todo += [p]; lacks[p.shot] = true
+  }
+  var done = 0
+  for i in r.from..=r.to { if !lacks[i - 1] { done += 1 } }
+  let jobs = jobs_for(r, f.drawn); let total = r.to - r.from + 1
+  var frames = 0
+  for p in f.asked { frames += frames_of(p) }
+  let stretch = r.until > 0 ? "{lasts(frames, r.set.fps)} of " : ""
+  var line = "{stretch}{total} shot{(total == 1 ? "" : "s")}, {r.set.w}x{r.set.h}, "
+  line += r.is_exact ? "{r.set.fps} pictures a second" : quality_names[r.set.quality]
+  if r.set.encoder == hevc { line += ", hevc" }
+  if r.stage != 4 { line += ", pass {r.stage}" }
+  if has_sound { line += ", with sound" }
+  if on_chip(r) { line += ", on the graphics chip" }
+  line += ", {jobs} at a time"
+  if done > 0 { line += "; {done} already done" }
+  say(line)
+  if todo.count > 0 {
+    var left = 0
+    for p in todo { left += frames_of(p) }
+    say("to draw: {lasts(left, r.set.fps)} of film in {todo.count} {(todo.count == 1 ? "piece" : "pieces")}")
+  }
+  draw(f, r, longest_first(f.shots, todo), jobs, done)
+}
+
+struct Render { film: Film; span: Span; folder, wav: text }            // folder: of its pieces; wav "": silent
+fn draw_shots(var r: Request, wants_sound: bool) -> Render {           // all pieces of the shots asked for
+  if r.set.encoder == hevc && !is_mac() {
+    wrong_use("hevc is written by the video encoder of a Mac, and this is no Mac. Use x264")
+  }
+  make_folder(".onda")
+  if !lock(".onda/lock") { give_up("another onda is at work here") }
+  let version = ffmpeg_version()
+  var f = open_film(&r, true); let span = span_of(f, &r)
+  prepare(); remove_left_renders()
+  // Before the pictures: if it fails, one knows at once.
+  let wav = wants_sound ? sound_of(f.program, r.set.engine, r.set.fps) : ""
+  let folder = folder_for(r)
+  f.pieces = cut_shots(f.shots, on_chip(r) ? least_on_chip : least_drawings)
+  f.asked = pieces_in(f.pieces, span)
+  let key = key_of(f, r, version)
+  name_pieces(&f.pieces, f.shots, folder, key); name_pieces(&f.asked, f.shots, folder, key)
+  make_folder(folder)
+  draw_missing(f, r, wav != "")
+  return Render(f, span, folder, wav)
+}
+
+// ---- joining
+fn join_pieces(d: Render, r: Request, part: text) -> nothing? {
+  let list = "{d.folder}/list.{own_number()}.part.txt"; let fps = r.set.fps; var lines = ""
+  for p in d.film.asked {
+    // ffmpeg knows a piece's length only in milliseconds, and the errors add up: so in millionths
+    let length = div(2 * long(frames_of(p)) * 1000000 + fps, 2 * fps)
+    lines += "file '{p.path[d.folder.count + 1..p.path.count]}'\nduration \
+      {div(length, 1000000)}.{length % 1000000:06}\n"
+  }
+  write_new(list, lines) else why { give_up("cannot write {shown(list)}: {why}") }
+  // Not -xerror: after a shot of one or two pictures the next piece's first decoding time lies before the
+  // last one of that shot. ffmpeg mends this, and -xerror would refuse it. Counting finds what lacks.
+  var all = ["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", list]
+  if d.wav == "" { all += ["-c", "copy"] } else {
+    all += ["-i", d.wav, "-map", "0:v", "-map", "1:a", "-af", sound_part(d.span.first, d.span.end, fps),
+      "-c:a", "aac", "-b:a", "192k", "-c:v", "copy"]
+  }
+  var wrong = ""
+  run_program(all + ["-movflags", "+faststart", part]) else why { wrong = why }
+  let n = wrong == "" ? pictures_in(part) : 0; let wanted = d.span.end - d.span.first
+  delete_file(list)
+  if wrong == "" && n == wanted { return }
+  let is_full = is_disk_full() || wrong == "found the disk full"
+  delete_file(part)                               // only now: it is what fills the disk
+  if is_full {
+    give_up("the disk is full, so the pieces cannot be joined. All of them are finished and kept. \
+      Make room and give the same command again")
+  }
+  return none(wrong != "" ? "ffmpeg {wrong}" : "{max(n, 0)} of {wanted} pictures are in the video")
+}
+fn remove_bad_pieces(f: Film, r: Request) -> bool {                    // true: there were some
+  var found = false
+  for p in f.asked {
+    if !is_quiet(["ffmpeg", "-v", "error", "-xerror", "-i", p.path, "-f", "null", "-"]) {
+      delete_file(p.path); found = true
+    }
+  }
+  return found
+}
+fn join_whole(d: Render, r: Request, part: text) {
+  var wrong = ""
+  join_pieces(d, r, part) else why { wrong = why }
+  if wrong == "" { return }
+  warn("the pieces do not go together ({wrong}). Looking for the one with a fault")
+  if remove_bad_pieces(d.film, r) {
+    draw_missing(d.film, r, d.wav != "")
+    wrong = ""; join_pieces(d, r, part) else why { wrong = why }
+  }
+  if wrong != "" {
+    give_up("cannot join the pieces: {wrong}. If it stays so, delete .onda/pieces and render again")
+  }
+}
+fn stage_part(r: Request) -> text {               // of a file's name: "-pass2", "-without-cloud"
+  let picked = environment("ONDA_PICK")           // of --without and --only
+  let names = picked == "" ? "" : "-{replaced(picked, "\t", "-")}"
+  return r.stage == 4 ? names : "-pass{r.stage}{names}"
+}
+
+export fn make_video() {
+  var r = asked()
+  let name = "out/{folder_of_film()}-{size_name(r.set.w, r.set.h)}{range_of(r)}{stage_part(r)}"
+  let part = "{name}.{own_number()}.part.mp4"; let video = "{name}.mp4"
+  will_make(video)
+  let d = draw_shots(&r, true)
+  join_whole(d, r, part)
+  put_there(part, video)
+  remove_old_pieces(d.folder, d.film)
+  let frames = d.span.end - d.span.first; let length = lasts(frames, r.set.fps)
+  let size = size_of(video)
+  say("done: {shown(video)} ({length}, {megabytes(size)})")
+  if size > 30000000 && r.limit.bytes == 0 { say("to send it: --fit 28MB makes a smaller one beside it") }
+  if r.limit.bytes > 0 {
+    let cut = sound_part(d.span.first, d.span.end, r.set.fps)
+    make_fitting(Video(video, d.wav, cut, "{name}-{r.limit.name}", length, frames, r.set, r.limit))
+  }
+}
+
+// ---- for a GIF
+struct Drawn {                                    // the shots drawn for one
+  // The joined pieces, and a file with the pictures at the seam. The caller deletes both. The pictures: what
+  // would follow the last, the last, the one before it if there are 5, the first, the second if there are 5.
+  // Of drawings, not of holds. "": the GIF is one drawing.
+  video, pictures: text
+  count: int                                      // 5 or 3
+  unknown: text                                   // why these could not be drawn, or ""
+  span: Span
+}
+fn draw_for_gif(var r: Request) -> Drawn {
+  r.is_exact = true
+  let d = draw_shots(&r, false)
+  remove_old_pieces(d.folder, d.film)             // now: it would take what comes for old pieces
+  var all = Drawn("{d.folder}/loop.{own_number()}.part.mp4", "", 3, "", d.span)
+  join_whole(d, r, all.video)
+  draw_ends(&all, d, r)
+  return all
+}
+// Draws what has to be compared to see whether the shots are a loop, or notes why it cannot. All as if they
+// were the first picture, so that paper and strokes are the same.
+fn draw_ends(var all: Drawn, d: Render, r: Request) {
+  let f = d.film; let some = stretch(f.shots, d.span.first, d.span.end)
+  let from = some[0]; let to = some[some.count - 1]
+  let length = to.end - to.first; let last = div(length - 1, to.hold) * to.hold
+  if some.count == 1 && last == 0 { return }      // the whole GIF is one drawing
+  let has_five = last > 0 && from.hold < from.end - from.first         // there is one before and one after
+  var film = [f.program]
+  if on_chip(r) { film += ["-chip"] }
+  film += ["{f.drawn.w}", "{f.drawn.h}", "{r.stage}", "-as", "{from.first}", "{r.set.fps}",
+    "{r.to}:{to.before + length}", "{r.to}:{to.before + last}"]
+  if has_five { film += ["{r.to}:{to.before + last - to.hold}"] }
+  film += ["{r.from}:{from.before}"]
+  if has_five { film += ["{r.from}:{from.before + from.hold}"] }
+  all.count = has_five ? 5 : 3; all.pictures = "{d.folder}/ends.{own_number()}.part.raw"
+  let log = ".onda/log/ends.txt"
+  all.unknown = run_pair(film, ffmpeg_reads(r.set.fps, "rgb24", f.drawn) +
+    ["scale={r.set.w}:{r.set.h}:flags=area", "-f", "rawvideo", "-pix_fmt", "rgb24", all.pictures], log)
+  let wanted = 3 * long(r.set.w) * r.set.h * all.count
+  if all.unknown == "" && (!is_file(all.pictures) || size_of(all.pictures) != wanted) {
+    all.unknown = "the film ended by itself"
+  }
+  tell_log(log, log)
+}
+fn run_pair(film, ffmpeg: [text], log: text) -> text {                 // what is wrong, or ""
+  for i in 0..=most_again {
+    let pair = start_pair(film, ffmpeg, log)
+    while next_pair() != pair { }
+    if i == most_again || !pair_may_again(pair) { return how_pair_went(pair) }
+    tell_stop("after a rest")
+    let from = seconds()
+    while seconds() < from + 2 { let _ = next_pair() }                 // it waits a second
+  }
+  return ""
+}
+
+// ---- stills and the list
+fn clock_of(hundredths: long) -> text =
+  "{div(hundredths, 6000)}:{div(hundredths, 100) % 60:02}.{hundredths % 100:02}"
+fn start_of(frame, fps: int) -> text =            // rounded up, so that onda still finds this very picture
+  clock_of(div(long(frame) * 100 + fps - 1, fps))
+
+fn end_of(frame, fps: int) -> text = clock_of(div(long(frame) * 100, fps))   // rounded down: never past it
+
+fn time_in_name(microseconds: long) -> text {     // "0118.50"
+  let hundredths = div(microseconds, 10000); let s = div(hundredths, 100)
+  return "{div(s, 60):02}{s % 60:02}.{hundredths % 100:02}"
+}
+fn past_the_end(end, fps: int) {
+  let last = start_of(end - 1, fps)
+  wrong_use("the film ends at {clock_of(div(long(end) * 100, fps))}; its last picture is at {last}")
+}
+
+export fn make_still(microseconds: long) {
+  var r = asked(); let name = "out/still-{time_in_name(microseconds)}{stage_part(r)}"
+  let is_for_window = r.program != ""             // of onda play: it shows the last line that is said
+  will_make("{name}.png")
+  let _ = ffmpeg_version()
+  let f = open_film(&r, true); let fps = r.set.fps; let end = f.shots[f.shots.count - 1].end
+  let wanted = div(microseconds * fps, 1000000)
+  if wanted >= end { past_the_end(end, fps) }
+  let frame = int(wanted); prepare()
+  let part = "{name}.{own_number()}.part.png"; let log = ".onda/log/still-log.{own_number()}.part.txt"
+  let cost = ".onda/log/still-cost.{own_number()}.part.txt"
+  if !is_for_window { set_environment("ONDA_COST", cost) }
+  var wrong = run_pair(film_arguments(f, r, frame, frame + 1, false), ffmpeg_reads(fps, "rgb24", f.drawn) +
+    ["scale={r.set.w}:{r.set.h}:flags=area", "-frames:v", "1", "-update", "1", part], log)
+  var i = 0
+  while f.shots[i].end <= frame { i += 1 }
+  if wrong == "" && !is_there(part) {
+    wrong = "the film ended by itself before the picture. Does its code call exit()?"
+  }
+  if wrong != "" {
+    delete_file(part)
+    warn("the still of shot {i + 1} \"{f.shots[i].name}\" failed: {wrong}")
+    if on_chip(r) { warn("if the graphics chip is at fault: --engine c draws without it") }
+  }
+  tell_log(log, ".onda/log/still.txt")
+  move_there(log, ".onda/log/still.txt") else { } // whole, from the last still to end
+  if wrong != "" { end_failed() }
+  put_there(part, "{name}.png")
+  let s = f.shots[i]; let t = (frame - s.first - (frame - s.first) % s.hold) / float(fps)
+  let long = (s.end - s.first) / float(fps); let place = "{start_of(frame, fps)}, shot {i + 1} \"{s.name}\""
+  say("done: {shown("{name}.png")} ({place}, t = {t:.2} s of {long:.2})")
+  if !is_for_window { tell_cost(cost) }
+}
+// file: triangles, those that stand still, and thousands of bytes, from the film program
+fn tell_cost(file: text) {                        // the picture is there, so nothing fails here any more
+  let unsaid = "the film program has not said what the picture costs"
+  let all = read_whole(file) else { warn(unsaid); return }
+  delete_file(file)
+  let numbers = [whole_number(n, 1 << 30) for n in split(split(all, line_break)[0], space)]
+  if numbers.count != 3 || -1 in numbers { warn(unsaid); return }
+  say("{in_threes(numbers[0])} triangles, {in_threes(numbers[1])} of them still; \
+    the film program needs {gigabytes(long(numbers[2]) * 1000)}")
+}
+fn in_threes(n: int) -> text =                    // "1,234,567"
+  n < 1000 ? "{n}" : "{in_threes(div(n, 1000))},{n % 1000:03}"
+
+fn wide(s: text, count: int) -> text = "{join([" " for i in s.count..count], "")}{s}"
+export fn list_shots() {
+  var r = asked(); let f = open_film(&r, false); let fps = r.set.fps
+  say("shot    start      end  seconds  name")
+  for s in f.shots {
+    let length = "{(s.end - s.first) / float(fps):.2}"
+    let times = "{wide(start_of(s.first, fps), 8)} {wide(end_of(s.end, fps), 8)}"
+    say("{wide("{s.number}", 4)} {times} {wide(length, 8)}  {s.name}")
+  }
+}
+export fn open_for_sound() {                      // for sound.c
+  var r = asked(); will_make("out/{folder_of_film()}{range_of(r)}.wav")
+  let f = open_film(&r, false); let span = span_of(f, &r)
+  prepare(); give_span(span, f.program)
+}

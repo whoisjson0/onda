@@ -1,0 +1,119 @@
+// All that may be worked out for each stroke, and so on the graphics chip. The C engine draws the
+// same bytes from the film.c for the chip as from the plain one, and the chip what looks the same.
+film "Strokes" { rate = 12 }
+ink grass, w0, w1, w2
+look day {
+  grass .5 .7 .3 | .3 .5 .3 | .1 .2 .4
+  w0 .8 .7 .5 | .5 .4 .4 | .3 .2 .4
+  w1 .9 .2 .2 | .5 .1 .1 | .3 0 .1
+  w2 .2 .2 .9 | .1 .1 .5 | 0 0 .3
+  sky 1 .9 .6 | 1 .8 .6 | .9 .8 .7 | .6 .8 .9 | .3 .7 .9 | .2 .5 .9 | .1 .4 .8
+  sun 1 1 .8; haze .6 .7 .9; under .9 .4 .2
+}
+look night { rest from day
+  w0 .3 .3 .6 | .2 .2 .4 | .1 .1 .3
+  sky .1 .1 .3 | .1 .1 .3 | .1 .1 .3 | 0 .1 .3 | 0 0 .2 | 0 0 .2 | 0 0 .1 }
+enum Way { up, down, round }
+struct Spark { p: vec3; c: colour; r: float = 1; way: Way = .round }
+dial warmth: float = t
+dial marks: [float] = [.2, .5]
+let fixed = [Spark((0, 2, 0), #FF8040), Spark((3, 1, 0), #40FF80, r: .5, way: .up)]
+let still_ones = {
+  var all: [vec3] = []
+  for i in 0..int(shot.length * 7) { all += [(rnd(i, 1, 2) * 9 - 4, rnd(i, 1, 3) * 4, 0)] }
+  return all
+}
+let moving_ones = [(sin(t * 3 + i), 2 + i * .2, 0.0) for i in 0..int(t * 4) + 2]
+let now = Spark((sin(t), 3, 0), rgb(1, .9, .2), r: 1 + t * .3)
+let turned = [cos(shot.u), sin(shot.u)]
+fn careful(x: float) -> float { if x < 0 { stop("{x} is below 0") } return x }
+let safe = careful(t + .5)                        // no stroke can stop the film: done before
+fn nearest(p: vec3) -> float {
+  var best = 1e9
+  for q in still_ones { best = min(best, len(q - p)) }
+  for q, i in moving_ones { if i % 2 == 1 { continue } best = min(best, len(q - p) + i * .01) }
+  return best
+}
+fn halved(var x: float, var n: int) { while x > 1 { x *= .5; n += 1 } }
+fn fold(p: vec3) -> vec2 {
+  var q = (p.x, p.y)
+  for i in 0..3 { q = (abs(q.x) - .7, abs(q.y) - .4); q.x = q.x * turned[0] - q.y * turned[1] }
+  return q
+}
+fn first_over(x: float) -> int {
+  let k = { for m, i in marks { if m > x { return i } } return marks.count }
+  return k
+}
+fn stripes(p: vec3) -> colour {
+  let ws = [.1, .4, .2, .3]; let total = sum(ws); let widest = max(ws)
+  var at_x = p.x * .5 % total; var k = 0
+  for i in 0..ws.count { if at_x < ws[i] { k = i; break } at_x -= ws[i] }
+  let c = [rgb(1, .2, .2), rgb(.2, 1, .2), rgb(.2, .2, 1), rgb(1, 1, widest)][k]
+  return mix(c, #FFFFFF, clamp(warmth * .2, 0, 1))
+}
+material Ground 1 { ink = grass
+  paint = { let d = nearest(spot.p + (0, 1, 0)); return d < 1.2 ? now.c : grass[spot.tone] }
+}
+material Plain 3 (tint: int, lift: float = .5) {
+  ink = w0; glow = tint == 2 && int(t * 4) in 2..6
+  paint = [w0, w1, w2][tint][spot.tone] * (1 - lift * .5)
+}
+material Many 4 { ink = w1; traits = [.local]; along = [(0, 1, 0), (1, 0, 0)][0]; across = (0, 0, 1)
+  paint = {
+    var x = 20 * noise(spot.local.x * 3, spot.local.y * 3, 5); var n = 0
+    halved(&x, &n)
+    if n in [2, 3] { return stripes(spot.local) }
+    let q = fold(spot.local); let k = first_over(abs(q.x))
+    if k == 0 { return now.c }
+    return k == 1 ? fixed[(n + spot.id) % 2].c : mix(w2[spot.tone], day.haze, x * .5)
+  } }
+material Bent 5 {
+  ink = w2; plain = spot.luck > .2
+  paint = {
+    let c = to_camera(spot.p); let s = seen(spot.p, 1) ? 1.0 : .2
+    let g = s * .5 + div(floor(c.x), 2) % 2 * .3
+    return rgb(clamp(c.z * .03, 0, 1), g, .5 ~> 1) * min(1, safe)
+  }
+}
+material Rain 6 (speed: float) {                  // what is behind it is seen, too
+  let wet = noise(spot.p.x * .4, spot.p.y * .2 + t * speed, 7)
+  ink = w2; traits = [.casts]; along = (0, 1, 0); across = (1, 0, 0); nib = 6; length = 6
+  fade = .5 + wet * turned[0]; glow = wet > .1; paint = mix(w0[spot.tone], day.haze, spot.haze + .2)
+}
+ground {
+  fn height(x, z: float) -> float = noise(x * .1, z * .1, 3) * 2
+  fn kind(p, n: vec3) -> Ink {
+    for f in fixed { if len(p - f.p * 3) < 2 + f.r && f.way != .down { return w1 } }
+    return p.x % 7 < 1 ? w2 : grass
+  }
+  fn path_x(z: float) -> float = 6 + sin(z / 9)
+}
+light(c) {
+  let k = { if spot.mat in [Ground, Bent] { return .1 } return smooth(4, 0, len(spot.p - now.p)) }
+  return mix(c, sun_colour * c, k * min(1, warmth))
+}
+scenery { for i in 0..3 { box((i * 4 - 4, 2, 0), (1, 2, 1), Plain(i, id: i)) } }
+world {
+  lump((0, 6, -2), 1.5, Many(id: 1), turn: t)
+  lump((-5, 5, -2), 1.2, Many(id: 2)); lump((5, 5, -2), 1.2, Bent(id: 3))
+  for i in 0..3 {
+    box((i * 3 - 3, .5, -6), (.5, .5, .5), Plain(shot.frame % 3, lift: i * .3, id: 10 + i))
+  }
+}
+shot "One" 2s {
+  look = mix(day, night, .3 ~> .6); camera = Camera(from: (0, 6, -18), to: (0, 3, 0))
+}
+shot "Two" 1s {
+  look = night; warmth = 2; marks = [.1, .2 -> .9, 1.5]
+  camera = Camera(from: (-8 -> -5, 5, -12), to: (0, 3, 0))
+}
+shot "Rain" 1s {
+  look = day; camera = Camera(from: (0, 6, -18), to: (0, 3, 0))
+  world {
+    for i in 0..2 {
+      let z = -9 - i * 2.0
+      quad((-9, -2, z), (9, -2, z), (9, 14, z), (-9, 14, z), (0, 0, -1), Rain(1 + i, id: 20 + i))
+    }
+    line((-3, 1, -16), (3, 8, -10), .4, rgb(1, .2, .2), Pen(most: 3))
+  }
+}

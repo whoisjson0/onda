@@ -1,0 +1,60 @@
+// Balls drop on a gable roof, roll down and fall off the eaves
+use walls
+
+film "The roof" { powder_ink = smoke; haze_range = Haze(near: 200, far: 900, most: .7) }
+ink grass, smoke, wood, stone, red
+ground { size = 2048
+  fn height(x, z: float) -> float = 5 * noise(x / 60, z / 60, 1) * smooth(14, 50, hypot(x, z))
+  fn kind(p, n: vec3) -> Ink = grass
+}
+material Ground 1 { ink = grass; traits = [.soft, .lifts]; gap = 0 }
+material Wood 2 { ink = wood; traits = [.nearsize, .casts, .local] }
+material Stone 3 { ink = stone; traits = [.casts, .local] }
+material Red 4 { ink = red; traits = [.nearsize, .casts, .local] }
+look day {
+  grass  .72 .80 .36 | .40 .62 .36 | .16 .34 .46
+  smoke    1   1 .95 | .86 .88   1 | .58 .62 .96
+  wood     1 .80 .50 | .82 .52 .34 | .40 .24 .38
+  stone  .96 .92 .84 | .70 .66 .74 | .38 .36 .60
+  red      1 .42 .26 | .86 .22 .26 | .46 .12 .36
+  sky      1 .90 .62 |   1 .82 .60 | .92 .86 .78 | .62 .84 .92 | .34 .72 .94 | .18 .56 .92 | .10 .42 .86
+  sun      1 .97 .80; haze .60 .74 .97; under 1 .46 .24
+}
+
+let house = house_walls((0, height(0, 0), 0), wide: 8, deep: 6, high: 3.6, roof: 2.4)
+// Drops on the roof, rolls down, falls off the eaves: 120 places a second
+fn ball_way(x, from: float) -> [vec3] {
+  var p = (x, house[0].centre.y + 9, -.9)
+  var v = (0.0, 0.0, 0.0)
+  var all = [p]
+  for i in 0..960 {
+    if i > from * 120 { v.y -= .082 }
+    let q = p + v / 120
+    var o = out_of_walls(q, house, .4)
+    o.y = max(o.y, height(o.x, o.z) + .4)
+    if len(o - q) > 1e-6 {
+      let n = norm(o - q)
+      v -= n * (1.4 * min(dot(v, n), 0))
+    }
+    p = o
+    all += [p]
+  }
+  return all
+}
+let balls = [ball_way(-3 + 1.2 * i, .3 * i) for i in 0..6]
+material Ball 5 { traits = [.nearsize, .casts, .local, .soft]; paint = rgb(.98, .80, .22) * (spot.light > .2 ? 1 : .6) }
+
+world {
+  for w, i in house {
+    place (w.centre, turn: w.turn, axis: w.axis) {
+      if i == 0 { box((0, 0, 0), w.half, Stone(id: 1)) }
+      else { box((0, 0, 0), w.half, Wood(id: 1 + i)) }
+    }
+  }
+  for way, i in balls { lump(way[int(t * 120)], .4, Ball(id: 10 + i)) }
+}
+shot "The roof" 6s {
+  let hill = height(0, 0)
+  camera = Camera(from: (-11, hill + 7, -17), to: (0, hill + 3, -1), angle: 46°)
+  sun = (-.6, .45, -.5)
+}

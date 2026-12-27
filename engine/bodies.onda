@@ -1,0 +1,186 @@
+// bodies.onda: round bodies, turned from a profile like clay on a wheel.
+use system
+
+struct Profile {
+  p: [vec3]
+  tiny: float                                     // points nearer than this are one, a radius below it is 0
+  closed: bool                                    // it ends where it begins, as a tyre's does
+}
+struct Hoop {                                     // a place on the profile, and so a ring of the body
+  p: vec3                                         // radius, height, how far it is moved along x
+  way: vec3 = (0, 0, 0)                           // where the surface leads there, seen as the profile is
+  far: float = 0                                  // metres along the profile up to here
+}
+struct Corner { p, n, local: vec3 }
+struct Wheel {
+  f: long                                         // the Frame of C, handed on
+  part: Piece
+  foot, x, y, z: vec3
+  nx, ny, nz: vec3                                // each square to two directions: normals are made of them
+  size: vec3                                      // how long x y z count when strokes are measured
+  widest: float
+  around: int
+  is_flat: bool
+  is_unrolled: bool                               // strokes lie on the skin as if unrolled; else as on lump()
+  sticks: bool                                    // strokes never lie as in the world: each side breaks those
+}
+let nowhere = (0.0, 0.0, 0.0)
+var wheel = Wheel(0, Piece(0, 0, 0, 0), nowhere, nowhere, nowhere, nowhere, nowhere, nowhere, nowhere,
+  nowhere, 0, 0, false, false, false)
+let most_sides = 1000
+let most_cuts = 8
+// for each side of the wheel; the last is the first again
+var cosine: [float; 1001] = [0.0 for i in 0..1001]
+var sine: [float; 1001] = [0.0 for i in 0..1001]
+var metres: [float; 1001] = [0.0 for i in 0..1001]                     // round to there, at radius 1
+var rings: [[vec3; 1001]; 2] = [[nowhere for i in 0..1001], [nowhere for i in 0..1001]]
+var last = 0                                      // which of them was placed last
+
+// ---- the profile ----------------------------------------------------------------
+fn point(o: Profile, j: int) -> vec3 {
+  let a = o.p[o.closed && j == o.p.count - 1 ? 0 : j]
+  return (a.x > o.tiny ? a.x : 0, a.y, a.z)
+}
+fn piece_after(o: Profile, j: int) -> vec3 {      // from point j to the next. 0: there is none
+  let pieces = o.p.count - 1; let k = o.closed ? (j + pieces) % pieces : j
+  if k < 0 || k >= pieces { return nowhere }
+  let way = point(o, k + 1) - point(o, k)
+  return len(way) > o.tiny ? way : nowhere
+}
+fn over_the_pole(piece: vec3) -> vec3 = (piece.x, -piece.y, -piece.z)  // its other side
+// Does piece j run along the axis? It draws nothing: the body beside it ends there, as at a pole.
+fn is_on_axis(o: Profile, j: int) -> bool =
+  len(piece_after(o, j)) > 0 && point(o, j).x <= 0 && point(o, j + 1).x <= 0
+// Where the surface leads at one end of a piece: as the piece does, or, where the profile only
+// bends, between that and the piece beyond. The longer one counts for more: a long wall stays
+// straight.
+fn way_at(piece, beyond: vec3) -> vec3 {
+  let bends = dot(piece, beyond) > .7 * len(piece) * len(beyond)       // else marker.c draws a crease
+  let way = bends ? piece + beyond : piece
+  return way * (1 / len(way))
+}
+// How many times 1 must be doubled to come nearest to x; below 0: halved. Within bounds even where
+// x is 0 or infinite.
+fn doublings(x: float) -> int = floor(clamp(log2(x) + .5, -60, 60))
+fn doubled(times: int) -> float = from_bits(127 + times << 23)         // 1, so many times
+
+// ---- rings and what lies between them -------------------------------------------
+fn place_ring(p: vec3) {
+  let w = wheel; let middle = w.foot + (w.x * p.z + w.y * p.y)
+  last = 1 - last
+  for i in 0..=w.around { rings[last][i] = place_on_ring(middle, w.x, w.z, cosine[i], sine[i], p.x) }
+}
+// Corner i of a ring. wide: the radius at which metres round are measured. local.z gives it to the
+// film, so that x / z is an angle; strokes do not look at it.
+fn corner(h: Hoop, ring, i: int, wide: float) -> Corner {
+  let w = wheel; let c = cosine[i]; let s = sine[i]
+  let up = h.way.y; let out = h.way.x + h.way.z * c
+  let n = norm(w.nx * (up * c) + w.nz * (up * s) - w.ny * out)
+  if w.is_unrolled {
+    return Corner(rings[ring][i], n, (metres[i] * wide, h.far, wide * metres[w.around] / 6.2831853))
+  }
+  let p = (h.p.x * c + h.p.z, h.p.y, h.p.x * s)
+  return Corner(rings[ring][i], n, (p.x * w.size.x, p.y * w.size.y, p.z * w.size.z))
+}
+// Where a ring is a single point, each side has a corner of its own there.
+fn tip(a, b: Corner) -> Corner = Corner(a.p, norm(a.n + b.n), (a.local + b.local) * .5)
+
+fn face(a, b, c: Corner) {
+  add_tri(wheel.f, a.p, b.p, c.p, a.n, b.n, c.n, a.local, b.local, c.local, wheel.part)
+  if wheel.sticks { stick_last(wheel.f) }
+}
+fn band(from, to: Hoop) {                         // from the ring placed last
+  let big = max(from.p.x, to.p.x); let small = max(min(from.p.x, to.p.x), big / 2)
+  let low = last; let high = 1 - last
+  place_ring(to.p)
+  if big <= 0 { return }                          // along the axis: only the ring moves on
+  // Strokes along the body would crowd towards a pole. So each time it is half as wide, every
+  // second one ends.
+  let halved = doublings(wheel.widest / ((big + small) / 2)); let wide = wheel.widest * doubled(-halved)
+  var low_next = corner(from, low, 0, wide); var high_next = corner(to, high, 0, wide)
+  for i in 0..wheel.around {
+    var a = low_next; var d = high_next
+    low_next = corner(from, low, i + 1, wide); high_next = corner(to, high, i + 1, wide)
+    var b = low_next; var c = high_next
+    if from.p.x <= 0 { a = tip(a, b) }
+    if to.p.x <= 0 { c = tip(c, d) }
+    if wheel.is_flat {
+      let n = norm(cross(c.p - a.p, d.p - b.p)); let out = n * (dot(n, a.n) < 0 ? -1.0 : 1.0)
+      a.n = out; b.n = out; c.n = out; d.n = out
+    }
+    if from.p.x > 0 { face(a, b, c) }
+    if to.p.x > 0 { face(a, c, d) }
+  }
+}
+// A straight piece of the profile. It is cut where strokes shall end (see band()), and where its
+// triangles would be so long and thin that places on them could not be told exactly. Neither can
+// places on triangles of a few millimetres, so small pieces stay whole.
+fn straight(a, b: Hoop, cuts: int) {
+  let big = max(a.p.x, b.p.x); let small = min(a.p.x, b.p.x); let l = b.far - a.far
+  let side = big * metres[wheel.around] / wheel.around
+  let ends = wheel.is_unrolled && small < .49 * big && big > wheel.widest / 12
+  let cut = ends ? (big / 2 - a.p.x) / (b.p.x - a.p.x) : l > 32 * side ? .5 : 0
+  if cut <= 0 || cuts == 0 || l * side < 4e-5 { band(a, b); return }
+  let middle = Hoop(mix(a.p, b.p, cut), mix(a.way, b.way, cut), a.far + (b.far - a.far) * cut)
+  straight(a, middle, cuts - 1)
+  straight(middle, b, cuts - 1)
+}
+
+// ---- the whole body -------------------------------------------------------------
+// Strokes are measured on the body as the profile gives it, so they keep their places when x y z
+// squash or stretch it. If these make it another size altogether, that is doubled or halved to fit.
+fn size_of(axis: vec3) -> float = doubled(doublings(len(axis)))
+
+fn set_directions(x, y, z: vec3, inside_out: bool) {
+  let size = (size_of(x), size_of(y), size_of(z)); let nx = cross(y, z)
+  let outward = (dot(nx, x) < 0) == inside_out ? 1.0 : -1.0
+  wheel.x = x; wheel.y = y; wheel.z = z; wheel.size = size
+  wheel.nx = nx * outward; wheel.ny = cross(z, x) * outward; wheel.nz = cross(x, y) * outward
+  let step = 6.2831853 / wheel.around
+  for i in 0..=wheel.around {
+    let a = i % wheel.around * step; let before = (i - .5) * step
+    cosine[i] = cos(a); sine[i] = sin(a)
+    let chord = step * hypot(size.x * sin(before), size.z * cos(before))
+    metres[i] = i > 0 ? metres[i - 1] + chord : 0
+  }
+}
+fn is_place(p: vec3) -> bool = is_number(p.x) && is_number(p.y) && is_number(p.z)
+
+export fn turn_body(f: long, foot, x, y, z: vec3, profile: long, n, around: int, part: Piece) {
+  if n < 2 || around < 3 || around > most_sides {
+    refuse(f, "lathe() takes a profile of 2 or more points and 3 to 1000 sides around")
+  }
+  let p = points_of(profile, n)
+  var numbers = is_place(foot) && is_place(x) && is_place(y) && is_place(z)
+  for q in p { numbers = numbers && is_place(q) }
+  if !numbers { refuse(f, "lathe() was given something that is not a number") }
+  var length = 0.0; var volume = 0.0; var widest = p[0].x
+  for j in 1..n {
+    let a = p[j - 1]; let b = p[j]
+    length += len(b - a)
+    volume += (b.y - a.y) * (a.x * a.x + a.x * b.x + b.x * b.x)        // below 0 if it leads downwards
+    widest = max(widest, b.x)
+  }
+  let tiny = length * 1e-5                        // so sin(3.1416) counts as 0
+  if widest <= tiny { return }
+  let o = Profile(p, tiny, p[0].x > tiny && len(p[n - 1] - p[0]) <= tiny)
+  wheel.f = f; wheel.part = part; wheel.foot = foot; wheel.widest = widest; wheel.around = around
+  wheel.is_flat = has_facets(part.mat); wheel.sticks = follows_faces(part.mat)
+  wheel.is_unrolled = !is_round(part.mat) || has_directions(part.mat)
+  set_directions(x, y, z, volume < 0)
+
+  var here = Hoop(point(o, 0))
+  place_ring(here.p)
+  for j in 0..n - 1 {
+    let way = piece_after(o, j); var before = piece_after(o, j - 1); var after = piece_after(o, j + 1)
+    if len(way) <= 0 { continue }
+    var next = Hoop(point(o, j + 1))
+    if here.p.x <= 0 && (j == 0 || is_on_axis(o, j - 1)) { before = over_the_pole(way) }
+    if next.p.x <= 0 && (j == n - 2 || is_on_axis(o, j + 1)) { after = over_the_pole(way) }
+    here.way = way_at(way, before)
+    next.way = way_at(way, after)
+    next.far = here.far + hypot(way.x * (wheel.size.x + wheel.size.z) / 2, way.y * wheel.size.y)
+    straight(here, next, most_cuts)
+    here = next
+  }
+}

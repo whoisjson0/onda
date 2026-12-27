@@ -1,0 +1,511 @@
+// work.onda: works values out while a film is checked, with the same digits as the film itself: every let
+// that stands still for the whole film, and the settings that do. What they print is seen, and where one
+// stops is told.
+//
+// Not everything can be known here: what only the engine can answer, or what takes too long, stays open. That
+// is no mistake; the film works it out when it runs.
+use system
+
+enum Work { goes_on, stopped, open }              // stopped: by a mistake, which is told
+var work = Work.goes_on
+var why_open = ""
+var steps = 0                                     // that were made till now
+var last_step = 0                                 // for the let that is worked out now: half of what is left
+let steps_of_all = 12000000                       // for one film: less than half a second
+var deep = 0                                      // so many values and statements are open, one in the other
+let deepest_call = 1500                           // deeper than that no function is called: a stack ends
+
+var store: [Value] = []                           // what the names of all functions that run hold
+var filled = 0                                    // so much of store is in use
+struct Span { first, count: int }                 // in locals: those of one function or let
+struct Frame { base, first: int = 0 }             // where its names begin: in store, and in locals
+var frame = Frame()
+var names_kept: [Span] = []                       // by the number of the declaration; count -1: not yet
+
+enum End { next, breaks, continues, returns }     // how a statement ends
+var given_back = Value()                          // by return
+
+// ---- all lets ----
+var tried: [bool] = []                            // by the number of the declaration
+struct Open { decl: int; why: text }
+var not_worked_out: [Open] = []
+
+fn work_out_lets() {
+  tried = [false for d in decls]
+  names_kept = [Span(0, -1) for d in decls]
+  for i in 0..film.looks.count { work_out_inks(i) }
+  for d in all_of(.top_let) {
+    if is_left_out(d) || decls[d].when != .once || c_with_numbers && c_is_from_table(d) { continue }
+    let _ = let_value(d)
+  }
+  for d in film.materials {
+    for s in fields_set(node_of(d)) { if !is_for_stroke(s) { let _ = value_of(nodes[s].b) } }
+  }
+  settle_for_film(film.powder_ink, .powder_ink, "the name of an ink")
+  settle_for_film(film.haze_range, .haze_range, "made of plain numbers")
+  settle_for_film(film.early, .early, "{spelled_as(.true_)} or {spelled_as(.false_)}")
+  let ink = ink_of_ground()
+  if asks_no_kind() && value_of(ink) == 0 && work == .open {
+    tell_node(ink, "a library asks for {spelled_as(.kind)}, the ink of the ground at a place. So this one must \
+      be known beforehand, but {why_open}. Or say it for each place: {spelled_as(.ground)} \{ \
+      {spelled_as(.fn_)} {ground_head(.kind)} ... }")
+  }
+  store = []; filled = 0
+}
+fn asks_no_kind() -> bool {                       // does a library ask for kind, and the film does not say it?
+  let d = in_onda.functions[int(Word.no_kind)]
+  return d > 0 && decls[d].used && ink_of_ground() > 0
+}
+fn settle_for_film(n: int, w: Word, is_what: text) {                   // C wants to have these beforehand
+  if n > 0 && value_of(n) == 0 && work == .open {
+    tell_node(n, "{spelled_as(w)} must be known beforehand, but {why_open}. It is {is_what}")
+  }
+}
+
+// ---- inks that have no row in a look: ink tower = look.sun | rock.shade | look.under ----
+var look_now = -1                                 // the look that is meant with look; -1: none is known
+var in_look: [int] = []                           // in values, by the number of the declaration: what a let that
+                                                  // leans on look is in that one; 0: not known; -1: not asked
+let no_row = "an ink has no colours yet"
+fn work_out_inks(look: int) {
+  let all = film.looks[look]; look_now = look; in_look = [-1 for d in decls]
+  var left = [i for d, i in film.inks if all.inks[i] < 0 && nodes[node_of(d)].count > 0]
+  let lacks = [i for d, i in film.inks if all.inks[i] < 0 && nodes[node_of(d)].count == 0]
+  let is_whole = lacks.count == 0 && !(-1 in [all.sky, all.sun, all.haze, all.under])  // else nobody uses it
+  while is_whole && left.count > 0 {              // one may need another
+    let before = left.count
+    left = [i for i in left if !work_out_ink(look, i)]
+    if left.count < before { continue }
+    tell_node(node_of(film.inks[left[0]]), needs_itself(film.inks[left[0]]))
+    break
+  }
+  look_now = -1
+}
+fn work_out_ink(look, ink: int) -> bool {         // false: it needs another one that is not known yet
+  let n = node_of(film.inks[ink]); var names = Span(0, 0); var colours: [colour] = []
+  find_names(&names, n)
+  for k in kids_of(n) {
+    let i = kept_value(k, names); let v = values[i]
+    if waits_for_ink() { return false }
+    if work == .open { tell_node(k, "the colours of an ink must be known beforehand, but {why_open}") }
+    if work != .goes_on { return true }
+    colours += [rgb(v.x, v.y, v.z)]
+  }
+  film.looks[look].inks[ink] = row_colours.count
+  row_colours += colours; row_tokens += [nodes[k].token for k in kids_of(n)]
+  return true
+}
+
+fn let_value(d: int) -> int {                     // in values; 0: it is not known
+  let b = nodes[node_of(d)].b
+  let hangs_on_look = decls[d].leans.count > 0 || c_with_numbers && c_is_from_table(d)       // or can be turned
+  if look_now >= 0 && b > 0 && hangs_on_look { return value_in_look(d, b) }
+  if tried[d] || b == 0 { return decls[d].value }
+  if deep > deepest_call { work = .open; why_open = "it needs too many others"; return 0 }
+  tried[d] = true
+  decls[d].value = kept_value(b, names_of(d))
+  if work == .open && !decls[d].own { not_worked_out += [Open(d, why_open)] }
+  return decls[d].value
+}
+fn value_in_look(d, b: int) -> int {              // of a let that leans on look: another one in each
+  if in_look[d] >= 0 { return in_look[d] }
+  if deep > deepest_call { work = .open; why_open = "it needs too many others"; return 0 }
+  in_look[d] = 0
+  let v = kept_value(b, names_of(d))
+  in_look[d] = waits_for_ink() ? -1 : v
+  return v
+}
+fn waits_for_ink() -> bool = work == .open && why_open == no_row
+fn kept_value(n: int, names: Span) -> int {       // in values; 0: work says why it is not known
+  let outer = frame; let before = filled
+  let began = steps; let its_last = last_step
+  work = .goes_on
+  last_step = steps + div(steps_of_all - steps, 2)
+  frame = Frame(filled, names.first)
+  make_room(names.count)
+  let v = worked_out(n)
+  last_step = its_last + steps - began            // what this one took does not count for who asked
+  frame = outer; filled = before
+  if !goes_on() { return 0 }
+  values += [v]
+  return values.count - 1
+}
+// The same for a setting that stands still: a field that all parts of a material share, powder_ink,
+// haze_range. n is the node of its value. In values; 0: only the film knows it when it runs. Each is worked
+// out once, after the lets.
+struct Settled { node, value: int }
+var settled: [Settled] = []
+fn value_of(n: int) -> int {
+  var names = Span(0, 0)
+  for s in settled { if s.node == n { return s.value } }
+  find_names(&names, n)
+  let v = kept_value(n, names)
+  settled += [Settled(n, v)]
+  return v
+}
+fn names_of(d: int) -> Span {
+  if names_kept[d].count >= 0 { return names_kept[d] }
+  var all = Span(0, 0); let n = node_of(d)
+  for p in kids_of(n) { find_names(&all, p) }
+  find_names(&all, nodes[n].b)
+  names_kept[d] = all
+  return all
+}
+fn find_names(var all: Span, n: int) {
+  let d = nodes[n]
+  if d.kind in [.param, .let_, .var_, .new_name] && d.decl > 0 {
+    let first = all.count == 0 ? d.decl : min(all.first, d.decl)
+    all = Span(first, max(all.first + all.count, d.decl + 1) - first)
+  }
+  for k in parts_of(n) { find_names(&all, k) }
+}
+fn make_room(count: int) {
+  filled += count
+  while store.count < filled { store += [Value()] }
+}
+fn slot(l: int) -> int = frame.base + l - frame.first
+
+fn goes_on() -> bool = work == .goes_on
+fn stays_open(why: text) -> Value { if goes_on() { work = .open; why_open = why } return Value() }
+fn goes_wrong(n: int, what: text) -> Value {
+  if goes_on() { tell_node(n, what); work = .stopped }
+  return Value()
+}
+fn spend(count: int) {
+  steps += count
+  if steps > last_step && goes_on() { work = .open; why_open = "it takes long" }
+}
+fn spend_on(v: Value) { spend(weight(v)) }        // to keep it or to copy it
+fn weight(v: Value) -> int {
+  var all = div(v.text.count, 4)
+  for p in v.parts { all += 3 + weight(p) }
+  for k in v.keys { all += 3 + weight(k) }
+  return all
+}
+
+// ======== values ========
+
+fn a_number(t: int, x: long) -> Value = Value(t, t == long_type ? x : wrapped(x))
+fn wrapped(x: long) -> long = (x + 2147483648) % 4294967296 - 2147483648  // as 32 bits keep it
+fn a_float(x: float) -> Value = Value(float_type, x: x)
+fn a_bool(yes: bool) -> Value = Value(bool_type, yes ? 1 : 0)
+fn a_text(t: text) -> Value = Value(text_type, text: t)
+fn is_yes(v: Value) -> bool = v.whole != 0
+fn there(t: int, v: Value) -> Value = Value(t, 1, parts: [v])          // T? with its value
+
+fn worked_out(n: int) -> Value {                  // as its place wants it
+  spend(1)
+  if !goes_on() || n == 0 { return Value() }
+  deep += 1
+  var v = work_value(n)
+  deep -= 1
+  let t = nodes[n].wanted
+  if v.type != t && goes_on() { fit_value(&v, t) }
+  return v
+}
+fn fit_value(var v: Value, t: int) {
+  if t == float_type { v.x = float(v.whole); v.whole = 0 }             // same_value looks at both
+  if form_of(t) == .maybe && form_of(v.type) != .maybe { v = there(t, v) }
+  if t != never_type && t != wrong_type { v.type = t }
+}
+fn work_value(n: int) -> Value {
+  let kind = nodes[n].kind; let t = nodes[n].type
+  let a = nodes[n].a; let b = nodes[n].b
+  if kind == .number { return number_of(n) }
+  if kind in [.name, .field, .place] { return value_there(n) }
+  if kind == .two { return work_two(n) }
+  if kind == .call { return work_call(n) }
+  if kind == .choice { return worked_out(is_yes(worked_out(a)) ? b : nodes[n].c) }
+  if kind == .minus { return minus(worked_out(a), t) }
+  if kind == .not_ { return a_bool(!is_yes(worked_out(a))) }
+  if kind == .vector { return work_vector(n) }
+  if kind == .list { return work_list(n) }
+  if kind == .each { return work_each(n) }
+  if kind == .filled { return work_filled(n) }
+  if kind == .empty_table { return Value(t) }
+  if kind == .text { return work_text(n) }
+  if kind == .dot { return member_value(n) }
+  if kind == .body { return work_body(n) }
+  if kind == .hex { return colour_of(nodes[n].number) }
+  if kind == .moment { let time = worked_out(a); return worked_out(b) }
+  return stays_open("it needs the time")          // a glide
+}
+fn colour_of(all: int) -> Value =
+  Value(colour_type, 0, (all >> 16 & 255) / 255.0, (all >> 8 & 255) / 255.0, (all & 255) / 255.0)
+fn minus(v: Value, t: int) -> Value {
+  if t in [int_type, long_type] { return a_number(t, 0 - v.whole) }
+  return Value(t, 0, -v.x, -v.y, -v.z, -v.w)
+}
+fn member_value(n: int) -> Value {
+  let which = nodes[n].which; let t = nodes[n].type
+  return Value(t, which)
+}
+fn work_vector(n: int) -> Value {
+  if form_of(nodes[n].type) == .struct_ {         // a stop of keys
+    return Value(nodes[n].type, parts: [worked_out(k) for k in kids_of(n)])
+  }
+  let count = nodes[n].count; let x = worked_out(kid(n, 0)).x; let y = worked_out(kid(n, 1)).x
+  let z = count > 2 ? worked_out(kid(n, 2)).x : 0; let w = count > 3 ? worked_out(kid(n, 3)).x : 0
+  return Value(nodes[n].type, 0, x, y, z, w)
+}
+fn work_list(n: int) -> Value {
+  var v = Value(nodes[n].type)
+  for i in 0..nodes[n].count {
+    let e = worked_out(kid(n, i))
+    if v.type == traits_type { v.whole = v.whole | 1 << int(e.whole) } else { v.parts += [e] }
+  }
+  spend_on(v)
+  return v
+}
+fn work_filled(n: int) -> Value {                 // [x; count]
+  let x = worked_out(nodes[n].a); let count = int(clamp(worked_out(nodes[n].b).whole, 0, steps_of_all))
+  spend(count)
+  if !goes_on() { return Value() }
+  let v = Value(nodes[n].type, parts: [x for _ in 0..count])
+  spend_on(v)
+  return v
+}
+fn work_body(n: int) -> Value {                   // { ...; return x }
+  let end = run_body(n)
+  let v = given_back
+  given_back = Value()
+  spend_on(v)
+  return v
+}
+fn work_each(n: int) -> Value {                   // [b for x in a], [b for x in a if c]
+  let only = nodes[nodes[n].b].kind == .only ? nodes[n].b : 0; let b = only > 0 ? nodes[only].b : nodes[n].b
+  var v = Value(nodes[n].type); let name = slot(nodes[kid(n, 0)].decl)
+  let over = walked(nodes[n].a); let place = nodes[n].count > 1 ? slot(nodes[kid(n, 1)].decl) : -1
+  for i in 0..over.count {
+    store[name] = value_of_round(over, i)
+    if place >= 0 { store[place] = name_of_round(over, i) }
+    if only == 0 || is_yes(worked_out(nodes[only].a)) { v.parts += [worked_out(b)] }
+    spend(3)
+    if !goes_on() { break }
+  }
+  return v
+}
+
+// ---- what for goes over: a range, a list, a table or a text ----
+struct Walked { count: int = 0; list, from, by: Value = Value() }      // by: type 0 if it is no range
+fn walked(a: int) -> Walked {
+  if nodes[a].kind != .range {
+    let v = worked_out(a)
+    if form_of(v.type) == .text {
+      let all = [a_text(c) for c in v.text]
+      spend(all.count)
+      return Walked(all.count, Value(parts: all))
+    }
+    return Walked(v.parts.count, v)
+  }
+  let c = nodes[a].c; let from = worked_out(nodes[a].a); let to = worked_out(nodes[a].b)
+  let by = c > 0 ? worked_out(c) : a_number(int_type, 1)
+  if goes_on() && by.whole == 0 && by.x == 0 { let _ = goes_wrong(c, "a step of 0 gets nowhere") }
+  if !goes_on() { return Walked() }
+  let all = min(rounds(from, to, by, nodes[a].sign == .up_to_and), 2147483647)      // so many take too long
+  return Walked(int(all), Value(), from, by)
+}
+fn value_of_round(over: Walked, i: int) -> Value =
+  over.by.type == 0 ? over.list.parts[i] : over.by.type == float_type ? a_float(over.from.x + i * over.by.x)
+    : a_number(int_type, over.from.whole + i * over.by.whole)
+fn name_of_round(over: Walked, i: int) -> Value =
+  over.list.keys.count > 0 ? over.list.keys[i] : a_number(int_type, i)
+
+// ---- texts ----
+fn work_text(n: int) -> Value {
+  var out = ""
+  for k in kids_of(n) {
+    if nodes[k].kind == .hole { out += written_out(worked_out(nodes[k].b), words[nodes[k].word]) }
+    else { out += words[nodes[k].word] }
+  }
+  spend(div(out.count, 4))
+  return a_text(out)
+}
+fn written_out(v: Value, form: text) -> text {    // form: "", "3", "03" or ".2"
+  let f = form_of(v.type)
+  let digits = form.count > 0 && form[0] == "." ? int(whole_from(form[1..form.count])) : -1
+  let width = digits < 0 && form.count > 0 ? int(whole_from(form)) : 0
+  let zeros = form.count > 0 && form[0] == "0"
+  if f == .fraction { return padded(written_float(v.x, digits), width, zeros) }
+  if f == .text { return padded(v.text, width, false) }
+  if f == .yes_no { return padded(is_yes(v) ? "true" : "false", width, false) }
+  if f == .enum_ {
+    return padded(name_of(nodes[kid(node_of(types[v.type].decl), int(v.whole))].word), width, false)
+  }
+  if f != .vector && f != .colour { return padded("{v.whole}", width, zeros) }
+  let count = f == .colour ? 3 : types[v.type].count; let all = [v.x, v.y, v.z, v.w]
+  return "({join([padded(written_float(all[i], digits), width, zeros) for i in 0..count], ", ")})"
+}
+fn written_float(x: float, digits: int) -> text =
+  digits < 0 || !is_number(x) ? "{x}" : digits_after(x, digits)
+fn padded(t: text, width: int, zeros: bool) -> text {
+  var fill = ""; let below = zeros && t.count > 0 && t[0] == "-"
+  for i in t.count..width { fill += zeros ? "0" : " " }
+  return below ? "-{fill}{t[1..t.count]}" : "{fill}{t}"
+}
+
+// ======== places: names, and the way from them ========
+
+struct Step {                                     // one step on the way: .p or [3]
+  node: int
+  place: Value = Value()                          // of [ ]: the number or the key
+  count: int = -1                                 // of [a..b]: how many
+}
+fn way_to(n: int) -> [Step] {                     // the numbers in [ ] are worked out from left to right
+  let kind = nodes[n].kind; let b = nodes[n].b
+  if kind == .field { return way_to(nodes[n].a) + [Step(n)] }
+  if kind != .place { return [] }
+  let way = way_to(nodes[n].a)
+  if nodes[b].kind != .range { return way + [Step(n, worked_out(b))] }
+  let from = worked_out(nodes[b].a)
+  let to = worked_out(nodes[b].b).whole + (nodes[b].sign == .up_to_and ? 1 : 0)
+  return way + [Step(n, from, int(clamp(to - from.whole, -1, 2147483647)))]
+}
+fn value_there(n: int) -> Value {                 // of a name, a field or a place
+  let r = root_of(n); let means = nodes[r].means; let d = nodes[r].decl
+  if nodes[n].means == .member { return member_value(n) }
+  if means == .yes_no { return a_bool(nodes[r].which == 1) }
+  if nodes[r].kind != .name { let v = worked_out(r); return part_there(v, way_to(n), 0) }
+  if means == .local && (belongs_to_settings(d) || is_let_of_material(d)) {    // a let of a block
+    let v = value_inside(value_of(nodes[locals[d].node].b), name_of(locals[d].word)); let way = way_to(n)
+    return v > 0 && goes_on() ? part_there(values[v], way, 0) : Value()
+  }
+  if means == .local {
+    let way = way_to(n)
+    return goes_on() ? part_there(store[slot(d)], way, 0) : Value()
+  }
+  if decls[d].kind == .top_let {
+    let v = value_inside(let_value(d), name_of(decls[d].word)); let way = way_to(n)
+    return v > 0 && goes_on() ? part_there(values[v], way, 0) : Value()
+  }
+  return part_there(top_value(d), way_to(n), 0)
+}
+fn value_inside(v: int, name: text) -> int {      // v is that of another let, which this one needs
+  if v == 0 && !waits_for_ink() { why_open = "it needs {name}" }
+  work = v > 0 ? .goes_on : .open
+  return v
+}
+fn top_value(d: int) -> Value {
+  let kind = decls[d].kind
+  if kind in [.ink_name, .look, .material] { return Value(decls[d].type, decls[d].number) }
+  if look_now >= 0 && d == in_onda.values[int(Word.look)] { return Value(look_type, look_now) }
+  return kind == .function ? Value(decls[d].type, d) : stays_open("it needs {name_of(decls[d].word)}")
+}
+fn part_there(v: Value, way: [Step], k: int) -> Value {
+  if k == way.count { spend_on(v); return v }
+  let s = way[k]; let n = s.node; let of = v.parts.count
+  if !goes_on() { return Value() }
+  if nodes[n].kind == .field {
+    if nodes[n].means == .field { return part_there(v.parts[nodes[n].which], way, k + 1) }
+    return part_there(piece_there(v, nodes[n].sign), way, k + 1)
+  }
+  if s.count >= -1 && nodes[nodes[n].b].kind == .range { return part_there(some_of(v, s), way, k + 1) }
+  if form_of(v.type) == .text {
+    let i = int(clamp(s.place.whole, -1, v.text.count))
+    return i in 0..v.text.count ? Value(byte_type, v.text[i])
+      : no_place(n, i, v.text == "" ? "the text is empty" : "the text has {v.text.count} bytes")
+  }
+  if form_of(v.type) == .table {
+    let i = key_there(v, s.place)
+    return i >= 0 ? there(nodes[n].type, v.parts[i])
+      : Value(nodes[n].type, text: "there is no {shown_key(s.place)}")
+  }
+  if !is_listed(v.type) {                         // the tones of an ink
+    return look_now >= 0 ? part_there(tone_of(v, int(s.place.whole)), way, k + 1)
+      : stays_open("it needs the look")
+  }
+  if s.place.whole < 0 || s.place.whole >= of {
+    return no_place(n, s.place.whole, no_place_in(v))
+  }
+  return part_there(v.parts[int(s.place.whole)], way, k + 1)
+}
+fn no_place(n: int, i: long, how_many: text) -> Value = goes_wrong(n, "there is no [{i}]: {how_many}")
+fn no_place_in(v: Value) -> text =
+  v.parts.count == 0 ? "the list is empty" : "the list has {v.parts.count}, counted from 0"
+fn some_of(v: Value, s: Step) -> Value {          // xs[a..b], also of a text
+  let from = s.place.whole; let is_text = form_of(v.type) == .text
+  let of = is_text ? v.text.count : v.parts.count; let to = from + s.count
+  if s.count < 0 || from < 0 || to > of {
+    return goes_wrong(s.node,
+      "there is no part [{from}..{to}]: {(is_text ? "the text has {of} bytes" : "the list has {of}")}")
+  }
+  let a = int(from); let b = int(to)
+  if !is_text {
+    let part = Value(nodes[s.node].type, parts: v.parts[a..b])
+    spend_on(part)
+    return part
+  }
+  for i in [a, b] {
+    if i < of && inside_a_letter(v.text[i]) {
+      return goes_wrong(s.node, "this part would cut a letter that has several bytes. Letter by letter goes: \
+        {spelled_as(.for_)} c {spelled_as(.in_)} s")
+    }
+  }
+  return a_text(v.text[a..b])
+}
+fn piece_there(v: Value, w: Word) -> Value {      // .count .x .r, or of a look: .sky .haze
+  let f = form_of(v.type)
+  if w == .count { return a_number(int_type, f == .text ? v.text.count : v.parts.count) }
+  if f == .vector { return a_float(w == .x ? v.x : w == .y ? v.y : w == .z ? v.z : v.w) }
+  if v.type == colour_type { return a_float(w == .r ? v.x : w == .g ? v.y : v.z) }
+  if f == .ink && look_now >= 0 { return tone_of(v, w == .lit ? 0 : w == .half ? 1 : 2) }
+  if f != .look { return stays_open("it needs the look") }
+  let l = film.looks[int(v.whole)]
+  let first = w == .sky ? l.sky : w == .sun ? l.sun : w == .haze ? l.haze : l.under
+  if first < 0 { return stays_open("it needs the look") }
+  return w == .sky ? Value(fixed_of(colour_type, 7), parts: [a_colour(row_colours[first + i]) for i in 0..7])
+    : a_colour(row_colours[first])
+}
+fn tone_of(v: Value, tone: int) -> Value {        // of an ink, in the look that is meant now
+  let row = film.looks[look_now].inks[int(v.whole)]
+  return row >= 0 ? a_colour(row_colours[row + tone]) : stays_open(no_row)
+}
+fn a_colour(c: colour) -> Value = Value(colour_type, 0, c.r, c.g, c.b)
+fn key_there(v, key: Value) -> int {              // -1: it is not there
+  for k, i in v.keys { if same_value(k, key) { spend(i); return i } }
+  spend(v.keys.count)
+  return -1
+}
+fn shown_key(key: Value) -> text = form_of(key.type) == .text ? "\"{key.text}\"" : "{key.whole}"
+fn same_value(a, b: Value) -> bool =
+  a.whole == b.whole && a.x == b.x && a.y == b.y && a.z == b.z && a.w == b.w && a.text == b.text
+
+// ---- a place gets a value ----
+fn put(var v: Value, way: [Step], k: int, new: Value) {
+  if k == way.count { v = new; return }
+  let s = way[k]; let n = s.node
+  if nodes[n].kind == .place && nodes[nodes[n].b].kind == .range { put_part(&v, way, k, new); return }
+  if nodes[n].kind == .field {
+    if nodes[n].means == .field { put(&v.parts[nodes[n].which], way, k + 1, new) }
+    else { put_number(&v, nodes[n].sign, new.x) }
+    return
+  }
+  if form_of(v.type) == .table {
+    let i = key_there(v, s.place)
+    if i >= 0 { put(&v.parts[i], way, k + 1, new) } else { v.keys += [s.place]; v.parts += [new] }
+    return
+  }
+  if s.place.whole < 0 || s.place.whole >= v.parts.count {
+    let _ = no_place(n, s.place.whole, no_place_in(v))
+    return
+  }
+  let i = int(s.place.whole)
+  put(&v.parts[i], way, k + 1, new)
+}
+fn put_part(var v: Value, way: [Step], k: int, new: Value) {           // xs[a..b], handed over with &
+  var part = some_of(v, way[k]); let from = int(way[k].place.whole)
+  if !goes_on() { return }
+  put(&part, way, k + 1, new)
+  for x, i in part.parts { v.parts[from + i] = x }
+}
+fn put_number(var v: Value, w: Word, x: float) {
+  if w == .x || w == .r { v.x = x }
+  if w == .y || w == .g { v.y = x }
+  if w == .z || w == .b { v.z = x }
+  if w == .w { v.w = x }
+}
+fn grow(var v: Value, way: [Step], k: int, more: Value) {              // xs += [x], also deep inside
+  if k == way.count { v.parts += more.parts; v.text += more.text; return }
+  let s = way[k]; let i = nodes[s.node].kind == .field ? nodes[s.node].which : int(s.place.whole)
+  if i < v.parts.count { grow(&v.parts[i], way, k + 1, more) }
+}

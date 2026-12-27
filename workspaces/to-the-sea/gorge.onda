@@ -1,0 +1,240 @@
+// gorge.onda: 2:44 to 3:07. The mouth, the walls and the wild water between them, what hangs and holds on there, the way out into
+// the gold. The land only leaves a wide slot (land.onda); all that one sees of the walls is a skin of its own.
+
+// ---- the walls. How far the rock stands from the river's middle, y metres above the flood; side: -1 left, 1 right.
+// Buttresses come forward by turns from both sides: behind each the next one is a paler sheet of paper
+fn high_flood(z: float) -> float = river_y(z) + river_more(z).z
+fn forward(z: float, side: int) -> float {         // 1 where a buttress stands, 0 in the bay between
+  let q = (z - 1596 - (side > 0 ? 17 : 0)) / 34.0; let n = floor(q); let f = q - n - .5 + .16 * (rnd(int(n), side + 2, 741) - .5)
+  return exp(-pow(f / .24, 2)) * (.72 + .28 * rnd(int(n), side + 5, 741))
+}
+fn bed_warp(z, side, y: float) -> float =          // the beds: not level, thick ones and thin ones
+  y + 3.4 * (noise(z / 46, side + 3, 742) - .5) + .035 * (z - 1700) * side + 3.6 * sin(y / 8.5 + side) + 2.0 * sin(y / 3.9)
+fn wall_off(z: float, side: int, y: float) -> float {
+  let b = forward(z, side); let warp = bed_warp(z, side, y)
+  let storey = floor(warp / 6.4); let f = warp / 6.4 - storey; let own = rnd(int(storey) + 20, side + 2, 743)
+  var d = 9.3 + 7.8 * (1 - b)
+  d += 1.9 * smooth(8, 3, y) * (noise(z / 6.5, y / 3.6 + 9 * side, 744) - .15) * smooth(-3, 1, y)            // polished hollows at the water's height
+  d += (own - .5) * 2.2 + (f > .86 ? -1.25 : f < .16 ? .75 : 0)                                               // beds: each ends in a lip, under it a groove
+  d -= 2.6 * b * smooth(6, 17, y) * smooth(44, 25, y) * (rnd(int(floor(z / 34)), side + 9, 745) > .45 ? 1 : .2)       // some lean over us
+  d += 2.0 * (noise(z / 5.2, y / 7, 746) - .5) + .9 * (noise(z / 2, y / 2.2, 747) - .5)
+  d += 7.5 * smooth(34, 74, y) + 11 * smooth(66, 118, y)
+  return max(d + 15 * smooth(1806, 1832, z), z > 1640 && y < 14 ? 7.4 : 8.0)
+}
+let gorge_rows: [float] = { var all = [-3.0, -1.2, .4, 1.8]; for k in 0..19 { let y = 3.2 + 6.4 * k; all += [y, y + 1.1, y + 4.3, y + 5.4] } return all }      // close together at each lip
+let gorge_columns = 230
+// the way of its foot: across the front of the ridge towards the river, round the corner, then along the river. (z, metres out)
+fn gorge_foot(k: int) -> vec2 {
+  if k < 60 { let u = 1 - k / 60.0; return (1579 + 12 * u, 225 * pow(u, 1.35)) }
+  return (1579 + 1.5 * (k - 60), 0)
+}
+fn gorge_place(side, row, k: int) -> vec3 {
+  let g = gorge_foot(k); let y = gorge_rows[min(row, gorge_rows.count - 1)]; let z = g.x
+  let rim = max(g.y > 0 ? 0 : height(river_x(z) + side * 44, z + 8) - high_flood(z), smooth(1700, 1620, z) * (24 + 66 * smooth(170, 0, g.y) + 34 * smooth(0, 60, g.y) * (noise(g.y / 62 + 30, side + 8, 795) - .45)) * smooth(225, 165, g.y)) - 1 + 9 * (noise((z + g.y) / 14, side + 4, 748) - .5)
+  let sunk = 1 - smooth(1826, 1846, z); let last = row >= gorge_rows.count; let yy = mix(-4, min(y, rim), sunk)
+  let front = smooth(0, 14, g.y); let corner = wall_off(max(z, 1583), side, yy)
+  let relief = 5 * (noise(g.y / 13, side + 1, 749) - .5) + 2.4 * (noise(g.y / 4, yy / 8, 750) - .5) + .10 * yy
+  if last {                                       // back to where the land behind is as high
+    var x = river_x(z) + side * (corner + g.y); var zz = z; for i in 0..60 { if height(x, zz) > high_flood(z) + yy - 1 { break } x += side * (1 - front); zz += z < 1650 ? 1.4 : 0 }
+    return (x, high_flood(z) + yy - .5, zz) }
+  let x = river_x(z) + side * (corner + g.y); var zz = z + front * relief
+  if front > .3 { for i in 0..45 { if height(x, zz) < high_flood(z) + yy + .5 { break } zz -= 2 } }                       // where the land reaches further out it lies on it
+  return (x, high_flood(z) + yy, zz)
+}
+let gorge_skins: [Band] = [gorge_skin(-1), gorge_skin(1)]
+fn gorge_skin(side: int) -> Band {
+  var b = Band([], []); let rows = gorge_rows.count
+  for row in 0..=rows { for k in 0..=gorge_columns { let p = gorge_place(side, row, k); let g = gorge_foot(k); b.points += [p]
+    let y = p.y - high_flood(g.x); b.marks += [(g.x - g.y, y, forward(g.x, side) * (g.y > 0 ? .7 : 1))] } }
+  return b
+}
+material Gorge 77 { haze = .999; ink = rock; traits = [.lifts, .nocrease, .noedge]; gap = 0; nib = 10; along = (0, 1, 0); across = (0, 0, 1); paint = gorge_colour() }
+let exit_glow = smooth(171, 183, t)                // the gold that comes in from the plain
+fn rain_light(z: float) -> colour = mix(mix(sky[2], rgb(.46, .56, .62), .55), rgb(1, .76, .42), .80 * exit_glow * smooth(1660, 1800, z))
+let rock_umber: [colour; 4] = [rgb(.60, .55, .55), rgb(.41, .35, .39), rgb(.27, .22, .30), rgb(.15, .12, .23)]
+let rock_violet: [colour; 4] = [rgb(.60, .65, .68), rgb(.39, .43, .52), rgb(.24, .25, .39), rgb(.13, .13, .27)]
+let rock_green: [colour; 4] = [rgb(.44, .52, .46), rgb(.29, .37, .37), rgb(.17, .24, .30), rgb(.10, .14, .24)]
+let throat = rgb(.055, .08, .165)                 // the dark of the cleft, seen from the valley
+fn throat_at(p: vec3) -> float = p.z > 1574 && p.z < 1850 && cam.o.z < 1560 ? smooth(17, 6, abs(p.x - river_x(clamp(p.z, 1579, 1849)))) * smooth(105, 40, p.y - 43) * smooth(1560, 1300, cam.o.z) : 0        // film.onda: only in the cleft the rain between is a little thinner
+fn wooded(aside, y: float) -> bool {              // metres from the gate, metres above the water
+  let rag = 26 * (noise(aside / 19 + 9, y / 55, 797) - .5) + 7 * (noise(aside / 5 + 40, y / 19, 799) - .5) + 5 * spot.luck
+  return y < .10 * (aside - 60) + .5 * rag || y > 104 - .52 * aside + rag || aside > 176 + 1.2 * rag
+}
+fn at_the_gate(p: vec3, aside: float) -> colour {   // from afar it is the range itself, the same tones and the same air; dark only in the cleft
+  let c = slope_tone(p, norm((-.25 * (p.x > river_x(1590.0) ? 1 : -1), .62, -.7)), 0); let w = smooth(.2, .7, rise)
+  let deep = aside <= 0 ? mix(.40, .74, w * smooth(1040, 1220, cam.o.z)) : .62 * w * smooth(1040, 1220, cam.o.z) * smooth(13, 0, aside + 7 * (noise(p.x / 5, p.y / 21, 817) - .5))
+  return mix(misty(mix(c, mix(fir.shade, c, .55 + .2 * spot.luck), .75 * w), spot.local.y, spot.dist), throat, deep)
+}
+fn gorge_colour() -> colour {
+  if cam.o.z > 1852 { return bluff_colour(spot.p) }                       // from outside it is one rock with the ridge (plain.onda)
+  let p = spot.p; let aside = 1579 - spot.local.x; let come = pow(aside > 0 ? smooth(1120, 1610, cam.o.z) : smooth(1270, 1590, cam.o.z), 1.5)          // the rock comes out of the rain slowly, from 2:36 to 2:50: no moment of change
+  if come <= 0 || aside > 0 && wooded(aside, spot.local.y) { return at_the_gate(p, aside) }        // bare rock at the gate, wood on its shoulders, scree and bushes at its foot
+  let n = spot.n; let s = spot.local.x; let y = spot.local.y; let out = spot.local.z; let luck = spot.luck
+  let side = p.x > river_x(p.z) ? 1 : -1; let warp = bed_warp(p.z, side, y); let storey = floor(warp / 6.4); let f = warp / 6.4 - storey; let own = rnd(int(storey) + 20, side + 2, 743)
+  // light: from the strip of sky above, on what looks up and stands forward; from the end of the gorge on what looks there
+  let near_ = smooth(330, 90, spot.dist); let mass = noise(s / 15 + 30, y / 11 + 30, 751); let grain_ = noise(s / 2.3 + 80, y / 6 + 80, 752)
+  let sky_ = .10 + .62 * max(n.y, 0) + .34 * smooth(6, 80, y) + .20 * (out - .4) + .40 * (mass - .5) + .24 * (own - .5) + .15 * (grain_ - .5) + .12 * luck - (f < .16 ? .34 * near_ : 0) + (f > .86 ? .16 * near_ : 0) + .30 * (noise(s / 17 + 12, y / 90, 802) - .5) * (1 - near_) - .18 * smooth(5, 0, y)
+  let to_exit = smooth(1640, 1810, p.z); let brass = exit_glow * (1.25 * max(n.z + .10, 0) + .30 * to_exit) * (.45 + .55 * to_exit) + .16 * luck * exit_glow
+  // its own colours: violet shade, umber beds, bottle green where it is always wet
+  let green = noise(s / 9 + 50, y / 4.5 + 50, 753) + .25 * smooth(30, 4, y) + .14 * luck; let umber = own > .62
+  let i = sky_ > .56 ? 0 : sky_ > .30 ? 1 : sky_ > .04 ? 2 : 3
+  var c = green > .72 && i > 0 ? rock_green[i] : umber ? rock_umber[i] : rock_violet[i]
+  // water runs over it: thin threads, and where it is polished it shines like glass, with the light of whatever lies ahead
+  let run = noise(s / .8 + 200 + 1.4 * noise(y / 8, s / 9, 754), y / 15 + .9 * t, 755); let where_ = noise(s / 13 + 90, 3, 756)
+  if run > .73 - .14 * where_ && f > .10 { c = mix(c, i < 2 ? foam.half : mix(foam.shade, c, .35), .72) }
+  let look_ = norm(p - cam.o); let back = look_ - n * (2 * dot(look_, n)); let shine = smooth(.72, .96, back.z) * smooth(16, 2, y) + .5 * smooth(.55, .9, back.y) * smooth(9, 1, y)
+  if shine + .5 * (noise(s / 3.5, y / .9 + 40, 757) - .5) + .16 * luck > .62 { c = mix(c, rain_light(1760), .62) }
+  if brass > .34 { c = mix(c, brass > .72 ? rgb(1, .78, .42) : brass > .52 ? rgb(.88, .56, .36) : rgb(.58, .38, .42), brass > .52 ? .74 : .50) }
+  // air full of rain: a step paler with each buttress
+  let far = spot.dist; let step_ = .12 * smooth(24, 50, far) + .20 * smooth(56, 80, far) + .22 * smooth(92, 118, far) + .20 * smooth(132, 170, far) + .10 * smooth(190, 240, far)
+  if come < 1 { c = mix(at_the_gate(p, aside), c * mix(.74, 1, come), come) }
+  return mix(c, rain_light(p.z), step_ * (.16 + .84 * smooth(1584, 1606, p.z)) * come)
+}
+
+// ---- stones in the river: they throw the water up before them, a hole behind
+let river_stones: [vec4] = [(-6.6, 1612, 1.5, 1), (6.9, 1626, 1.9, 1.6), (-7.2, 1643, 2.0, 1.5), (6.0, 1660, 1.5, .8), (-6.2, 1677, 1.9, 1.3), (7.4, 1693, 2.1, 1.8), (-7.0, 1712, 1.7, 1.2), (6.6, 1731, 2.0, 1.4), (-6.8, 1752, 1.9, 1.3), (7.2, 1772, 1.8, 1.2), (-7.4, 1793, 2.1, 1.3), (9.5, 1812, 2.0, 1.2)]      // metres right, z, radius, how far it looks out
+// ---- the wild water. Standing waves: fixed to their place, they breathe, the water runs through them. Sharp crests, long hollow
+// troughs, bent like arrow heads; the middle stands highest
+let stand_turns: [float] = { var all = [0.0]; for i in 0..300 { let z = 1575.0 + i; all += [all[i] + 1 / (8.2 + 6.5 * noise(z / 37, 3, 760))] } return all }
+fn crest_at(x, z: float) -> float {                // -1 in the trough to 1 on the crest
+  let u = x - river_x(z); let turn_ = mix(stand_turns, clamp(z - 1575, 0, 299.9)); let bent = .020 * u * u * .35 + .22 * (noise(u / 3.4, z / 17, 761) - .5)
+  let s = sin(360° * (turn_ - bent) + 30° * wander(t * .55 + z / 60, 762)); return 2 * pow(.5 + .5 * s, 1.75) - 1
+}
+fn wave_size(x, z: float) -> float { let u = (x - river_x(z)) / 10; return wild(z) * (.50 + .85 * noise(z / 21, 5, 763)) * (1 - .55 * min(u * u, 1)) * (.35 + 1.3 * noise(u * 3.4 + 30, z / 6.5, 1088)) }          // no crest goes from wall to wall: each is torn
+fn wild_at(x, z: float) -> float {
+  let u = x - river_x(z); let w = wild(z)
+  var h = wave_size(x, z) * crest_at(x, z) + w * (.50 * (noise(u / 3.1, (z - 5.5 * t) / 5.5, 764) - .5) + .22 * (noise(u / 1.2, (z - 8 * t) / 2.2, 765) - .5))
+  for q in river_stones { let dx = (u - q.x) / q.z; let dz = (z - q.y) / q.z; if abs(dx) < 2.6 && abs(dz) < 5 { h += w * q.w * (.85 * exp(-(dx * dx + pow(dz + 1.35, 2)) * .9) - .75 * exp(-(dx * dx * 1.2 + pow((dz - 1.9) / 1.5, 2)))) } }
+  return h
+}
+// the height of that mesh's own faces near the lens: what is as small as a leaf has to lie on them, not on the wave between two of their corners
+fn torrent_top(x, z: float) -> float {
+  let r = (z - 1590) / .65; let k = floor(r); var ys = [0.0, 0.0]
+  for i in 0..2 { let w = 1590 + .65 * (k + i); let u = x - river_x(z); let half = wall_off(w, u < 0 ? -1 : 1, .3) + 1.4; let c = clamp(12 * u / half, -12, 11.99); let j = floor(c); let a = river_x(w) + j / 12.0 * half; let b = river_x(w) + (j + 1) / 12.0 * half; ys[i] = water_level(w) + mix(wild_at(a, w), wild_at(b, w), c - j) }
+  return mix(ys[0], ys[1], r - k)
+}
+thing torrent() {
+  if t < 58 || t > 207 { return } let back_ = cam.o.z > 1848          // back_: we look back into the mouth from outside
+  var points: [vec3] = []; var marks: [vec3] = []; var rows = -1; let from = 1590.0; let step = .65
+  var k = back_ ? 96 : max(int(floor((cam.o.z - 7 - from) / step)), 0); let last = int(ceil((1852 - from) / step)); let calm_ = t < 150
+  for i in 0..500 { let z = from + step * min(k, last); rows += 1; let y = water_level(z)
+    for j in 0..=24 { let v = j / 12.0 - 1; let half = v < 0 ? wall_off(z, -1, .3) + 1.4 : wall_off(z, 1, .3) + 1.4; let u = v * half; let x = river_x(z) + u; let h = wild_at(x, z)
+      points += [(x, y + h, z)]; marks += [(u, z, h)] }
+    if k >= last { break }
+    let far = calm_ ? 200 : z - cam.o.z; let many = back_ ? 3 : far < 46 ? 1 : far < 105 ? 2 : 4; k = (div(k, many) + 1) * many }
+  mesh(24, points, Torrent(id: 1), marks)
+}
+material Torrent 76 { haze = .999; ink = water; traits = [.lifts, .noedge, .nocrease]; gap = 0; nib = 9; flow = torrent_course(); paint = torrent_colour() }
+fn torrent_course() -> Course {
+  let u = spot.local.x; let z = spot.local.y; let a = u / 3.3; let b = z / 4.5 - 1.1 * t; let curl = noise(a, b, 803); let k = 1 + 2.6 * (noise(a + .06, b, 803) - curl) / .198
+  if abs(k) < .06 { return Course(s: z - 10 * t, t: u + 1.1 * sin(360° * z / 23) + 2.6 * curl, length: 5) }
+  let back = -(.3005 * cos(360° * z / 23) + 2.6 * (noise(a, b + .045, 803) - curl) / .2025) / k
+  return Course(s: z - 10 * t, t: u + 1.1 * sin(360° * z / 23) + 2.6 * curl, length: 5, along: on_slope(river_lean(z) + back, 1, spot.n), across: on_slope(1 / k, 0, spot.n))
+}
+fn torrent_colour() -> colour {
+  let p = spot.p; let u = spot.local.x; let z = spot.local.y; let luck = spot.luck; let way = norm(p - cam.o); let flat = smooth(.45, .05, abs(way.y))
+  let light_ = rain_light(z); let gold = exit_glow * smooth(1640, 1800, z); let after = smooth(181, 187, t)
+  let violet = mix(rgb(.17, .13, .29), water.shade, .35 + .4 * after); let umber = mix(rgb(.36, .27, .27), mix(earth.half, crop.half, .2), .4 + .4 * after); let bottle = mix(rgb(.17, .285, .30), rgb(.70, .42, .20), .75 * gold); let glassy = mix(rgb(.38, .50, .52), rgb(1, .74, .36), .80 * gold)
+  let run = z - 10 * t; let wind_ = noise(u / 2.6 + 9, (z - 6 * t) / 3.4, 804) - .5; let streaky = .75 * (noise(u / 1.25 + 60 + 2.4 * wind_, run / 5 + 1.6 * wind_, 796) - .5)
+  let veins = abs(noise(u / 1.7 + 1.7 * wind_ + 30, (z - 7 * t) / 2.3 + wind_, 805) - .5) + .5 * abs(noise(u / .7 + wind_, (z - 7 * t) / 1.1, 806) - .5)
+  let c = crest_at(p.x, z) + .5 * streaky; let on = crest_at(p.x, z + .9) + .5 * streaky; let size = wave_size(p.x, z); let rises = (on - c) * size          // above 0: it rises before us and lets the light through
+  let bend = noise(u / 5, run / 21, 766); let a = noise(u / 1.15 + 2.6 * bend, run / 13, 767); let b = noise(u / .42 + 2 * bend, run / 5, 768); let k = .58 * a + .42 * b + .10 * luck
+  let lace = noise(u / .6, run / 1.5, 769); let torn_ = noise(u / 1.5 + 40, z / 1.3 - 3.2 * t, 770)
+  let rises_ = rises + .20 * (a - .5) + .12 * wind_
+  // white: on the crests, where it topples; below the stones; along the rock
+  var white = smooth(.35, .95, c) * smooth(.25, .7, size) * .95 + .30 * smooth(-.2, -.8, c) * (on < c ? 1 : 0) * smooth(.4, .9, size)
+  let rock_near = abs(u) - 8.2; white = max(white, .72 * smooth(-.7, 1.2, rock_near + 2.6 * (torn_ - .5)))
+  for q in river_stones { let dx = (u - q.x) / q.z; let dz = (z - q.y) / q.z; if abs(dx) < 2.2 && dz > -2.4 && dz < 7 { white = max(white, dz < 0 ? 1.0 * smooth(1.9, 1.2, hypot(dx, dz)) : .95 * smooth(1.15 + .10 * dz, .45, abs(dx)) * smooth(7, 3, dz)) } }
+  let foam_ = white * (.62 + .75 * torn_) + .18 * (b - .5)
+  if foam_ > .52 { let shade_ = .55 * lace + .45 * a + .14 * luck - .25 * smooth(.1, .5, rises); return mix(foam_ > .80 || shade_ > .52 ? foam.lit : shade_ > .30 ? foam.half : mix(foam.half, foam.shade, .75), light_, .30 * gold + .10) }
+  if foam_ > .40 && lace > .50 { return mix(foam.half, light_, .25) }
+  // strands of foam that the crests let go, drawn long
+  if k > .73 - .05 * size { return k > .80 ? mix(foam.half, light_, .2) : mix(umber, light_, .45) }
+  if rises > .10 && veins < .050 + .05 * smooth(-.4, .8, c) + .02 * luck { return mix(foam.half, light_, .30) }          // foam lies on it as a torn net
+  if rises > .16 && c > .55 + .9 * (noise(u / .9 + 3 * wind_, 5 + .8 * t, 807) - .5) { return luck > .15 ? foam.lit : foam.half }          // and falls down its front in tongues
+  if rises > .16 && streaky > .20 { return mix(umber, light_, .22) }
+  if rises > .16 && streaky < -.24 { return mix(bottle, violet, .55) }
+  if rises_ > .16 { return c > .25 + .5 * (a - .5) + .4 * wind_ ? glassy : rises_ > .30 ? bottle : mix(bottle, violet, .45) }          // the glass before the crest
+  if c < -.45 { return mix(violet, light_, .10 + .16 * flat * (k > .45 ? 1 : 0)) }
+  return k > .47 ? mix(umber, light_, .16 + .30 * flat) : mix(umber, violet, .55)
+}
+// ---- ropes of water off the overhangs, close beside us: a sheet at the lip, torn below, blown inwards
+struct Rope_fall_ { z: float; side: int; high, wide: float }
+let rope_falls: [Rope_fall_] = [Rope_fall_(1600, 1, 34, 1.5), Rope_fall_(1622, -1, 24, 2.6), Rope_fall_(1637, 1, 41, 1.7), Rope_fall_(1666, -1, 31, 2.0), Rope_fall_(1684, 1, 22, 3.0), Rope_fall_(1706, -1, 38, 1.8), Rope_fall_(1738, -1, 26, 2.4), Rope_fall_(1757, 1, 33, 1.6), Rope_fall_(1786, -1, 21, 2.2)]
+let rope_from: [vec3] = [(river_x(f.z) + f.side * (wall_off(f.z, f.side, f.high) - .5), high_flood(f.z), f.z) for f in rope_falls]
+material Rope_water 78 { haze = .999; ink = foam; traits = [.local, .lifts, .noedge, .nocrease]; gap = 0; nib = 7; flow = Course(s: spot.local.y - 17 * t, t: spot.local.x + .5 * noise(spot.local.y / 5 - 3 * t, spot.id, 815), length: 13); fade = fallen_gone(); paint = fallen_colour() }
+fn fallen_gone() -> float { let q = spot.local; let ragged = abs(q.x) + .55 * (noise(q.y / 2.6 - 6 * t, spot.id * 3.0 + q.x, 771) - .5); return smooth(.80, 1.02, ragged) + smooth(25, 11, spot.p.z - cam.o.z) + smooth(.44, .62, noise(q.x * 2.4 + spot.id, q.y / 5 - 3.4 * t, 772)) * smooth(.15, .7, q.z) * .8 }
+fn fallen_colour() -> colour { let k = noise(spot.local.x * 2.2 + spot.id, spot.local.y / 4 - 4.2 * t, 773) + .3 * spot.luck; let c = k > .56 ? foam.lit : k > .32 ? foam.half : mix(foam.half, foam.shade, .8); let far = smooth(30, 170, spot.dist); return mix(c, rain_light(spot.p.z), .12 + .5 * far) }
+thing gorge_falls() {
+  for f, i in rope_falls { let top = rope_from[i]; if f.z < cam.o.z - 6 || !seen(top + (0, .5 * f.high, 0), f.high) { continue }
+    var points: [vec3] = []; var marks: [vec3] = []; let rows = 16
+    for n in 0..=rows { let k = n / float(rows); let s = k * sqrt(f.high / 4.905); let y = f.high * (1 - k * k); let w = f.wide * (.55 + .9 * k) * (.9 + .2 * noise(k * 3 - 2 * t, i, 774)); let out = -f.side * (.5 + 1.1 * s + .55 * s * s * wander(.5 * t + i, 775))
+      for j in 0..=4 { let v = j / 2.0 - 1; points += [top + (out - f.side * .45 * (1 - v * v), y, w * v - .8 * s)]; marks += [(v, f.high * k * k, k)] } }
+    mesh(4, points, Rope_water(id: i), marks)
+    // where it strikes: water thrown up and out in strokes, no cloud
+    for j in 0..40 { let u = t * (1.3 + .7 * rnd(i, j, 776)) + rnd(i, j, 777); let n = int(floor(u)); let k = u - n; let s = 1.1 * k; let v = 2.5 + 5.5 * rnd(j, n, 778); let round_ = 360° * rnd(j, n, 779)
+      let p = (top.x - f.side * (1.6 + 1.1 * f.wide * rnd(n, j, 780) + 1.6 * s) + 2.4 * cos(round_) * s, high_flood(f.z) + .5 + v * s - 4.9 * s * s, f.z - .8 + 1.6 * (rnd(j, i, 781) - .5) + 2.6 * sin(round_) * s); let far = len(p - cam.o); if p.y < high_flood(f.z) || far < 6 { continue }
+      let way_ = (2.4 * cos(round_), v - 9.8 * s, 2.6 * sin(round_)) * .075; line(p - way_, p + way_, (.06 + .14 * rnd(n, i, 782)) * min(1, far / 18), mix(j % 3 == 0 ? foam.half : foam.lit, rain_light(f.z), .15 + .35 * smooth(30, 140, far)), Pen(min: .7, taper: true, fade: .75 * k)) } }
+}
+// ---- what is caught there: trunks wedged high up by an older flood, the footbridge that has just gone, a cormorant that stays
+thing wedged(z, y, tilt, thick: float, id: int) {
+  let a = (river_x(z) - wall_off(z, -1, y) - 1.5, high_flood(z) + y, z + 2); let b = (river_x(z) + wall_off(z, 1, y + tilt) + 1.5, high_flood(z) + y + tilt, z - 3); let way_ = norm(b - a); let long_ = len(b - a)
+  revolve(a, [(thick * .8, 0), (thick, .2 * long_), (thick * 1.15, .8 * long_), (thick * 1.5, long_)], Bark(id: id), axis: way_, sides: 10)
+  for k in 0..7 { let q = a + way_ * (long_ * (.15 + .11 * k)); let out = norm((.3 * (rnd(id, k, 780) - .5), rnd(id, k, 781) - .35, rnd(id, k, 782) - .5)); revolve(q, [(.14, 0), (.05, 1.0 + 1.6 * rnd(id, k, 783))], Bark(id: id + 1 + k), axis: out, sides: 5) }
+  for k in 0..12 { let q = a + way_ * (long_ * (.12 + .068 * k)) - (0, thick * .8, 0); let l = .5 + 1.6 * rnd(id, k, 784); ribbon([q, q - (0, .5 * l, 0), q - (.1, l, .1)], .16 + .2 * rnd(id, k, 785), Hay(id: id + 10 + k), up: (0, 0, 1)) }      // rags of old hay
+}
+thing gorge_still() {
+  for b, i in gorge_skins { mesh(gorge_columns, b.points, Gorge(id: 1 + i), b.marks) }
+  for q, i in river_stones { let x = river_x(q.y) + q.x; lump((x, high_flood(q.y) + q.w - .85 * q.z, q.y), q.z, Shining(id: 1 + i), squash: 1.0, rough: .42, seed: i, around: 13, down: 9) }
+  wedged(1672, 10.5, 2.4, .42, 3500); wedged(1716, 19, -3.5, .36, 3540); wedged(1764, 13, 3, .34, 3580)
+  // small firs and bushes on the ledges
+  for i in 0..64 { let z = 1586 + 235 * rnd(i, 1, 786); let side = i % 2 == 0 ? 1 : -1; let k = 2 + int(9 * rnd(i, 2, 786)); var y = 6.4 * k; for j in 0..14 { y += .4 * (6.4 * k + .15 - bed_warp(z, side, y)) } let d = wall_off(z, side, y - .6) + .5
+    let p = (river_x(z) + side * d, high_flood(z) + y - .3, z); if i % 3 == 0 { lump(p + (0, .5, 0), .7 + .7 * rnd(i, 3, 786), Willow(id: 4000 + i), squash: .8, rough: .4, seed: i, around: 7, down: 5) } else { revolve(p, [(.75, 0), (.5, 1.2), (.62, 1.25), (.3, 2.5), (.38, 2.55), (0, 4.1)], Fir(id: 700 + i), axis: norm((-.35 * side, 1, .1)), sides: 7) } }
+  // out on the plain: gravel and blocks that the river has thrown out of the hill
+  for i in 0..86 { let z = 1822 + 150 * pow(rnd(i, 1, 787), 1.3); let side = i % 2 == 0 ? 1.0 : -1.0; let r = .5 + 1.7 * pow(rnd(i, 2, 787), 3); let x = river_x(z) + side * (.5 * river_wide(z) + 1 + 12 * rnd(i, 3, 787)); lump((x, height(x, z) + .25 * r, z), r, Shining(id: 40 + i), squash: .7, rough: .4, seed: i, around: 10, down: 7) }
+}
+material Shining 79 { haze = .999; ink = rock; traits = [.soft, .lifts, .facets, .local]; nib = 7; paint = shining_colour() }
+fn shining_colour() -> colour {                    // wet: dark, with a cap of whatever light there is
+  let p = spot.p; let n = spot.n; let look_ = norm(p - cam.o); let back = look_ - n * (2 * dot(look_, n)); let gold = max(smooth(181, 186, t), exit_glow * smooth(1700, 1800, p.z)); let l = .62 * n.y + .30 * spot.luck + .5 * max(back.z, 0) * smooth(-.1, .3, back.y)
+  let cap = mix(rgb(.62, .70, .74), rgb(1, .80, .44), gold); let body = mix(rgb(.24, .25, .37), rgb(.42, .28, .34), gold)
+  return l > .74 ? cap : l > .48 ? mix(body, cap, .42) : l > .05 ? body : mix(body, rgb(.11, .10, .22), .65)
+}
+let bridge_z = 1700.0; let bridge_high = 15.0
+thing spume() {                                    // the wind takes the tops of the waves: shreds that fly on over the trough
+  for i in 0..230 { let u = t * (1.5 + .8 * rnd(i, 1, 808)) + rnd(i, 2, 808); let n = int(floor(u)); let k = u - n
+    let z = cam.o.z - 9 * k + 5 + 52 * pow(rnd(i, n, 809), 1.5); let x = river_x(z) + 14 * (rnd(n, i, 810) - .5); if z > 1840 || crest_at(x, z) < .35 { continue }
+    let from_ = water_at(x, z); let h = (1.4 + 2.2 * rnd(i, n, 811)) * k - 2.6 * k * k; let p = (x + 1.2 * k * (rnd(i, n, 812) - .5), from_ + .1 + max(h, 0), z + 2.4 * k); if len(p - cam.o) < 3.5 || !seen(p, 2) { continue }
+    line(p, p + (.1, .20 - .5 * k, .55 + .5 * rnd(i, n, 813)), (.04 + .09 * rnd(i, n, 814)) * min(1, len(p - cam.o) / 16) * (1 - .6 * k), i % 4 == 0 ? mix(foam.half, rain_light(z), .4) : mix(foam.lit, rain_light(z), .2), Pen(min: .7, taper: true, fade: .7 * k)) }
+}
+// what the mouth and the stones throw up: torn veils, each a sheaf of arcs that the wind blows back at us, and drops. It thins as it
+// ages
+thing thrown_water() {
+  for i in 0..30 { let mouth = i < 18; let stone = river_stones[i % 12]; let z0 = mouth ? 1584 + 20 * rnd(i, 1, 790) : stone.y - 1.4; if z0 < cam.o.z + 4 { continue }
+    let life = (mouth ? 2.5 : 1.1) * (.8 + .4 * rnd(i, 2, 790)); let u = t / life + rnd(i, 3, 790); let n = int(floor(u)); let age = (u - n) * life; let side = rnd(i, n, 791) - .5
+    let x0 = river_x(z0) + (mouth ? 15 * (rnd(n, i, 792) - .5) : stone.x); let base = (x0, high_flood(z0) + (mouth ? .4 : .2), z0); if !seen(base + (0, 3, 0), 9) { continue }
+    let v = mouth ? (4.4 * side, 9 + 5.5 * rnd(i, n, 793), -2.5 - 4.5 * rnd(n, i, 794)) : (4 * side, 4.4 + 2.6 * rnd(i, n, 793), -2.2)
+    for j in 0..(mouth ? 40 : 18) { let r1 = rnd(j, n + 40 * i, 795); let r2 = rnd(j, n + 40 * i, 796); let r3 = rnd(j, n + 40 * i, 797); let drop = j % 5 > 1
+      let w = v * (.45 + .75 * r1) + ((r2 - .5) * 3.2, 0, (r3 - .5) * 2.4); let from_ = base + ((r3 - .5) * (mouth ? 2.6 : 1.2), 0, (r1 - .5) * 1.6); let late = age - .35 * r2; if late < .03 { continue }
+      let long = drop ? .04 : .14 + .16 * r3; var a = from_ + w * (late - long) - (0, 4.4 * (late - long) * abs(late - long), 0); let far = len(a - cam.o); if far < 5 || a.y < base.y - .6 { continue }
+      let k = late / life; let thin = 1 - (drop ? 1 : .66) * smooth(0, .10, k) * pow(1 - k, .8) * smooth(5, 15, far); let tone = mix(r2 > .55 ? foam.lit : foam.half, rain_light(z0), .22 + .40 * k + .25 * smooth(40, 150, far))
+      for s in 0..(drop ? 1 : 3) { let at_ = late - long + long * (s + 1) / (drop ? 1.0 : 3.0); let b = from_ + w * at_ - (0, 4.4 * at_ * abs(at_), 0); line(a, b, (drop ? .07 + .09 * r3 : (.16 + .85 * k) * (.6 + .9 * r1)) * min(1, .15 + far / (drop ? 60.0 : 45.0)) * (s == 1 ? 1.2 : .7), tone, Pen(min: drop ? .8 : 1.0, taper: s != 1, fade: thin)); a = b } } }
+}
+thing gorge_now() {
+  if t < 158 || t > 190 { return }
+  if cam.o.z > 1560 { spume() }
+  gorge_falls()
+  // the old footbridge: ropes torn, both halves of its deck hang down the walls and swing
+  for side in [-1, 1] { let top = (river_x(bridge_z) + side * (wall_off(bridge_z, side, bridge_high) - .3), high_flood(bridge_z) + bridge_high, bridge_z); if !seen(top - (0, 5, 0), 9) { continue }
+    var a: [vec3] = []; var b: [vec3] = []; let long_ = side < 0 ? 8.5 : 5.5
+    for k in 0..=9 { let s = k / 9.0; let q = top + (-side * (2.6 * sin(80° * min(s * 1.8, 1)) + .5 * s * sin(2.3 * t + side)), -long_ * pow(s, 1.35), .9 * s * s * sin(1.9 * t + 2 * s + side)); a += [q - (0, 0, .55)]; b += [q + (0, 0, .55)]
+      if k > 0 && rnd(k, side + 3, 788) < .82 { let g = (a[k] + b[k]) / 2; let e = norm(a[k] - a[k - 1]); slab(g, e * .30, cross(e, (0, 0, 1)) * .04, (0, 0, .62 + .1 * rnd(k, side + 6, 788)), Timber(grain: .y, id: 300 + 20 * side + k)) } }
+    ribbon(a, .09, Timber(id: 340 + side), up: (0, 0, 1)); ribbon(b, .09, Timber(id: 344 + side), up: (0, 0, 1))
+    ribbon([p + (0, .95 - .5 * i / 9.0, 0) for p, i in a], .06, Timber(id: 348 + side), up: (0, 0, 1)) }
+  // a cormorant on its stone: wings half open, neck in the wind
+  let q = river_stones[3]; let c = (river_x(q.y) + q.x, high_flood(q.y) + q.w + .12, q.y)
+  if seen(c, 2) { place (c, turn: 238° + 8° * wander(t * .7, 789)) { lump((0, .38, 0), .34, Bird_(id: 1), squash: 1.25, rough: .12, seed: 2, around: 9, down: 7)
+    ribbon([(0, .62, .10), (0, .88, .22), (0, 1.06, .14), (0, 1.14, .30)], .13, Bird_(id: 2), up: (1, 0, 0)); revolve((0, 1.13, .28), [(.07, 0), (.05, .16), (.015, .36)], Bird_(id: 3), axis: (0, .1, 1), sides: 6)
+    for s in [-1, 1] { let beat = .12 * sin(5 * t + s); mesh(2, [(.10 * s, .62, .05), (.40 * s, .74 + beat, .0), (.66 * s, .56 + beat, -.05), (.12 * s, .32, -.05), (.38 * s, .34 + .5 * beat, -.08), (.54 * s, .28 + beat, -.1)], Bird_(id: 5 + s)) } } }
+  thrown_water()
+}
+material Bird_ 80 { haze = .999; ink = fir; traits = [.lifts, .local]; nib = 6; paint = spot.n.y > .35 + .4 * spot.luck ? rgb(.34, .42, .46) : noise(spot.local.x * 14, spot.local.y * 5, 798) > .56 ? rgb(.20, .24, .33) : rgb(.10, .11, .19) }

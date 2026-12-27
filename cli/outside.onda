@@ -1,0 +1,122 @@
+// outside.onda: what the command's files in Onda ask of those in C. The answers are in glue.c.
+use system
+
+extern fn say(line: text)                         // to standard output
+extern fn warn(line: text)                        // "onda: ..." to standard error
+extern fn is_terminal() -> bool                   // does standard output go to one?
+extern fn give_up(why: text)                      // the same, and the command ends with status 1
+
+// ---- the film and what was asked for
+extern fn asked() -> Request
+extern fn asked_places() -> [text]                // of onda what, as they were written
+extern fn is_in_onda() -> bool                    // the film; one in C does not tell what makes its triangles
+struct Shot { number, first, end, hold: int; name: text; before: int = 0 }     // hold: pictures that show one
+                                                  // drawing; before: so many of the shot are left out in front
+struct Built { program, no_chip: text }           // no_chip: why the graphics chip cannot draw it, or ""
+extern fn built_film(for_chip, draws: bool) -> Built                   // or the command ends
+struct Earlier { program, made: text; changed: [text]; is_kept, is_same, is_onda_changed, is_known: bool }
+extern fn version_before_now(program: text) -> Earlier                 // of the film, by the program that is there
+                                                  // now. program "": there is none
+extern fn version_elsewhere(other, program: text) -> Earlier           // other: the program of another folder
+extern fn keep_this(program: text) -> bool        // from now on it is the one before. false: not possible
+extern fn asked_compare() -> Compare
+struct Compare { with: text; microseconds: long; is_moment, is_sized: bool }
+extern fn sound_of(program: text, engine, fps: int) -> text            // the wav of all; "": it is silent
+extern fn sound_part(first, end, fps: int) -> text                     // the filter that cuts it out
+
+// ---- a film program and the ffmpeg that it writes to
+extern fn start_pair(film, ffmpeg: [text], log: text) -> int           // its number, from 0
+extern fn next_pair() -> int                      // waits: one that has ended; -1: 30 silent seconds are over;
+                                                  // -2: a second has gone by
+extern fn memory_of_pair(pair: int) -> long       // now; 0: it has ended
+extern fn end_pair(pair: int)                     // next_pair() still tells of it
+extern fn how_pair_went(pair: int) -> text        // what is wrong, or ""
+extern fn pair_may_again(pair: int) -> bool       // macOS stopped it on the graphics chip, for no fault of the
+                                                  // film
+extern fn expect_silence()                        // the 30 seconds begin
+extern fn end_silence()
+extern fn end_failed()                            // the command ends with status 1. Why has been said
+
+// ---- pictures from film programs, several at a time
+extern fn start_film(command: [text], bytes: int) -> int               // bytes of a picture. Its number
+extern fn next_picture() -> int                   // waits: the number of a program that has one, or has ended;
+                                                  // -1: a second has gone by
+extern fn memory_of_film(program: int) -> long    // now; 0: it has ended
+extern fn end_film(program: int)                  // next_picture() still tells of it
+extern fn picture_of(program: int) -> [byte]      // only until the next call; empty: it has ended
+extern fn how_it_went(program: int) -> text       // of one that has ended: what is wrong, or ""
+extern fn film_may_again(program: int) -> bool    // as pair_may_again
+extern fn log_of(program: int) -> text            // the last lines of what it said
+extern fn show_lines(lines: text)                 // as they are, to standard error
+
+extern fn write_png(name: text, w, h: int, points: [byte])             // or ends the command
+
+// ---- the system: util.c and system.c
+extern fn wrong_use(why: text)                    // as give_up, but with status 2
+extern fn environment(name: text) -> text         // "" if it is not set
+extern fn set_environment(name, value: text)      // for the programs that are started from now on
+extern fn real_path(path: text) -> text?          // links followed
+extern fn own_file() -> text?                     // of the running command, links followed
+extern fn current_folder() -> text?
+extern fn enter_folder(path: text) -> nothing?
+extern fn is_file(path: text) -> bool
+extern fn is_there(path: text) -> bool            // a link that leads nowhere is there, too
+extern fn is_folder(path: text) -> bool           // these two follow no links
+extern fn is_plain_file(path: text) -> bool
+extern fn copy_file(from, to: text) -> nothing?   // of any bytes; never over a file that is there
+extern fn read_whole(path: text) -> text?
+extern fn write_new(path, content: text) -> nothing?                   // never over a file that is there
+extern fn new_folder() -> text?                   // with a name of its own, in this one
+extern fn make_link(to, path: text) -> nothing?
+extern fn open_up(folder: text) -> nothing?       // for those who may see new folders of this user
+extern fn rename_new(from, to: text) -> nothing?  // never replaces anything
+extern fn remove_folder(path: text)
+extern fn is_mac() -> bool
+extern fn own_number() -> int                     // of this process: in the names of files that are not done
+extern fn size_of(path: text) -> long             // of a file, or the command ends
+extern fn read_bytes(path: text) -> [byte]?
+extern fn delete_file(path: text)                 // if there is one
+extern fn will_make(path: text)                   // if the command fails, it says that an older one is there
+extern fn put_there(part, final: text)            // final is replaced in one step, or the command ends
+
+// ---- a program that may take long: now and then a line says for how long this has been at work
+extern fn begin_long(doing: text)
+extern fn run_program(command: [text]) -> nothing?   // or how it ended, in words for ffmpeg
+extern fn end_long()
+
+extern fn output_from(command: [text]) -> text?   // or how it ended
+extern fn is_quiet(command: [text]) -> bool       // it ended well and said nothing
+extern fn ffmpeg_version() -> text
+extern fn seconds() -> int                        // only good for differences
+
+// ---- the window of onda play
+struct Order { word, name: text; microseconds: long }                  // word "go": to that time; "go on"
+extern fn asked_live() -> Order
+extern fn ask_window(order: text) -> text?        // one line; its answer. None with "": there is no window
+extern fn no_window(why: text)                    // as give_up, but with status 3
+
+// ---- machine and files
+extern fn part(s: text, from, end: int) -> text   // cut by bytes: names and old files need not be UTF-8, and
+                                                  // s[from..end] ends the command if it cuts a letter
+extern fn memory() -> long
+extern fn all_names_in(folder: text) -> [text]    // the hidden ones, too
+extern fn fast_cores() -> int
+extern fn is_disk_full() -> bool
+extern fn lock(path: text) -> bool                // until the command ends; false: another one has it
+extern fn make_folder(path: text)
+extern fn may_write_in(folder: text) -> nothing?
+extern fn move_there(part, final: text) -> nothing?                    // as put_there, but the command goes on
+extern fn names_in(folder: text) -> [text]        // in the order of their bytes; no hidden ones, none without it
+extern fn read_at(path: text, from: long, count: int) -> [byte]?       // fewer at the end of the file
+extern fn tell_log(path, all: text)               // its last lines, to standard error; all: where it will lie
+extern fn is_part_file(name: text) -> bool             // of a file that is not done
+extern fn is_left_file(name: text) -> bool             // such a one whose process is gone
+
+// ---- to files that are C
+extern fn give_span(span: Span, program: text)
+extern fn give_limit(bytes: long, name: text)
+extern fn asked_moments() -> text                 // for ask.onda
+extern fn asked_answers() -> text
+extern fn asked_text() -> text                    // a size, or the name of a new workspace
+extern fn give_shared(root, workspace, came_from: text)
+extern fn give_settings(conf: Settings)

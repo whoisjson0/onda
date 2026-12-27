@@ -1,0 +1,207 @@
+// workspace.onda: finding the engine and the workspace, onda.conf, and making a new workspace.
+use system
+
+// ---- onda.conf
+struct Settings {
+  title: text
+  w, h, fps: int
+  quality, engine, encoder: int                   // places in these lists
+}
+let quality_names = ["draft", "normal", "high"]
+let engine_names = ["c", "metal"]
+let encoder_names = ["x264", "hevc"]
+let conf_keys = ["title", "size", "fps", "quality", "engine", "encoder"]
+let unsaid = -1                                   // the graphics chip on a Mac, else the C engine
+var conf = Settings("", 1280, 720, 24, 1, unsaid, 0)
+
+fn number_in(names: [text], name: text) -> int {  // -1: it is none of them
+  for n, i in names { if n == name { return i } }
+  return -1
+}
+let size_names = ["480p", "720p", "1080p", "4k"]
+let known_sizes = [Size(854, 480), Size(1280, 720), Size(1920, 1080), Size(3840, 2160)]
+let size_help = "480p, 720p, 1080p, 4k or WIDTHxHEIGHT, both even, from 16 to 12288"
+fn size_from(s: text) -> Size? {
+  let known = number_in(size_names, in_small(s))
+  if known >= 0 { return known_sizes[known] }
+  let x = place_in(s, "x"); let no = "must be {size_help}, not \"{s}\""
+  if x < 0 { return none(no) }
+  let most = 12288                                // drawn a third larger: 16384
+  let w = whole_number(part(s, 0, x), most); let h = whole_number(part(s, x + 1, s.count), most)
+  if w < 16 || h < 16 || w % 2 != 0 || h % 2 != 0 { return none(no) }
+  return Size(w, h)
+}
+fn size_name(w, h: int) -> text {                 // "720p"
+  for size, i in known_sizes { if size.w == w && size.h == h { return size_names[i] } }
+  return "{w}x{h}"
+}
+fn without_comment(s: text) -> text {
+  for i in 1..s.count { if s[i] == hash_sign && is_blank(s[i - 1]) { return part(s, 0, i) } }
+  return s
+}
+fn named(names: [text], value, help: text) -> int? {
+  let i = number_in(names, value)
+  if i < 0 { return none("must be {help}, not \"{value}\"") }
+  return i
+}
+fn set(key: int, value: text) -> nothing? {
+  if key == 0 {
+    if value == "" { return none("must be some text, not \"\"") }
+    conf.title = value
+  } else if key == 1 {
+    let size = size_from(value) else why { return none(why) }
+    conf.w = size.w; conf.h = size.h
+  } else if key == 2 {
+    conf.fps = whole_number(value, 60)
+    if conf.fps < 12 { return none("must be a whole number from 12 to 60, not \"{value}\"") }
+  } else {
+    let names = [quality_names, engine_names, encoder_names][key - 3]
+    let i = named(names, value, choices(names)) else why { return none(why) }
+    if key == 3 { conf.quality = i } else if key == 4 { conf.engine = i } else { conf.encoder = i }
+  }
+}
+fn choices(names: [text]) -> text = "{join(names[0..names.count - 1], ", ")} or {names[names.count - 1]}"
+fn without_mark(s: text) -> text =                // the one that some editors put before UTF-8
+  s.count >= 3 && s[0] == 0xef && s[1] == 0xbb && s[2] == 0xbf ? part(s, 3, s.count) : s
+fn read_conf(content: text) -> nothing? {
+  var given = [0 for k in conf_keys]
+  for line, i in split(without_mark(content), line_break) {
+    let all = trimmed(line)
+    if all == "" || all[0] == hash_sign { continue }
+    let equals = place_in(all, "=")
+    if equals < 0 { return none("line {i + 1}: there is no \"=\". A line reads: key = value") }
+    let name = trimmed(part(all, 0, equals)); let key = number_in(conf_keys, name)
+    if key < 0 {
+      let known = "title, size, fps, quality, engine and encoder"
+      return none("line {i + 1}: unknown key \"{name}\". Known are {known}")
+    }
+    if given[key] > 0 {
+      return none("line {i + 1}: {name} is given a second time (first in line {given[key]})")
+    }
+    given[key] = i + 1
+    // The space before a # may be the one after the "=". A title may hold " #".
+    let value = part(all, equals + 1, all.count)
+    set(key, trimmed(key == 0 ? value : without_comment(value))) else why {
+      return none("line {i + 1}: {name} {why}")
+    }
+  }
+}
+
+// ---- the workspace
+var root = ""                                     // holds engine/ and templates/
+var workspace = ""                                // full path; the command works inside it
+var came_from = ""
+
+fn parent(path: text) -> text {
+  for i in 1..=path.count { if path[path.count - i] == slash { return part(path, 0, path.count - i) } }
+  return ""
+}
+export fn find_onda() {
+  let home = environment("ONDA_HOME")
+  if home != "" {
+    let path = real_path(home) else why { wrong_use("ONDA_HOME is {home}: {why}"); return }
+    root = path
+    return
+  }
+  let own = own_file() else {
+    wrong_use("cannot find my own program file. Set ONDA_HOME to the folder of Onda"); return
+  }
+  root = parent(parent(own))                      // it lies in ROOT/bin
+}
+fn folder_above(start: text) -> text {            // the workspace that start lies in, or ""
+  var folder = real_path(start) else { return "" }
+  while !is_file("{folder}/onda.conf") {
+    if folder in ["", "/"] { return "" }
+    folder = parent(folder)
+  }
+  return folder == "" ? "/" : folder
+}
+export fn enter() {
+  let here = current_folder() else why { wrong_use("cannot tell which folder this is: {why}"); return }
+  came_from = here; let folder = folder_above(here)
+  if folder == "" {
+    wrong_use(join(["this is not a workspace (no onda.conf here or above).",
+      "Make one with: onda new workspace -n \"Name\""], " "))
+  }
+  workspace = folder
+  enter_folder(workspace) else why { wrong_use("cannot enter {workspace}: {why}") }
+  let content = read_whole("onda.conf") else why {
+    wrong_use("cannot read {shown("onda.conf")}: {why}"); return
+  }
+  read_conf(content) else why { wrong_use("onda.conf {why}") }
+  if conf.engine == unsaid { conf.engine = is_mac() ? 1 : 0 }
+  if conf.title == "" { wrong_use("onda.conf has no title. Add a line: title = The name of the film") }
+}
+fn folder_of_film() -> text = part(workspace, parent(workspace).count + 1, workspace.count)
+fn shown(path: text) -> text =                    // of a file in the workspace, as the user can use it
+  workspace in ["", came_from] ? path : "{workspace}/{path}"
+
+// ---- onda new workspace
+fn folder_name(title: text) -> text {
+  var name = ""
+  for c in letters(title) {
+    if c in ["'", "’"] { continue }                                    // macOS types the second
+    if c[0] >= 128 || small(c)[0] in 97..=122 || c[0] in 48..=57 { name += small(c) }
+      else if name != "" && name[name.count - 1] != dash { name += "-" }
+  }
+  var end = name.count
+  if end > 60 {
+    end = 60
+    while end > 0 && name[end] != dash { end -= 1 }
+    if end == 0 {                                 // one long word: cut it, but not inside a letter
+      end = 60
+      while end > 0 && name[end] >> 6 == 2 { end -= 1 }
+    }
+  }
+  while end > 0 && name[end - 1] == dash { end -= 1 }
+  return part(name, 0, end)
+}
+fn in_onda_quotes(s: text) -> text =              // as it is written between the quotes of a text
+  replaced(replaced(replaced(s, "\\", "\\\\"), "\"", "\\\""), "\{", "\\\{")
+
+struct Copy { from, to: text }                    // in templates/, and in the new folder
+let copies_c = [Copy("onda.conf", "onda.conf"), Copy("film.c", "film.c"), Copy("CLAUDE.md", "CLAUDE.md"),
+  Copy(".gitignore", ".gitignore")]
+let copies_onda = [Copy("onda.conf", "onda.conf"), Copy("onda/film.onda", "film.onda"),
+  Copy("onda/CLAUDE.md", "CLAUDE.md"), Copy(".gitignore", ".gitignore")]
+
+fn fill(folder, title: text, in_onda: bool) -> nothing? {
+  for copy in in_onda ? copies_onda : copies_c {
+    let from = "{root}/templates/{copy.from}"
+    let all = read_whole(from) else why { return none("cannot read {from}: {why}") }
+    let name = copy.to == "film.onda" ? in_onda_quotes(title) : title
+    // As wide as "metal", so that the comment behind keeps its column. The title goes in last, so that
+    // nothing inside it is taken for a mark.
+    let filled = replaced(all, "@DRAW@", is_mac() ? "metal" : "c    ")
+    write_new("{folder}/{copy.to}", replaced(filled, "@TITLE@", name)) else why {
+      return none("cannot write {copy.to}: {why}")
+    }
+  }
+  make_link("CLAUDE.md", "{folder}/AGENTS.md") else why {
+    return none("cannot make the link AGENTS.md: {why}")
+  }
+  open_up(folder) else why { return none("cannot open the folder up: {why}") }
+}
+export fn make_workspace(in_onda: bool) {
+  let title = trimmed(asked_text())
+  for i in 0..title.count {
+    if title[i] < space || title[i] == 127 {
+      wrong_use("a name cannot hold a line break or another control character")
+    }
+  }
+  let name = folder_name(title)
+  if name == "" { wrong_use("the name \"{title}\" holds no letter or digit to call a folder by") }
+  if is_there(name) { wrong_use("{name} exists already. Nothing was changed. Choose another name") }
+  let folder = new_folder() else why { give_up("cannot make a folder here: {why}"); return }
+  make(folder, name, title, in_onda) else why { remove_folder(folder); give_up("{why}. Nothing was changed") }
+  say("made {name}\nnext: cd {name} && onda render\nthen: {name}/CLAUDE.md says how to make the film")
+}
+fn make(folder, name, title: text, in_onda: bool) -> nothing? {
+  fill(folder, title, in_onda) else why { return none(why) }
+  rename_new(folder, name) else why { return none("cannot make the folder {name}: {why}") }
+}
+
+// ---- for the files that are C
+export fn asked_size() -> Size { let size = size_from(asked_text()) else { return Size(0, 0) } return size }
+export fn give_folders() { give_shared(root, workspace, came_from) }
+export fn give_conf() { give_settings(conf) }

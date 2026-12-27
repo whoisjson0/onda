@@ -1,0 +1,248 @@
+// library.onda: onda add and onda new library. A library is a folder: *.onda, library.conf (version = 1,
+// needs = NAME NAME), GUIDE.md (first line # NAME: one sentence) and example/, a small film. Onda's own lie in
+// ROOT/library, those of a film in its library/. A copy holds .added: what it was when it was copied.
+use system
+
+struct Library { name, folder, what: text; version: int; needs: [text]; hash: text }
+
+fn files_of(folder: text, inside: text = "") -> [text] {               // no links, nothing hidden or made
+  var all: [text] = []
+  for name in names_in("{folder}/{inside}") {
+    if name == "out" { continue }
+    let path = "{inside}{name}"
+    if is_folder("{folder}/{path}") { all += files_of(folder, "{path}/") }
+      else if is_plain_file("{folder}/{path}") { all += [path] }
+  }
+  return all
+}
+fn hash_of(folder: text) -> text? {
+  var all: long = -3750763034362895579
+  for path in files_of(folder) {
+    let bytes = read_bytes("{folder}/{path}") else why { return none("cannot read {folder}/{path}: {why}") }
+    all = with_text(all, path)
+    for b in bytes { all = hashed(all, b) }
+  }
+  return in_hex(all)
+}
+fn value_in(conf, key: text) -> text {            // of a line: key = value
+  for line in split(conf, line_break) {
+    let equals = place_in(line, "=")
+    if equals > 0 && trimmed(part(line, 0, equals)) == key {
+      return trimmed(without_comment(part(line, equals + 1, line.count)))
+    }
+  }
+  return ""
+}
+fn is_good_name(s: text) -> bool {                // it follows the word `use` in a film
+  for i in 0..s.count { if !(s[i] in 97..=122 || i > 0 && (s[i] in 48..=57 || s[i] == 95)) { return false } }
+  return s != ""
+}
+fn is_page(name: text) -> bool = is_file("{root}/guide/{name}.md")
+fn page_name(name: text) -> text =
+  "a library cannot be called {name}: onda guide {name} is a page of Onda's own. Choose another name"
+fn bad_name(name: text) -> text = "a library's name has small letters, digits and _ only, not \"{name}\""
+fn library_at(folder: text) -> Library? {
+  let name = part(folder, parent(folder).count + 1, folder.count)
+  if !is_good_name(name) { return none(bad_name(name)) }
+  let conf = read_whole("{folder}/library.conf") else why { return none("cannot read library.conf: {why}") }
+  let version = whole_number(value_in(conf, "version"), 1000000)
+  if version < 1 { return none("library.conf needs a line such as: version = 1") }
+  let page = page_at("{folder}/GUIDE.md") else why { return none("GUIDE.md: {why}") }
+  if page.name != name { return none("GUIDE.md begins with # {page.name}, not # {name}") }
+  let hash = hash_of(folder) else why { return none(why) }
+  let needs = [n for n in split(value_in(conf, "needs"), space) if n != ""]
+  return Library(name, folder, page.what, version, needs, hash)
+}
+
+// ---- the film's copy
+enum Copied { absent, alike, old, by_hand }        // by_hand: changed since it was copied
+fn state_of(l: Library) -> Copied {
+  let folder = "library/{l.name}"
+  if !is_there(folder) { return .absent }
+  let now = hash_of(folder) else { return .by_hand }
+  if now == l.hash { return .alike }
+  let mark = read_whole("{folder}/.added") else { return .by_hand }
+  return value_in(mark, "hash") == now ? .old : .by_hand
+}
+fn are_alike(a, b: [byte]) -> bool {
+  if a.count != b.count { return false }
+  for one, i in a { if one != b[i] { return false } }
+  return true
+}
+fn files_apart(a, b: text) -> int {               // that differ, or that only one of the folders has
+  let one = files_of(a); let two = files_of(b); var n = [path for path in two if !(path in one)].count
+  for path in one {
+    if !(path in two) { n += 1; continue }
+    let old = read_bytes("{a}/{path}") else { n += 1; continue }
+    let new = read_bytes("{b}/{path}") else { n += 1; continue }
+    if !are_alike(old, new) { n += 1 }
+  }
+  return n
+}
+fn version_there(name: text) -> text {
+  let conf = read_whole("library/{name}/library.conf") else { return "?" }
+  return value_in(conf, "version")
+}
+fn copy_folder(l: Library, to: text) -> nothing? {
+  make_folder(to)
+  for path in files_of(l.folder) {
+    for i in 0..path.count { if path[i] == slash { make_folder("{to}/{part(path, 0, i)}") } }
+    copy_file("{l.folder}/{path}", "{to}/{path}") else why { return none("cannot copy {path}: {why}") }
+  }
+  write_new("{to}/.added", "# by onda add: if the files beside it have changed since, it leaves them alone\n\
+    version = {l.version}\nhash = {l.hash}\n") else why { return none("cannot write {to}/.added: {why}") }
+}
+fn put_copy(l: Library) {                         // whole, or not at all
+  let new = ".onda/library-{l.name}.{own_number()}.new"; let old = ".onda/library-{l.name}.{own_number()}.old"
+  let final = "library/{l.name}"; make_folder(".onda"); make_folder("library")
+  copy_folder(l, new) else why { remove_folder(new); give_up("{why}. Nothing was changed"); return }
+  let was_there = is_there(final)
+  if was_there {
+    rename_new(final, old) else why {
+      remove_folder(new); give_up("cannot move {shown(final)} away: {why}"); return
+    }
+  }
+  rename_new(new, final) else why {
+    if was_there { rename_new(old, final) else { } }
+    remove_folder(new); give_up("cannot make {shown(final)}: {why}")
+  }
+  if was_there { remove_folder(old) }
+}
+
+// ---- onda add
+fn is_library(folder: text) -> bool = is_file("{folder}/library.conf")
+fn source_of(wanted: text) -> text {
+  if place_in(wanted, "/") < 0 && !(wanted in [".", ".."]) {
+    let folder = "{root}/library/{wanted}"
+    if is_library(folder) { return folder }
+    let all = [name for name in names_in("{root}/library") if is_library("{root}/library/{name}")]
+    let known = all.count == 0 ? "There is none in {root}/library"
+      : "There are: {join(by_likeness(all, wanted), ", ")}"
+    wrong_use("there is no library \"{wanted}\". {known}. A folder is written with a /, such as ./{wanted}")
+  }
+  let folder = real_path(wanted[0] == slash ? wanted : "{came_from}/{wanted}") else why {
+    wrong_use("cannot find {wanted}: {why}"); return ""
+  }
+  if !is_library(folder) { wrong_use("{folder} is no library: there is no library.conf in it") }
+  return folder
+}
+export fn add_library(is_replaced: bool) {
+  if asked_text() == "" { list_libraries(); return }
+  enter()
+  if [n for n in names_in(".") if ends_with(n, ".onda")].count == 0 {
+    wrong_use("libraries are for films written in Onda, and this one is not")
+  }
+  var all: [Library] = []; var folders: [text] = []; var i = 0
+  for wanted in split(asked_text(), line_break) {
+    let folder = source_of(wanted)
+    if !(parent_name(folder) in [parent_name(f) for f in folders]) { folders += [folder] }
+  }
+  let asked_for = folders.count
+  while i < folders.count {                       // those that were asked for, then what they need
+    let l = library_at(folders[i]) else why { give_up("{folders[i]}: {why}"); return }
+    if is_page(l.name) { give_up("{folders[i]}: {page_name(l.name)}. Nothing was done") }
+    all += [l]; i += 1
+    for name in l.needs {
+      let beside = "{parent(l.folder)}/{name}"; let own = "{root}/library/{name}"
+      if name in [parent_name(f) for f in folders] { continue }
+      if is_library(beside) { folders += [beside] } else if is_library(own) { folders += [own] }
+        else if !is_library("library/{name}") { give_up("{l.name} needs {name}, and there is no such library") }
+    }
+  }
+  for l in all[0..asked_for] {                    // before anything is done
+    if !is_replaced && state_of(l) == .by_hand {
+      give_up("{shown("library/{l.name}")} has been changed by hand. Nothing was done. To lose the changes: \
+        onda add {l.name} --replace")
+    }
+  }
+  for l, k in all {
+    let state = state_of(l); let path = "library/{l.name}"; let was = version_there(l.name)
+    if state == .alike { say("{shown(path)} is there already, the same: version {l.version}"); continue }
+    if state == .by_hand && k >= asked_for {
+      say("{shown(path)} has been changed by hand and stays as it is"); continue
+    }
+    let n = files_apart(l.folder, path)
+    let which = n == 1 ? "one file is" : "{n} files are"
+    put_copy(l)
+    say(state == .absent ? "added {shown(path)}, version {l.version}"
+      : was != "{l.version}" ? "replaced {shown(path)}: version {l.version}, before {was}"
+      : "replaced {shown(path)}: version {was} as before, but {which} different")
+  }
+  for l in all[0..asked_for] { tell_use(l) }
+}
+fn tell_use(l: Library) {
+  let block = first_block("library/{l.name}/GUIDE.md"); let word = "use {l.name}"
+  var has_word = false
+  for line in block { if word in [trimmed(one) for one in split(line, semicolon)] { has_word = true } }
+  say(has_word ? "use it:" : "use it: `{word}` at the top of the film{(block.count > 0 ? ", and then:" : "")}")
+  for line in block { say(line) }
+  if is_folder("library/{l.name}/example") { say("example: {shown("library/{l.name}/example")}") }
+  say("how: onda guide {l.name}")
+}
+fn first_block(path: text) -> [text] {            // of code: between ``` and ```
+  let all = read_whole(path) else { return [] }
+  var block: [text] = []; var is_inside = false
+  for line in split(all, line_break) {
+    if place_in(line, "```") == 0 {
+      if is_inside { return block }
+      is_inside = true
+    } else if is_inside { block += [line] }
+  }
+  return []
+}
+fn parent_name(folder: text) -> text = part(folder, parent(folder).count + 1, folder.count)
+fn list_libraries() {
+  let film = folder_above(".")
+  if film != "" { enter() }
+  var names: [text] = []; var lines: [text] = []; var column = 0
+  for name in names_in("{root}/library") {
+    let folder = "{root}/library/{name}"
+    if !is_library(folder) { continue }
+    let l = library_at(folder) else why { warn("{folder}: {why}"); continue }
+    let there = film == "" ? "" : ["", ". This film has it", ". This film has version {version_there(name)}",
+      ". This film has it, changed by hand"][int(state_of(l))]
+    names += [name]; lines += ["{l.what}. Version {l.version}{there}"]
+  }
+  if film != "" {
+    for name in names_in("library") {
+      if name in names || !is_library("library/{name}") { continue }
+      let folder = "{film}/library/{name}"
+      let l = library_at(folder) else why { warn("{folder}: {why}"); continue }
+      names += [name]; lines += ["{l.what}. Version {l.version}. Only this film has it"]
+    }
+  }
+  if names.count == 0 { say("there is no library in {root}/library"); return }
+  for name in names { column = max(column, name.count + 2) }
+  for name, i in names { row(name, lines[i], column) }
+  say("onda add NAME puts one into the film; onda guide NAME prints how to use it")
+}
+
+// ---- onda new library
+export fn make_library() {
+  let name = asked_text()
+  if !is_good_name(name) { wrong_use(bad_name(name)) }
+  if is_page(name) { wrong_use(page_name(name)) }
+  if folder_above(".") != "" { enter(); make_folder("library") }
+  let final = workspace == "" ? name : "library/{name}"
+  if is_there(final) { wrong_use("{shown(final)} exists already. Nothing was changed. Choose another name") }
+  let folder = new_folder() else why { give_up("cannot make a folder here: {why}"); return }
+  fill_library(folder, name) else why { remove_folder(folder); give_up("{why}. Nothing was changed"); return }
+  rename_new(folder, final) else why { remove_folder(folder); give_up("cannot make {shown(final)}: {why}") }
+  say("made {shown(final)}: {name}.onda, library.conf, GUIDE.md and example/, a small film that uses it")
+  say("next: cd {shown(final)}/example && onda still 1")
+}
+fn fill_library(folder, name: text) -> nothing? {
+  let from = "{root}/templates/library"; let files = files_of(from)
+  if files.count == 0 { return none("cannot read {from}") }
+  make_folder("{folder}/example")
+  for path in files {
+    let all = read_whole("{from}/{path}") else why { return none("cannot read {from}/{path}: {why}") }
+    let to = path == "library.onda" ? "{name}.onda" : path
+    let filled = replaced(replaced(all, "@NAME@", name), "@DRAW@", is_mac() ? "metal" : "c    ")
+    write_new("{folder}/{to}", filled) else why { return none("cannot write {to}: {why}") }
+  }
+  write_new("{folder}/example/.gitignore", "/.onda/\n/out/\n") else why {
+    return none("cannot write example/.gitignore: {why}")
+  }
+  open_up(folder) else why { return none("cannot open the folder up: {why}") }
+}

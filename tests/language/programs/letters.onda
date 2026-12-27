@@ -1,0 +1,138 @@
+// letters.onda: `for c in s` goes over a text letter by letter (LANGUAGE.md section 6).
+use system
+
+struct Card { name: text; notes: [text] = [] }
+var title = "ab"
+var cards = [Card("one"), Card("téo")]
+fn name_of(k: int) -> text = "n°{k}"
+fn spelled(s: text) -> text = join([c for c in s], "-")
+fn longer(more: text) -> int { title += more; return title.count }
+
+// ---- letters are whole, however many bytes they take ----
+// = 0a 1é 2€ 3𝄞 4z
+export fn one_to_four_bytes() {
+  var out: [text] = []
+  for c, i in "aé€𝄞z" { out += ["{i}{c}"] }
+  print(join(out, " "))
+}
+// = 1 2 3 4 1
+export fn bytes_of_each() { print(join(["{c.count}" for c in "aé€𝄞z"], " ")) }
+// = 3: a é b
+export fn accents_of_their_own() {
+  let s = "aéb"; let all = [c for c in s]
+  print("{all.count}: {join(all, " ")}")
+}
+// = 2: 3 5
+export fn several_accents() {
+  let all = [c for c in "xộ"]
+  print("{all.count}: {all[0].count + 2} {all[1].count}")
+}
+// = 0
+export fn nothing() { var n = 0; for c in "" { n += c.count }; print("{n}") }
+// = ü-b-e-r
+export fn in_a_function() { print(spelled("über")) }
+
+// ---- a letter is a text like any other ----
+// = o-l-l-e-h | olleh
+export fn kept_ones() {
+  var back: [text] = []; var out = ""
+  for c in "hello" { back = [c] + back; out = "{c}{out}" }
+  print("{join(back, "-")} | {out}")
+}
+// = 2 vowels, last o
+export fn compared() {
+  var n = 0; var last = ""
+  for c in "hello" { if c in ["a", "e", "i", "o", "u"] { n += 1; last = c } }
+  print("{n} vowels, last {last}")
+}
+// = a:2 b:1 é:3
+export fn keys_of_a_table() {
+  var n: [text: int] = [:]
+  for c in "aébéaé" { n[c] = times(n, c) + 1 }
+  print("a:{times(n, "a")} b:{times(n, "b")} é:{times(n, "é")}")
+}
+fn times(n: [text: int], c: text) -> int { let there = n[c] else { return 0 } return there }
+// = bé
+export fn only_some() { print(join([c for c, i in "abéd" if i in 1..3], "")) }
+// = 0 1 2
+export fn only_the_places() { print(join(["{i}" for c, i in "abé"], " ")) }
+
+// ---- what it goes over ----
+// = n ° 7
+export fn something_new() { print(join([c for c in name_of(7)], " ")) }
+// = t é o
+export fn a_field() { print(join([c for c in cards[1].name], " ")) }
+// = é o
+export fn a_part() { print(join([c for c in cards[1].name[1..4]], " ")) }
+// = ab: abab
+export fn changed_meanwhile() {
+  title = "ab"; var out = ""
+  for c in title { out += c; title += c }
+  print("{out}: {title}")
+}
+// = a3 b5 | abxxxx
+export fn changed_by_a_call() {
+  title = "ab"; var out: [text] = []
+  for c in title { let n = longer("xx") - 1; out += ["{c}{n}"] }
+  print("{join(out, " ")} | {title}")
+}
+// = xyz of xyz
+export fn given_away() {
+  var s = "xyz"; var out = ""
+  for c in s { out += c; s = "" }
+  print("{out} of xyz{s}")
+}
+// = one: o n e, two: t w o
+export fn one_in_the_other() {
+  print(join(["{w}: {join([c for c in w], " ")}" for w in ["one", "two"]], ", "))
+}
+// = h1 e1 l1 l2 o1
+export fn twice_the_same_text() {
+  let s = "hello"; var out: [text] = []
+  for a, i in s { var n = 0; for b, k in s { if a == b && k <= i { n += 1 } }; out += ["{a}{n}"] }
+  print(join(out, " "))
+}
+// = a b c, asked 1 times
+export fn asked_once() {
+  asked = 0
+  let all = [c for c in name_asked()]
+  print("{join(all, " ")}, asked {asked} times")
+}
+var asked = 0
+fn name_asked() -> text { asked += 1; return "abc" }
+// = é then none
+export fn one_goes_out() { print("{first_after("a", "aéb")} then {first_after("b", "ab")}") }
+fn first_after(sign, s: text) -> text {
+  var is_next = false
+  for c in s { if is_next { return c }; is_next = c == sign }
+  return "none"
+}
+// = a-b-c, n-°-3 | c 3
+export fn of_one_or_the_other() {
+  print("{of_either(true)}, {of_either(false)} | {last_of(true)} {last_of(false)}")
+}
+fn of_either(is_old: bool) -> text {
+  title = "abc"; var out: [text] = []
+  for c in is_old ? title : name_of(3) { title = "gone"; out += [c] }
+  return join(out, "-")
+}
+fn last_of(is_old: bool) -> text {
+  title = "abc"; var last = ""
+  for c in is_old ? title : name_of(3) { title = "gone"; last = c }
+  return last
+}
+// = xéy: x é y
+export fn into_a_struct() {
+  var card = Card("xéy")
+  for c in card.name { card.notes += [c]; card.name += c }
+  print("{card.name[0..4]}: {join(card.notes, " ")}")
+}
+// = ab
+export fn out_of_it() { var out = ""; for c in "abcd" { if c == "c" { break }; out += c }; print(out) }
+// = 200000 letters, 400000 bytes
+export fn a_long_text() {
+  var s = "é"; while s.count < 262144 { s += s }
+  s = s[0..262144]; var n = 0; var bytes = 0
+  for c in "{s}{s[0..137856]}" { n += 1; bytes += c.count }
+  print("{n} letters, {bytes} bytes")
+}

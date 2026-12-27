@@ -1,0 +1,550 @@
+// cumulus: clouds that live. How to use it: GUIDE.md
+//   world { cumulus((0, 900, 4000), size: 1800, grown: t / 60) }
+// Three sizes of heads, each a dome that turns itself inside out: what is on it moves from the crown over the side
+// and is swallowed under the skirt. Big ones make up the cloud, middle ones are born on them, small ones are domes
+// on the middle ones. All of it is a formula of the time.
+
+use wind
+use rain
+use overcast
+
+// White with some sun, the more the redder the sun; at night hardly more than the sky. Six tones are drawn: these
+// three, two between them and a darker one
+
+// Its colours in the sun, half in it, in the shade; a row `cumulus_tones ...` in the film's look sets them
+export ink cumulus_tones = in_sun(look.sun, look.sky[2])
+  | mix(mix(in_sun(look.sun, look.sky[2]), in_shade(look.sky[4], look.sky[2]), .5),
+    mix(look.sky[0], look.under, .3) * min(level(look.sky[2]) + .3 * red(look.sun), 1), .15 + .45 * red(look.sun))
+  | in_shade(look.sky[4], look.sky[2])
+
+// The colour of the flash inside
+export dial cumulus_flash: colour = rgb(.80, .70, 1)
+fn bright(c: colour) -> float = .3 * c.r + .6 * c.g + .1 * c.b
+fn level(sky: colour) -> float = clamp(.10 + 1.15 * bright(sky), .22, 1)
+fn red(sun: colour) -> float = smooth(.22, .5, sun.r - sun.b)
+fn dark(sky: colour) -> float = smooth(.45, .2, bright(sky))
+fn in_sun(sun, sky: colour) -> colour =
+  mix(mix(rgb(1, .99, .96), sun, .25 + .5 * red(sun)) * min(level(sky) + .3 * red(sun), 1),
+    sky * 1.5 + rgb(.12, .12, .12), .8 * dark(sky))
+fn in_shade(high, sky: colour) -> colour = mix(mix(high, sky, .3), rgb(.42, .34, .80) * level(sky), .6)
+
+struct Big { p: vec3; r, size, age: float; seed, tower, slot: int }      // slot: its number in its tower, for good
+struct Mid { p: vec3; r, size: float; up, side, front: vec3; age: float; seed, big: int }
+struct Cloud {                                   // what is the same for all of one cloud
+  foot, lean, axis_top, bolt, eye: vec3; wide, high, tall, full, unit: float
+  code, flash, clock, ceiling, around, ice, gloom, dim: float
+  crowd, plain: bool; seed, block: int                  // block: its number among those that rain, 0 to 255
+}
+
+// A cloud that boils: fair weather, or with tall above 1 a thunderhead
+export thing cumulus(foot: vec3, size: float = 1200, grown: float = 1, seed: int = 0, tall: float = .55,
+  wind: vec3 = wind, gone: float = 0, anvil: float = 0, flash: float = 0, pace: float = 1,
+  gloom: float = 0, rain: float = 0, dim: float = 0) {
+//   foot: the middle of its flat base; size: its width when it is grown, in metres; grown: 0 nothing to 1
+//   tall: its height, in widths: .55 fair weather, .8 a heap, 1.1 to 1.3 a thunderhead
+//   wind: metres a second, it goes along and leans, left out: the wind of the film; gone: 0 to 1, it thins out
+//   anvil: 0 to 1, the ice on top; flash: 0 to 1, light inside; pace: how quickly it boils
+//   gloom: 0 to 1, a dark one among white ones; rain: 0 to 1, how much falls from its base
+//   dim: 0 to 1, no sun reaches it: it stands under a closed sky
+  boiling(foot, size, grown, seed, tall, wind, gone, anvil, flash, pace, gloom, rain, dim, 1,
+    196 + (hash(int(foot.x), int(foot.z), seed) & 65535) % 60)
+}
+// The same, coarser for one of many: 2 takes about a third of the triangles
+thing boiling(foot: vec3, size, grown: float, seed: int, tall: float, wind: vec3, gone, anvil, flash, pace, gloom, rain,
+  dim, coarse: float, block: int) {
+  if grown <= 0 || gone >= 1 || size <= 0 { return }
+  let g = clamp(grown, 0, 1); let half = .5 * size * pow(g, .55); let high = size * tall * pow(g, .9) + .2 * half
+  let here = foot + wind_blown(foot, 0, wind)
+  // it leans by the wind of the last minute
+  let leans = wind_blown(foot, t - 60, wind) / 60
+  let reach = max(high, half) + size * .3
+  if !seen(here + (0, .5 * high, 0), reach * (1 + 2.5 * anvil)) { return }
+  // metres to 1/1080 of the picture at the closest moment of the shot: the detail stays
+  let unit = coarse * stroke_size(foot + (0, .4 * size * tall, 0))
+  let pale = max(1 - smooth(0, .3, g), smooth(.2, 1, gone))
+  let wide_code = int(clamp(log(size / 100) / log(4), 0, 3))
+  // pale, gone and flash in 16 steps, how large in 4, gloom in 8
+  let code = int(pale * 15) + 16 * int(clamp(gone, 0, 1) * 15 + .5) + 256 * int(clamp(flash, 0, 1) * 15 + .5)
+    + 4096 * wide_code + 16384 * int(clamp(max(gloom, dim), 0, 1) * 7 + .5)
+  // how high the great dome has got: from there the ice spreads
+  let ice = clamp(anvil, 0, 1)
+  let risen = tall > 1 ? high * mix(.45, 1, smooth(.05, .65, g)) : high
+  let ceiling = foot.y + risen * mix(1.3, 1, smooth(0, .3, ice))
+  // the flash sits in the cloud, on our side of the middle, and wanders a little
+  let near = norm((cam.o.x - here.x, 0, cam.o.z - here.z))
+  let clock = (shot.start + t) * pace * .3 + 400 + 7.3 * (seed % 50)
+  let aside = cross((0, 1, 0), near) * ((tall > 1 ? .22 : .45) * wander(clock / 1.2, seed + 231))
+  let up = .48 + (tall > 1 ? .08 : .2) * wander(clock / 1.2, seed + 230)
+  let bolt = here + (near * (tall > 1 ? .95 : .70) + aside) * half + (0, high * up, 0)
+  let c = Cloud(here, leans * 6, here + leans * (6 * risen / 1000) + (0, risen, 0), bolt, cam.o, half, high, tall,
+    .5 * size, unit, code, clamp(flash, 0, 1), clock, ceiling, half, ice, clamp(max(gloom, dim), 0, 1),
+    clamp(dim, 0, 1), tall > 1,
+    tall <= 1 && .5 * size / unit < (coarse > 4 ? 150 : coarse > 1 ? 80 : 55), seed, block)
+  body(c, crowd_of(c, g, ice, size), clamp(rain, 0, 1) * (1 - clamp(gone, 0, 1)))
+  if ice > 0 { sheet(c, ice, size) }
+}
+
+// A cloud taller than wide is a mountain of clouds: four great domes grown together, each lower than the last, and
+// low ones round their feet. Each grows in its own time and has its own light and shade.
+fn crowd_of(c: Cloud, g, ice, size: float) -> [Cloud] {
+  if !c.crowd { return [c] }
+  var all: [Cloud] = []
+  let small = c.full / c.unit < 80; let count = small ? 9 : 12         // at the horizon fewer will do
+  for i in 0..count {
+    let k = rnd(c.seed, i, 260); let low = i > 3
+    let wide = low ? .36 + .08 * k : [.74, .66, .60, .52][i] + .05 * k
+    let up = low ? .20 + .14 * rnd(c.seed, i, 261) : [1, .84, .68, .48][i] + .08 * k * min(i, 1)
+    let out = low ? .74 : [0, .30, .40, .52][i]
+    let round = (low ? 360° / (count - 4) : 125°) * i + 34° * rnd(c.seed, i, 262) + 360° * rnd(c.seed, 1, 264)
+    let late = i == 0 ? .15 : .5 * rnd(c.seed, i, 263)
+    var one = c; one.foot = c.foot + (cos(round), 0, sin(round)) * (out * c.wide); one.seed = c.seed * 16 + i + 1000
+    one.wide = wide * c.wide; one.full = wide * c.full; one.tall = up * c.tall / wide
+    one.high = max(c.high * up * mix(.45, 1, smooth(late - .1, late + .5, g)), .7 * one.wide)
+      * (1 + .06 * wander(c.clock / 20, one.seed))
+    all += [one]
+  }
+  return all
+}
+
+fn stem_at(c: Cloud, y: float) -> vec3 {
+  let k = max(y - c.foot.y, 0) / max(c.high, 1); return c.foot + c.lean * (k * k * c.high / 1000)
+}
+fn bigs_of(c: Cloud, tower: int) -> [Big] {
+  let few = !c.crowd && c.full / c.unit < 125          // far off: fewer heads, each still round
+  let count = c.crowd ? (c.full / c.unit < 40 ? 2 : int(clamp(2 + 1.4 * c.tall, 3, 5)))
+    : int(clamp(7 + 5 * c.tall, 7, 12) * (few ? .5 : 1))
+  var all: [Big] = []
+  for s in 0..count {
+    let long = 17 + 8 * rnd(c.seed, s, 201); let turn = c.clock / long + (s * .618 + .2 * rnd(c.seed, s, 202)) % 1
+    let n = int(floor(turn)); let age = (turn - n) * long
+    let key = hash(c.seed * 64 + s, n, 203) & 65535; let top = s % 3 == 0
+    // how high in the cloud
+    let u = top ? .92 + .08 * rnd(key, 1, 204) : .05 + .80 * ((s * .618 + .25 * rnd(key, 2, 204)) % 1)
+    let r1 = c.wide * ((c.crowd ? .60 : few ? .56 : .44) + .12 * rnd(key, 3, 204))
+      * (1 - (c.crowd ? .34 : .25) * u)
+    let up = 1 - (1 + .5 * age) * exp(-.5 * age)
+    let back = smooth(long - 6, long, age)
+    let r = r1 * mix(.35, 1, smooth(0, 5, age)) * (1 - .96 * back)
+    let y1 = max(u * c.high - .85 * r1, .30 * r1)
+    let y = c.foot.y + mix(max(y1 - 1.7 * r1, .05 * r1), y1, up) - .4 * r1 * back
+    let out = (c.wide - .8 * r1) * mix(1, .30, u) * mix(.5, 1, up) * (1 - .7 * back)
+    let round = 137.5° * s + 70° * rnd(key, 4, 204)
+    let axis = stem_at(c, y)
+    all += [Big((axis.x + out * cos(round), y, axis.z + out * sin(round)), r, r1, age, key, tower, s)]
+  }
+  // where few must do, three stand on the base, so that it is level
+  if few {
+    for j in 0..3 {
+      let r = c.wide * .42; let round = 120° * j + 20°
+      let p = c.foot + (.55 * c.wide * cos(round), .2 * r, .55 * c.wide * sin(round))
+      all += [Big(p, r, r, c.clock, hash(c.seed, j, 206) & 65535, tower, 20 + j)]
+    }
+  }
+  // the trunk: heads that stay, and stream slowly
+  let levels = int(clamp((!c.crowd ? 2.8 : c.full / c.unit < 16 ? 1.5 : 2.6) * c.tall, 1, 7))
+  for j in 0..levels {
+    let r = c.wide * (c.crowd ? mix(1.06, .80, j / float(levels)) : mix(.62, .46, j / float(levels)))
+    let top = max(c.high - r, .5 * r)
+    let y = c.foot.y + mix(min(.55 * r, top), top, levels > 1 ? j / float(levels - 1) : .6)
+    let axis = stem_at(c, y); let round = 137.5° * j + 60°
+    all += [Big((axis.x + .12 * c.wide * cos(round), y, axis.z + .12 * c.wide * sin(round)), r, r, c.clock,
+      hash(c.seed, j, 205) & 65535, tower, 30 + j)]
+  }
+  return all
+}
+// slow at the crown, quick at the side
+fn away(from, k: float) -> float = 2 * atan(tan(from / 2) * exp(k))
+fn streamed(a: float) -> float = a < 0 ? .23 * a : .08 * a + .75 * (1 - exp(-a / 5))
+// inside or behind one of these balls, which end at the base
+fn hidden(p: vec3, r: float, eye: vec3, balls: [vec4], base: float) -> bool {
+  let far = len(p - eye); let way = (p - eye) / far
+  for b in balls {
+    let q = (b.x, b.y, b.z) - eye; let to = dot(q, way); let by = sqrt(max(dot(q, q) - to * to, 0))
+    let k = b.w - r * 1.3
+    if by < k && far > to && eye.y + way.y * to > base + .7 * r || len(p - (b.x, b.y, b.z)) < k { return true }
+  }
+  return false
+}
+// what the anvil is fed by: heads that run out under the ceiling, flat above, pouches below
+fn fed(c: Cloud) -> [Big] {
+  let k = smooth(.2, 1, c.ice); if k <= 0 || !c.crowd { return [] }
+  var all: [Big] = []
+  for s in 0..9 {
+    let long = 22.0; let turn = c.clock / long + s / 9.0; let n = int(floor(turn)); let age = (turn - n) * long
+    let key = hash(c.seed * 64 + s, n, 270) & 65535; let go = age / long
+    let round = 137.5° * (s + n * 9) + 30° * rnd(key, 1, 271)
+    let size = c.wide * (.40 + .12 * rnd(key, 2, 271)); let r = size * smooth(0, .25, go) * smooth(1, .55, go) * k
+    if r < .02 * c.wide { continue }
+    let out = c.wide * mix(.12, .85, go) * k; let o = c.axis_top
+    all += [Big((o.x + out * cos(round), c.ceiling - .30 * size, o.z + out * sin(round)), r, size, age, key, 0, 40)]
+  }
+  return all
+}
+// Rain under each head that stands in the base, as wide as the base cuts it: it goes as the head goes, and so none
+// ever falls out of the open sky
+thing raining(c: Cloud, bigs: [Big], much: float) {
+  for b in bigs {
+    if c.crowd && (b.slot < 30 || b.slot > 31) { continue }     // of a thunderhead the lowest wide ones
+    let up = b.p.y - c.foot.y; let half = sqrt(max(b.r * b.r - up * up, 0)); if half < .02 * c.full { continue }
+    rain_shaft((b.p.x, c.foot.y, b.p.z), .8 * half, much * (c.crowd ? .85 : 1), c.foot, c.full, wind: c.lean / 6,
+      flash: c.flash, seed: c.block * 64 + (c.crowd ? 2 * b.tower + b.slot - 30 : b.slot))
+  }
+}
+fn placed_core(c: Cloud, k: vec4) -> vec4 { let p = flowing(c, (k.x, k.y, k.z)); return (p.x, p.y, p.z, k.w) }
+thing body(c: Cloud, towers: [Cloud], rain: float) {
+  var bigs: [Big] = []; for one, i in towers { bigs += bigs_of(one, i) }
+  if rain > 0 { raining(c, bigs, rain) }
+  bigs += fed(c)
+  var cores = [(b.p.x, b.p.y, b.p.z, .74 * b.r) for b in bigs]; let long = 6.0
+  let bent_cores = [placed_core(c, k) for k in cores]
+  var mids: [Mid] = []; let balls = c.plain ? [(b.p.x, b.p.y, b.p.z, b.r) for b in bigs] : []
+  for b, i in bigs {
+    if c.plain {                                      // one of the many far off: its large heads are enough
+      let up = norm((b.p.x - c.foot.x, .8 * c.wide, b.p.z - c.foot.z)); let side = norm(cross(up, (.2, .1, 1)))
+      if seen(b.p, 1.3 * b.r) && b.p.y + b.r > c.foot.y && !covered(balls[i], i, balls, c.eye) {
+        mids += [Mid(b.p, b.r, b.r, up, side, cross(side, up), 6, b.seed, i)]
+      }
+      continue
+    }
+    let px = 2 * towers[b.tower].full / c.unit
+    let slots = c.crowd ? int(clamp(px / 17, 2 * c.full / c.unit < 160 ? 4 : 6, 12))
+      : int(clamp(px / (px < 250 ? 28 : 14), 5, 22))
+    for m in 0..slots {
+      let turn = c.clock / long + (m + .8 * rnd(b.seed, m, 210)) / slots; let n = int(floor(turn))
+      let age = (turn - n) * long; let key = hash(b.seed, m * 4096 + (n & 4095), 211) & 65535
+      if age > b.age { continue }                       // the big one was not there yet
+      let j = (n & 255) * slots + m
+      let from = 8° + mix(74°, 112°, smooth(2, 9, b.age)) * sqrt((j * .7548 + .3 * rnd(key, 1, 212)) % 1)
+      let round = 360° * ((j * .5698 + .3 * rnd(key, 2, 212) + .37 * (b.seed & 255)) % 1)
+      let a = away(from, streamed(b.age) - streamed(b.age - age))
+      let grown = smooth(-.4, 3, age); let left = smooth(165°, 128°, a) * smooth(long - .1, long - 1.7, age)
+      let own = (!c.crowd && slots < 9 ? .45 : .33) + .27 * rnd(key, 3, 212); let r = b.r * own * grown * left
+      let d = (sin(a) * cos(round), cos(a), sin(a) * sin(round))
+      let p = b.p + d * (b.r * mix(.42, 1.04 - .55 * own, grown) * mix(.7, 1, left))
+      let there = flowing(c, p); let bent = there != p                       // where the top flows, a wider margin
+      if r < .04 * b.r || p.y < c.foot.y - .8 * r || !seen(there, 2 * r)
+        || hidden(there, bent ? 1.4 * r : r, c.eye, bent_cores, c.foot.y) { continue }
+      let up = norm(d + (0, .10, 0)); let side = (-sin(round), 0, cos(round))
+      mids += [Mid(p, r, b.r * own, up, side, cross(side, up), age, key, i)]
+    }
+  }
+  for m in mids { head(towers[bigs[m.big].tower], m, mids, bigs) }
+  if c.plain && div(int(c.code), 16) % 16 == 0 { return }           // its heads are solid themselves
+  for k, i in cores {
+    let bent = c.ice > 0 && k.y + k.w > c.ceiling - .55 * c.around
+    if !c.crowd || bent || !covered(k, i, cores, c.eye) { inside_ball(towers[bigs[i].tower], k, bigs[i].seed) }
+  }
+}
+fn covered(k: vec4, i: int, balls: [vec4], eye: vec3) -> bool {            // a whole ball behind a single other one
+  let p = (k.x, k.y, k.z); let far = len(p - eye)
+  for b, j in balls {
+    let q = (b.x, b.y, b.z) - eye; let d = len(q); let more = b.w / d - k.w / far
+    if j != i && d < far && more > 0 && acos(clamp(dot(q, p - eye) / d / far, -1, 1)) < more { return true }
+  }
+  return false
+}
+// Under the ceiling the top flows out: wider all round and far downwind, so that it runs over into the ice
+fn flowing(c: Cloud, p: vec3) -> vec3 {
+  if !c.crowd || c.ice <= 0 { return p }
+  let k = smooth(.1, 1, c.ice) * smooth(c.ceiling - .55 * c.around, c.ceiling, p.y); let o = c.axis_top
+  let way = len(c.lean) > .01 ? norm((c.lean.x, 0, c.lean.z)) : (.8, 0, .6)
+  let on = max(dot(p - o, way) / c.around + .6, 0)
+  return p + (p.x - o.x, 0, p.z - o.z) * (.30 * k) + way * (.45 * k * on * c.around)
+}
+// The base is flat: what would hang below it is drawn up towards the crown, so that no thin rim sticks out. Each
+// head ends a little higher or lower than the others: in one plane, chance would decide which is in front
+fn flattened(c: Cloud, p, crown: vec3, seed: int) -> vec3 {
+  let base = c.foot.y + .04 * c.around * rnd(seed, 1, 213)
+  if p.y >= base { return flowing(c, (p.x, min(p.y, c.ceiling), p.z)) }
+  return crown.y <= base ? (crown.x, base, crown.z) : mix(crown, p, (crown.y - base) / (crown.y - p.y))
+}
+// the large form decides
+fn by_form(c: Cloud, p, middle: vec3, size: float, to_sun: vec3) -> float {
+  let axis = stem_at(c, p.y)
+  let stem = dot(norm((p.x - axis.x, .45 * size + .5 * max(p.y - c.foot.y - c.high + size, 0), p.z - axis.z)), to_sun)
+  return .42 * dot(norm(p - middle), to_sun) + .62 * stem - .70 * smooth(c.foot.y + size, c.foot.y, p.y)
+}
+// Light and all that holds for the whole cloud, in one number. A flash is brightest at one place; what looks
+// away from it stands dark before it
+fn packed(c: Cloud, l: float, p, n: vec3) -> float {
+  var lit = l - .40 * c.gloom * smooth(1, .4, l)        // a gloomy one keeps its bright edge towards the sun
+  // in its shade the light from the horizon gives form: what looks to the side is lighter than what looks up or down
+  if lit < -.1 { lit = mix(lit, -.1 + .5 * (lit + .1), shut * c.gloom) }
+  lit += .42 * shut * c.gloom * smooth(.2, -.3, l) * (smooth(.75, .2, abs(n.y)) - .45)
+  if c.dim > 0 {                                      // only the strip at the horizon lights it, faintly, low down
+    let low = smooth(c.foot.y + .7 * c.full, c.foot.y + .1 * c.full, p.y) * (1 - abs(n.y))
+    // upwards it goes dark, into the ceiling that takes its top
+    lit = mix(lit, .50 * l - .16 + .25 * low - .55 * smooth(.12 * c.full, .42 * c.full, p.y - c.foot.y), c.dim)
+  }
+  if c.flash > 0 {
+    let way = c.bolt - p; let d = len(way) / ((c.crowd ? 1.05 : .80) * c.around)
+    let k = exp(-d * d) * mix(.30, 1, smooth(-.6, .4, dot(n, way) / max(len(way), 1)))
+    lit = mix(lit, max(2.3 * k - .95 + .15 * l, lit - .55 * night), c.flash)
+  }
+  return clamp(lit, -1.6, 1.6) + 4 * c.code
+}
+// The small domes on a head, 0 to 1; both its shape and its light go by them
+fn small(q: vec2, seed: int) -> float = domes(q.x * 1.9 + 40, q.y * 1.9 + 40, seed & 2047)
+// how large a head is, for its strokes
+fn class_of(r: float) -> int = int(clamp(2 * log2(max(r, 8) / 8), 0, 31))
+thing head(c: Cloud, m: Mid, mids: [Mid], bigs: [Big]) {
+  let b = bigs[m.big]
+  let px = m.size / c.wide * c.full / c.unit
+    * (c.crowd ? .72 : c.plain ? mix(.6, 1.3, smooth(50, 110, c.full / c.unit)) : 1)
+  let columns = c.plain && px < 24 ? (px < 6 ? 7 : px < 12 ? 9 : 12)
+    : px < 10 ? (c.crowd ? 10 : 14) : px < 20 ? (c.crowd ? 12 : 14) : px < 40 ? 16 : px < 80 ? 20
+    : px < 160 ? 28 : 36
+  let rows = int(.38 * columns + .5)
+  var near: [vec4] = []
+  for o in mids {
+    if o.seed != m.seed && len(o.p - m.p) < 1.25 * (o.r + m.r) { near += [(o.p.x, o.p.y, o.p.z, o.r)] }
+  }
+  let to_sun = norm(sun)
+  // a map of the ball round a pole: x towards the sun, y across. It widens as the head ages. The pole lies high on
+  // the side we see: right before us the rings would look like a target, far from us the domes would be stripes
+  let to_eye = norm(c.eye - m.p); let pole = norm(to_eye * .52 + (0, .80, 0) + m.up * .3)
+  let x_way = norm(to_sun - pole * dot(to_sun, pole) + m.side * .02); let y_way = cross(pole, x_way)
+  let wide = exp(-.07 * m.age); let rough = smooth(6, 24, px)      // too few corners for small domes: a smooth ball
+  var over: [vec4] = []
+  for o, i in bigs {
+    if i == m.big { continue }
+    let q = o.p - m.p; let to = dot(q, to_sun); let reach = o.r + 1.5 * m.r
+    if to > -m.r && dot(q, q) - to * to < reach * reach { over += [(o.p.x, o.p.y, o.p.z, o.r)] }
+  }
+  let right = norm(cross((0, 1, 0), to_eye)); let below = cross(right, to_eye)
+  let soft = .22 * m.r; var points: [vec3] = []; var marks: [vec3] = []
+  let crown = m.p + (0, m.r, 0)
+  // under a closed sky, where no sun parts them, each head has its own tone
+  let own = .5 * shut * c.gloom * (rnd(m.seed, 9, 214) - .5)
+  for n in 0..(rows + 1) * (columns + 1) {
+    let a = 114° * div(n, columns + 1) / rows; let round = 360° * (n % (columns + 1)) / columns
+    let d = right * (sin(a) * cos(round)) + to_eye * cos(a) + below * (sin(a) * sin(round))
+    let x = dot(d, x_way); let y = dot(d, y_way)
+    let from = 2 * atan(tan(min(acos(clamp(dot(d, pole), -1, 1)), 3) / 2) * wide)
+    let q2 = (x, y) * (2 * sin(from / 2) / max(hypot(x, y), .001))
+    let p = m.p + d * (m.r * mix(.97, .80 + .42 * small(q2, m.seed), rough)); var dark = 0.0; var lift = 0.0
+    for o in near {
+      let q = p - (o.x, o.y, o.z); let e = len(q) - .88 * o.w
+      // where two meet
+      if e < soft {
+        let f = 1 - abs(e) / soft; if f > 0 { lift = max(lift, .25 * soft * f * f); dark = max(dark, .9 * f) }
+      }
+      let to = -dot(q, to_sun)
+      if to > 0 {
+        let by = sqrt(max(dot(q, q) - to * to, 0))
+        dark = max(dark, .7 * smooth(o.w, .6 * o.w, by) * smooth(.2 * o.w, .8 * o.w, to))
+      }
+    }
+    var shade = 0.0
+    for o in over {
+      let q = (o.x, o.y, o.z) - p; let to = dot(q, to_sun)
+      if to > 0 {
+        let by = sqrt(max(dot(q, q) - to * to, 0))
+        shade = max(shade, smooth(1.05 * o.w, .75 * o.w, by) * smooth(0, .6 * o.w, to))
+      }
+    }
+    let large = by_form(c, p, b.p, b.size, to_sun) - .8 * shade
+      + .35 * c.ice * smooth(c.ceiling - .5 * c.around, c.ceiling, p.y)      // the ice above lets light through
+    let share = mix(.13, .52, smooth(-.35, .25, large))
+    points += [flattened(c, p + d * lift, crown, m.seed)]
+    marks += [(q2.x, q2.y, packed(c, large + own + .34 * dot(d, to_sun) - .10 - .8 * share * dark, p, d))]
+  }
+  // the many of a full sky have no frayed edge: it would cost the graphics chip more than all else
+  let id = class_of(b.size / c.wide * c.full * m.size / b.size) * 2048 + (m.seed & 2047)
+  if c.plain && div(int(c.code), 16) % 16 == 0 { mesh(columns, points, Dome(id: id), marks) }
+  else { mesh(columns, points, Head(id: id), marks) }
+}
+// smooth, seen only where the heads leave a gap
+thing inside_ball(c: Cloud, k: vec4, seed: int) {
+  let p0 = (k.x, k.y, k.z); if !seen(flowing(c, p0), 1.4 * k.w) { return }
+  let to_eye = norm(c.eye - p0); let right = norm(cross((0, 1, 0), to_eye)); let below = cross(right, to_eye)
+  let columns = c.crowd && c.full / c.unit < 32 || c.plain ? 8 : c.full / c.unit < 60 ? 14 : c.crowd ? 12 : 18
+  let rows = div(columns, 2) - 1
+  let to_sun = norm(sun); var points: [vec3] = []; var marks: [vec3] = []
+  for n in 0..(rows + 1) * (columns + 1) {
+    let a = 95° * div(n, columns + 1) / rows; let round = 360° * (n % (columns + 1)) / columns
+    let d = right * (sin(a) * cos(round)) + to_eye * cos(a) + below * (sin(a) * sin(round)); let p = p0 + d * k.w
+    points += [flattened(c, p, p0 + (0, k.w, 0), seed)]
+    marks += [(p.y - p0.y, dot(p - p0, right), packed(c, min(by_form(c, p, p0, k.w, to_sun) - .15
+      + .8 * (noise_at(d * 2.2 + (40, 40, 40), 232 + (seed & 63)) - .5), .55), p, d))]
+  }
+  // while nothing of it fades it is solid: what lies behind need not be drawn
+  if div(int(c.code), 16) % 16 > 0 { mesh(columns, points, Core(id: seed), marks) }
+  else { mesh(columns, points, Heart(id: seed), marks) }
+}
+
+// ---- the ice: one smooth sheet from the top, most of it downwind. Below, it hangs down round the tower like the
+// bell of a trumpet. Upwind it is short, thick and round, downwind it runs out thin
+thing sheet(c: Cloud, k, size: float) {
+  let way = len(c.lean) > .01 ? norm((c.lean.x, 0, c.lean.z)) : (.8, 0, .6); let side = cross((0, 1, 0), way)
+  // first a narrow brim close round the head, then longer and longer downwind
+  let brim = smooth(0, .5, k); let back = size * mix(.10, .48, brim)
+  let far = size * (mix(.10, .52, brim) + 1.18 * smooth(.3, 1, k)); let a = (far + back) / 2
+  let e = (far - back) / 2 / a
+  let fine = c.full / c.unit > 60; let columns = fine ? 56 : 20; let rows = fine ? 16 : 6
+  // it begins inside the flattened head and comes out of it all round
+  let o = c.axis_top - (0, .07 * c.high * smooth(.4, 0, k), 0); var points: [vec3] = []; var marks: [vec3] = []
+  for n in 0..(2 * rows + 1) * (columns + 1) {
+    let j = div(n, columns + 1); let below = j <= rows; let u = pow((below ? j : 2 * rows - j) / float(rows), 1.5)
+    let round = 360° * (n % (columns + 1)) / columns - 180°
+    let edge = .9 + .25 * noise_at((sin(round) * 1.4 + 9, cos(round) * 1.4 + 9, .5), 240 + c.seed)
+    let d = u * a * (1 - e * e) / (1 - e * cos(round)) * edge; let q = o + (way * cos(round) + side * sin(round)) * d
+    let on = d * cos(round); let aside = d * sin(round)
+    let bell = d / (.52 * size); let fold = .75 + .5 * noise_at((aside / (.22 * size) + 40, on / size + 40, 3), 241)
+    let bags = .035 * smooth(.9, .5, u) * smooth(.15, .4, d / size)
+      * domes(q.x / (.13 * size), q.z / (.13 * size), 242)
+    let upwind = smooth(.35, -.5, cos(round)); let round_edge = .17 * sqrt(max(1 - u * u, 0))
+    let deep = size * mix(.35, 1, brim)
+      * (mix(.21 / (1 + bell * bell * bell) * fold, round_edge, upwind) + .012 + (fine ? bags : 0))
+    let p = (q.x, min(c.ceiling, o.y) + .03 * size * u - (below ? deep : 0), q.z)
+    points += [p]
+    marks += [(on / size, aside / size / (1 + max(on, -.3 * size) / (2.2 * size)), (below ? u : 1.5) + 4 * c.code)]
+  }
+  mesh(columns, points, Ice(id: (c.seed & 255) * 4), marks)
+}
+
+// ---- colours: six tones from the look of the film
+let tones = [cumulus_tones.lit, mix(cumulus_tones.lit, cumulus_tones.half, .45), cumulus_tones.half,
+  mix(cumulus_tones.half, cumulus_tones.shade, .5),
+  mix(cumulus_tones.half, cumulus_tones.shade, .85), cumulus_tones.shade * .84]
+fn tone_of(l: float) -> int = l < -.62 ? 5 : l < -.12 ? 4 : l < .10 ? 3 : l < .33 ? 2 : l < .74 ? 1 : 0
+let night = dark(sky[2])
+// how far a mood has closed the sky: there gloomy clouds have light from the horizon alone. Else their sunny edge stays
+let shut = smooth(.02, .12, 1 - bright(sky[3]) / max(bright(look.sky[3]), .02))
+fn code_of(z: float) -> int = int(floor((z + 2) / 4))
+fn shaded(z, own: float) -> colour {
+  let code = code_of(z); let l = z - 4 * code; let pale = (code % 16) / 15.0; let flash = div(code, 256) % 16 / 15.0
+  let tone = tone_of(l + own * mix(.42, .66, smooth(-.45, .15, l)) * (1 - .6 * flash) + .04 * spot.luck)
+  let shine = [1.25, 1.1, .85, .55, .34, .20][tone]                   // of the flash: from white to nearly nothing
+  let gloom = div(code, 16384) / 7.0; let more = [0, 0, 0, .06, .10, .14][tone] * shut
+  let deep = ([1.6, 1.5, 1.25, 1, .8, .62][tone] + more) * level(sky[2])
+  let greys = mix([.45 * shut, .3 + .25 * shut, .75, .9, 1, 1][tone], 1, .85 * smooth(.75, 1, gloom))
+  // the side towards the sun has the warm light from under the edge of the clouds
+  let base = mix(mix(tones[tone], rgb(.35, .41, .55) * deep, gloom * greys), look.sky[0] * .58 * level(sky[0]),
+    shut * gloom * [.22, .10, 0, 0, 0, 0][tone]) * mix(1, [.52, .68, 1, 1, 1, 1][tone], shut * gloom)
+  let lit = cumulus_flash * rgb(shine, shine, shine + .10)
+  // a flash never makes anything darker
+  let c = mix(base, rgb(max(base.r, lit.r), max(base.g, lit.g), max(base.b, lit.b)),
+    pow(flash, 1.4) * [1, 1, .9, .7, .3, 0][tone])
+  // under a closed sky the far ones stand in the haze before the strip of light
+  let to = spot.p - cam.o; let mist = .72 * shut * gloom * smooth(6000, 21000, hypot(to.x, to.z))
+  let air = mix(sky_at((to.x, .16 * hypot(to.x, to.z), to.z)), rgb(.56, .57, .74) * level(sky[2]) * 1.2, .7)
+  // what comes or goes does so into the sky, under a dark ceiling into its grey
+  let behind = mix(sky_at(to), rgb(.44, .48, .66) * level(sky[2]), min(1.3 * gloom, 1))
+  return mix(mix(c, air, mist), behind, .9 * pale)
+}
+fn eaten(z: float) -> float {                 // it thins out in tatters
+  let gone = div(code_of(z), 16) % 16 / 15.0; if gone <= 0 { return 0 }
+  let q = spot.p / (35.0 * pow(4, div(code_of(z), 4096) % 4))        // tatters of the size of the cloud
+  return smooth(-.12, .12, 1.5 * gone - 1.1 * noise_at((q.x + 90, q.y * 2.8 + 90, q.z + 90), 250) - .1
+    + .3 * spot.luck)
+}
+// Strokes in rings round the crown of each head
+fn rings() -> Course {
+  let r = 8 * exp2(.5 * div(spot.id, 2048))
+  let q = (spot.local.x, spot.local.y) * r
+  let row = max(mid_row(hypot(q.x, q.y), spot.width), .5 * spot.width)
+  return Course(s: atan2(q.y, q.x) * row, t: hypot(q.x, q.y), around: 360° * row, seed: spot.id)
+}
+// The light on the small domes: what looks to the sun is bright, what lies between them dark
+fn on_domes() -> float {
+  let q = (spot.local.x, spot.local.y); let h = small(q, spot.id & 2047)
+  return clamp(2.6 * (h - small(q + (.16, 0), spot.id & 2047)) + 1.5 * (h - .66), -1, 1)
+}
+// The edge of a head is made of the ends of strokes
+fn frayed() -> float =      // not the flat base: there one would see rows of sky
+  .6 * smooth(.42, .08, abs(dot(spot.n, norm(spot.p - cam.o)))) * smooth(-.92, -.6, spot.n.y)
+material Head { traits = [.noedge, .nocrease]; nib = 14; length = 4; gap = 0; haze = .15
+  flow = rings(); paint = shaded(spot.local.z, on_domes()); fade = max(eaten(spot.local.z), frayed()) }
+// the same without the edge, solid
+material Dome { traits = [.noedge, .nocrease]; nib = 14; length = 4; gap = 0; haze = .15
+  flow = rings(); paint = shaded(spot.local.z, on_domes()) }
+material Core { traits = [.noedge, .nocrease]; nib = 14; length = 5; gap = 0; haze = .15
+  flow = Course(s: spot.local.x, t: spot.local.y, seed: spot.id); paint = shaded(spot.local.z, 0)
+  fade = eaten(spot.local.z) }
+material Heart { traits = [.noedge, .nocrease]; nib = 14; length = 5; gap = 0; haze = .15
+  flow = Course(s: spot.local.x, t: spot.local.y, seed: spot.id); paint = shaded(spot.local.z, 0) }
+material Ice { traits = [.noedge, .nocrease]; nib = 11; length = 14; gap = 0; haze = .3
+  flow = Course(s: spot.local.x * 2000, t: spot.local.y * 2000, seed: spot.id); paint = ice_colour()
+  fade = ice_edge() }
+fn ice_colour() -> colour {                    // a flash reaches it faintly, the farther out the less
+  let code = code_of(spot.local.z); let u = spot.local.z - 4 * code; let flash = div(code, 256) % 16 / 15.0
+  let streak = noise_at((spot.local.y * 7 + 90, spot.local.x * .8 + 90, 2), 242) - .5
+  // the side towards the sun is as white as the heads; below, the thin ice lets the blue of the sky through
+  let to_sun = norm(sun); let turned = spot.n.x * to_sun.x + spot.n.z * to_sun.z
+  let l = spot.n.y > .5 ? .8 : .16 + 1.5 * turned + .35 * min(u, 1) + .4 * streak + .3 * smooth(.35, .1, to_sun.y)
+  return mix(shaded(clamp(mix(l, 1.1 * smooth(.9, .1, u) - .8 + .8 * streak, flash), -1.6, 1.6) + 4 * code, 0),
+    sky_at(spot.p - cam.o), .30 * (1 - flash) * smooth(.8, .2, l))
+}
+fn ice_edge() -> float {
+  let u = min(spot.local.z - 4 * code_of(spot.local.z), 1)
+  let curve = .74 + .2 * noise_at((spot.local.y * 2 + 40, spot.local.x * .6 + 9, 3.5), 243)
+  let fibre = .24 * smooth(.6, .9, noise_at((spot.local.y * 16 + 200, spot.local.x * .7 + 30, 1.5), 244))
+  let whole = .97 * smooth(.25, -.05, spot.local.x)            // upwind it does not fray
+  return max(smooth(-.05, .05, u - min(max(curve + fibre, whole), .97) + .06 * spot.luck), eaten(spot.local.z))
+}
+
+// ---- a whole sky
+
+// Many clouds, from near to the horizon and all round, at one height. amount: 0 to 1; base: metres; free: a place that
+// none hides, with radius free_r. They stand in groups and streets along the wind. Each has its place in the air,
+// so they go with it, and others come up behind the horizon
+export thing cloud_field(amount: float = .5, base: float = 1300, wind: vec3 = wind, gloom: float = 0, rain: float = 0,
+  flash: float = 0, dim: float = 0, seed: int = 0, free: vec3 = (0, -1, 0), free_r: float = 0,
+  pace: float = 2, apart: float = 4200, coarse: float = 2.4,
+  behind: float = 0) {
+  // behind: what stands behind the free place, so many metres to each side, is not seen and not made
+  let a = clamp(amount, 0, 1); if a <= 0 { return }
+  let reach = mix(9, 7.4, smooth(.8, 1, a)) * apart
+  let air = wind * pace; let begun = air * shot.start
+  let run = begun + wind_blown((0, base, 0), 0, air); let speed = hypot(wind.x, wind.z)
+  let way = speed > .5 ? (wind.x, 0, wind.z) / speed : (.8, 0, .6)
+  let i0 = int(floor((cam.o.x - run.x) / apart)); let k0 = int(floor((cam.o.z - run.z) / apart))
+  for n in 0..19 * 19 {
+    let i = i0 + n % 19 - 9; let k = k0 + div(n, 19) - 9; let key = hash(i, k, seed + 280) & 65535
+    let p = ((i + .15 + .7 * rnd(key, 1, 281)) * apart, base, (k + .15 + .7 * rnd(key, 2, 281)) * apart)
+    let on = (p.x * way.x + p.z * way.z) / apart; let aside = (p.z * way.x - p.x * way.z) / apart
+    let thick = noise(.16 * on + 70, .42 * aside + 70, seed + 282)                  // groups, longer along the wind
+    if (.55 * rnd(key, 3, 281) + mix(.2, .9, a) * (1 - thick)) > .20 + 1.22 * a { continue }
+    let large = pow(rnd(key, 4, 281), 1.6) * (.5 + thick)
+    let size = (mix(900, 1900, a) + mix(700, 5200, a) * large)
+    let tall = (mix(.38, .62, a) + .30 * rnd(key, 5, 281) * a)
+    let here = p + (run.x, 0, run.z); let d = hypot(here.x - cam.o.x, here.z - cam.o.z)
+    // none over the camera; under a closed sky the small ones keep away farther: alone up there each is a stone
+    let room = max(size, 5200 * smooth(.8, 1, a))
+    var grown = smooth(reach, .8 * reach, d) * smooth(.7 * room, 1.5 * room, d)
+    if free_r > 0 {
+      let at_ = free + (run.x - begun.x, 0, run.z - begun.z)                      // it goes with the same wind
+      let to = (at_.x - cam.o.x, 0, at_.z - cam.o.z); let far = max(len(to), 1); let u = to / far
+      let ahead = (here.x - cam.o.x) * u.x + (here.z - cam.o.z) * u.z
+      let off = abs((here.x - cam.o.x) * u.z - (here.z - cam.o.z) * u.x)
+      if ahead > 0 && ahead < far { grown *= smooth(.6 * free_r, free_r, off - .4 * size) }
+      if ahead > far + behind + .7 * size && (off + .7 * size) * far / ahead < behind { continue }
+    }
+    // under a closed sky one that comes too near goes in tatters, long before it is small
+    let gone = smooth(.6, .25, grown) * smooth(.8, 1, a); if grown < .03 || gone >= 1 { continue }
+    let near = abs(i - i0) < 7 && abs(k - k0) < 7       // so far it can be seen to rain, and no two have one number
+    boiling(p + (begun.x, 0, begun.z), size, grown, key % 5000, min(tall, .95), air, gone, 0, flash, pace,
+      gloom * (.6 + .4 * rnd(key, 6, 281)), rnd(key, 7, 281) < .4 && near ? rain : 0, dim,
+      coarse + smooth(.5, .8, a), (i + 140000) % 14 * 14 + (k + 140000) % 14)
+  }
+}
+fn greyed(c: colour, k: float) -> colour {          // the sky behind much cloud
+  let b = bright(c); return mix(c, rgb(.86 * b, .95 * b, min(1.12 * b, 1)) * mix(1, .85, k), .8 * k)
+}
+// A whole sky of clouds and the light under it. amount: .2 fair, .5 changeable, .8 showers, 1 closed
+export mood cloudy(amount: float = .5, base: float = 1300, rain: float = 0, seed: int = 0,
+  pace: float = 2) {
+  let much = smooth(.45, 1, amount)
+  sky = [greyed(look.sky[i], much) for i in 0..7]
+  haze = greyed(look.haze, much)
+  shadows = amount < .75
+  lit_from = mix(.36, 1.05, smooth(.7, 1, amount))
+  sun_size = amount > .7 ? 0 : .045
+  world {
+    cloud_field(amount, base: base, gloom: .75 * much * much, rain: rain,
+      dim: smooth(.8, 1, amount), seed: seed, pace: pace)
+    overcast(cover: smooth(.8, 1, amount), base: 1.48 * base, gloom: .75 * much, seed: seed + 291,
+      pace: 1.1 * pace)
+  }
+}

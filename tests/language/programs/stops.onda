@@ -1,0 +1,192 @@
+// stops.onda: what fails while running stops with file, line and a plain sentence.
+use system
+
+struct Bird { name: text; tags: [text] = [] }
+var flock: [Bird] = []
+var top: [int] = [1, 2, 3]
+
+fn at_place(xs: [int], i: int) -> int = xs[i]
+fn endless(n: int) -> int { let a = "{n}"; return endless(n + 1) + a.count }
+fn ping(n: int) -> int { return n < 0 ? 0 : pong(n + 1) + 1 }
+fn pong(n: int) -> int { return n < 0 ? 0 : ping(n + 1) + 1 }
+fn shrink() -> int { top = [7]; return 5 }
+var kept: [int] = [1, 2, 3]                            // only drop() changes it
+fn drop() -> int { kept = [7]; return 5 }
+given fn poke() -> int = drop()                        // C has its own, which calls this one (driver.c)
+
+// = before
+// stop +3: there is no [3]: the list has 3, counted from 0
+export fn place_beyond() {
+  let xs = [1, 2, 3]; var i = 3
+  print("before")
+  print("{xs[i]}")
+}
+// stop +2: there is no [-1]: the list has 3, counted from 0
+export fn place_before() {
+  var i = -1
+  top[i] = 5
+}
+// stop in at_place: there is no [7]: the list has 3, counted from 0
+export fn place_in_a_function() { print("{at_place(top, 7)}") }
+// stop +2: there is no [0]: the list is empty
+export fn place_in_nothing() {
+  var xs: [int] = [1]; xs = []
+  print("{xs[0]}")
+}
+// stop +2: there is no [1]: the list has 1, counted from 0
+export fn place_of_a_field() {
+  flock = [Bird("wren")]; var i = 1
+  flock[i].name = "owl"
+}
+// = 1
+// stop +3: there is no [1]: the list has 1, counted from 0
+export fn place_lost_in_a_loop() {
+  top = [1, 2, 3, 4]
+  for i in 0..top.count {
+    print("{top[i]}"); top[i % top.count] = shrink()
+  }
+}
+// stop +4: there is no [999]: the list has 1, counted from 0
+export fn place_lost_behind_a_let() {
+  top = [i for i in 0..1000]
+  let k = 999 % top.count
+  top[0 % top.count] = shrink()
+  top[k] = 3
+}
+// = 7
+// stop +3: there is no [1]: the list has 1, counted from 0
+export fn place_lost_through_c() {
+  for i in 0..kept.count {
+    let _ = poke()
+    print("{kept[i]}")
+  }
+}
+// stop +2: there is no [3]: the list has 3, counted from 0
+export fn fixed_place_beyond() {
+  let xs: [int; 3] = [1, 2, 3]; var i = 3
+  print("{xs[i]}")
+}
+// stop +2: there is no part [1..4]: the list has 3
+export fn part_beyond() {
+  let xs = [1, 2, 3]; var to = 4
+  print("{xs[1..to].count}")
+}
+// stop +2: there is no part [2..1]: the list has 3
+export fn part_backwards() {
+  let xs = [1, 2, 3]; var from = 2
+  print("{xs[from..1].count}")
+}
+// stop +2: there is no part [0..5]: the text has 3 bytes
+export fn part_of_a_text_beyond() {
+  let s = "abc"; var to = 5
+  print(s[0..to])
+}
+// stop +2: this part would cut a letter that has several bytes. Letter by letter goes: for c in s
+export fn cut_letter() {
+  let s = "é"; var to = 1
+  print(s[0..to])
+}
+// stop +2: a whole number is divided by 0
+export fn div_by_nothing() {
+  var z = 0; var a = 4
+  print("{div(a, z)}")
+}
+// stop +2: a whole number is divided by 0
+export fn rest_by_nothing() {
+  var z = 0; var a = 4
+  a %= z
+  print("{a}")
+}
+// stop +2: a whole number is divided by 0
+export fn long_by_nothing() {
+  var z: long = 0; var a: long = 4
+  print("{a % z}")
+}
+// stop +2: a byte goes from 0 to 255, and this is beyond
+export fn byte_beyond() {
+  var a = 256
+  print("{byte(a)}")
+}
+// stop +2: a short goes from 0 to 65535, and this is beyond
+export fn short_beyond() {
+  var a = -1
+  print("{short(a)}")
+}
+// stop +2: this list is empty and has no smallest
+export fn least_of_nothing() {
+  let xs: [int] = []
+  print("{min(xs)}")
+}
+// stop +2: this list is empty and has no largest
+export fn most_of_nothing() {
+  let xs: [float] = []
+  print("{max(xs)}")
+}
+// stop +2: too many: 3 of 2
+export fn stopped_by_hand() {
+  var n = 3
+  stop("too many: {n} of {n - 1}")
+}
+// stop +3: no wren has no wings
+export fn stopped_in_else() {
+  let xs: [text: int] = [:]
+  let a = xs["wren"] else {
+    stop("no {"wren"} has no wings")
+  }
+  print("{a}")
+}
+
+// ---- what is said before it stops, and what no longer ----
+fn say_it(x: int) -> int { print("{x}"); return x }
+fn two(a, b: int) -> int = a * 10 + b
+// = 1
+// stop +2: there is no [10]: the list has 3, counted from 0
+export fn first_the_value_then_the_place() {
+  top = [1, 2, 3]; var i = 10
+  top[i] = say_it(1)
+}
+// = 1
+// stop +2: there is no [10]: the list has 3, counted from 0
+export fn first_the_value_then_the_longer_one() {
+  top = [1, 2, 3]; var i = 10
+  top[i] += say_it(1)
+}
+// = 1
+// = 2
+// stop +2: there is no [3]: the list has 1, counted from 0
+export fn first_all_things_then_the_place() {
+  var rows = [[0]]; var i = 3
+  rows[i] += [say_it(1), say_it(2)]
+}
+// = 1
+// stop +2: there is no [3]: the list has 1, counted from 0
+export fn first_the_text_then_the_place() {
+  var names = ["a"]; var i = 3
+  names[i] += "b{say_it(1)}"
+}
+// stop +2: there is no [10]: the list has 3, counted from 0
+export fn stops_before_the_next_one_talks() {
+  top = [1, 2, 3]; var i = 10
+  print("{two(top[i], say_it(1))}")
+}
+// = 1
+// stop +2: there is no [10]: the list has 3, counted from 0
+export fn stops_after_the_first_one_talked() {
+  top = [1, 2, 3]; var i = 10
+  print("{two(say_it(1), top[i])}")
+}
+// stop +2: a whole number is divided by 0
+export fn divided_before_the_next_one_talks() {
+  var z = 0
+  print("{5 % z + say_it(1)}")
+}
+// stop +2: there is no [9]: the list has 3, counted from 0
+export fn asked_though_the_answer_is_known() {
+  top = [1, 2, 3]; var i = 9
+  if 1 in [1, top[i]] { print("it stops before") }
+}
+// stop +2: there is no [500]: the list has 4, counted from 0
+export fn place_moved_right() {
+  let xs = [1, 2, 3, 4]; let n = 33; let k = 1000 >> n
+  print("{xs[k]}")
+}

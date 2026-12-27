@@ -1,0 +1,112 @@
+// mistakes.onda: what is wrong, and how it is shown: file:line:column, what to do, the line with a mark.
+use system
+
+let most_kept = 500                               // the rest is only counted
+var wrong_ones = 0                                // how many were told, without the notes
+
+var lines_told: [int] = []                        // of each in mistakes: the line
+
+fn tell(file, start, end: int, what: text) {      // the same words are told once for a line
+  let line = place_in(file, start).line
+  for m, i in mistakes { if m.file == file && lines_told[i] == line && m.what == what { return } }
+  wrong_ones += 1
+  if wrong_ones <= most_kept { keep(Mistake(file, start, max(end, start + 1), what), line) }
+}
+fn keep(m: Mistake, line: int) { mistakes += [m]; lines_told += [line] }
+fn tell_token(token: int, what: text) {
+  let t = tokens[token]
+  tell(t.file, t.start, t.end, what)
+}
+fn tell_node(n: int, what: text) {
+  let from = tokens[nodes[n].from]; let to = tokens[nodes[n].to]
+  tell(from.file, from.start, to.end, what)
+}
+fn take_back(token: int) {                        // what was told of this token
+  let t = tokens[token]; var found = -1
+  for m, i in mistakes { if found < 0 && m.file == t.file && m.start == t.start && !m.note { found = i } }
+  if found < 0 { return }
+  mistakes = mistakes[0..found] + mistakes[found + 1..mistakes.count]
+  lines_told = lines_told[0..found] + lines_told[found + 1..lines_told.count]
+  wrong_ones -= 1
+}
+fn take_back_from(file, place: int) {             // what was told of this file from this byte on
+  var kept: [Mistake] = []; var lines: [int] = []
+  for m, i in mistakes { if m.file != file || m.start < place { kept += [m]; lines += [lines_told[i]] } }
+  wrong_ones -= mistakes.count - kept.count
+  mistakes = kept; lines_told = lines
+}
+fn note_token(token: int, what: text) {
+  let t = tokens[token]
+  keep(Mistake(t.file, t.start, t.end, what, true), place_of(token).line)
+}
+fn is_wrong() -> bool = wrong_ones > 0
+fn is_enough() -> bool = wrong_ones > most_kept   // then it is not worth while to look for what was meant
+
+// ---- how it is shown ----
+let widest = 110                                  // letters of a line that are shown
+let most = 12                                     // mistakes at once
+
+fn in_order() -> [int] {                          // by file, then by place; notes last
+  var order: [int] = []
+  for m, i in mistakes {
+    var k = order.count
+    while k > 0 && comes_before(m, mistakes[order[k - 1]]) { k -= 1 }
+    order = order[0..k] + [i] + order[k..order.count]
+  }
+  return order
+}
+fn comes_before(a, b: Mistake) -> bool {
+  if a.note != b.note { return b.note }
+  return a.file < b.file || a.file == b.file && a.start < b.start
+}
+fn shown(m: Mistake) -> text {
+  let p = place_in(m.file, m.start)
+  if is_asked() && m.file == question.file { return "the question: {m.what}" }
+  return "{files[m.file].name}:{p.line}:{p.column}{in_library(files[m.file].library)}: {m.what}"
+}
+fn in_library(library: int) -> text =             // so that nobody looks for it in the film
+  library > 0 ? ": in the library {libraries[library].name}" : ""
+fn shown_line(m: Mistake) -> text {               // the line of the film, and ^^^ under what is meant
+  let from = files[m.file].lines[place_in(m.file, m.start).line - 1]
+  var first = from; let last = end_of_line(m.file, from)
+  while first < m.start && is_space(files[m.file].text[first]) { first += 1 }
+  if first >= last || first_bad_byte(files[m.file].text) >= 0 { return "" }
+  let before = files[m.file].text[first..m.start]
+  let marked = files[m.file].text[m.start..max(m.start, min(m.end, last))]
+  let after = files[m.file].text[max(m.start, min(m.end, last))..last]
+  let left = max(0, letters_in(before) - div(widest, 2))
+  let lead = left > 0 ? "... {without_letters(before, left)}" : before
+  let line = first_letters("{lead}{marked}{after}", widest)
+  let from_left = letters_in(lead); let mark = signs("^", clamp(letters_in(marked), 1, widest - from_left))
+  return "    {tabs_out(line)}\n    {signs(" ", from_left)}{mark}"
+}
+fn end_of_line(file, from: int) -> int {
+  var i = from
+  while i < files[file].text.count && !is_line_end(files[file].text[i]) { i += 1 }
+  return i
+}
+fn letters_in(line: text) -> int {
+  var n = 0
+  for i in 0..line.count { if !inside_a_letter(line[i]) { n += 1 } }
+  return n
+}
+fn place_of_letter(line: text, n: int) -> int {   // the byte at which letter n begins
+  var i = 0; var left = n
+  while i < line.count && (left > 0 || inside_a_letter(line[i])) {
+    if !inside_a_letter(line[i]) { left -= 1 }
+    i += 1
+  }
+  return i
+}
+fn first_letters(line: text, n: int) -> text = letters_in(line) > n ? line[0..place_of_letter(line, n)] : line
+fn without_letters(line: text, n: int) -> text = line[place_of_letter(line, n)..line.count]
+fn signs(sign: text, n: int) -> text {
+  var out = ""
+  for i in 0..n { out += sign }
+  return out
+}
+fn tabs_out(line: text) -> text {  // these and other bytes without a letter: one space for each, so
+  var out = ""; var from = 0                      // that the mark stands right
+  for i in 0..line.count { if line[i] < " " || line[i] == 127 { out += "{line[from..i]} "; from = i + 1 } }
+  return "{out}{line[from..line.count]}"
+}

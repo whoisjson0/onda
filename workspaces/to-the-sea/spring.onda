@@ -1,0 +1,499 @@
+// spring.onda: the beetle's world round the spring (z -15 to 100): its land, its water, its light, the leaf and the drop, at the
+// start and at the end. What grows and lives there stands in moss.onda.
+// Small things are built beetle(z) times too large: 60 at the spring, 1 from z 100 on.
+
+fn beetle(z: float) -> float = pow(60, 1 - clamp(z, 0, 100) / 100)
+
+// ---- its land. land.onda calls spring_land once, at the end of height; the skin of moss (moss.onda) lies on top of it
+let pool_y = 262.02                               // the spring stands at this height
+fn pool_edge(x, z: float) -> float {              // the bay of the spring towards the Horn: below 1 water
+  let u = (x - 11.5) * .899 + (z - 6.6) * .438; let v = (z - 6.6) * .899 - (x - 11.5) * .438
+  return hypot(u / 12.5, v / 5.8) + .22 * (noise(x / 4.5 + 9, z / 4.5 + 9, 200) - .5)
+}
+fn spring_zone(x, z: float) -> float =            // 1 where the moss lies on the land, 0 outside
+  z < -30 || z > 106 ? 0 : smooth(-27, -21, z) * smooth(105, 98, z) * smooth(33, 27, abs(x - river_x(max(z, -15))))
+fn spring_land(x, z, h: float) -> float {
+  if z < -34 || z > 112 || abs(x) > 70 { return h }
+  let e = pool_edge(x, z); let off = abs(x - river_x(max(z, -15))); let half = river_wide(max(z, -15)) / 2
+  var y = min(h, mix(262.5 + 2.6 * max(e - 1, 0), h, max(smooth(1.5, 2.6, e), smooth(14, 19, z))))       // low shores round the bay: free sight of the Horn
+  y = mix(y, 260.8, smooth(1.10, .84, e))
+  y -= .55 * smooth(half + .2, half - .9, off) * smooth(100, 90, z)
+  return y - .6 * spring_zone(x, z)
+}
+
+// ---- its water. The brook goes down in steps, over ledges: level, then a small fall
+let ledges = [(-20, 262.02), (9, 262.02), (12.6, 261.80), (13.5, 261.38), (19.4, 261.16), (20.4, 260.78), (28.0, 260.50), (29.2, 260.02), (37.0, 259.62),
+  (38.4, 259.02), (47, 258.45), (48.6, 257.85), (58, 257.15), (59.6, 256.55), (70, 255.6), (71.5, 255.1), (84, 254.05), (85.5, 253.6), (100, 252.0)]
+let brook_levels: [float] = [keys(k * .25 - 20, ledges) for k in 0..484]
+fn brook_y(z: float) -> float = mix(brook_levels, clamp((z + 20) * 4, 0, 482.9))
+fn brook_steep(z: float) -> float = clamp((brook_y(z - .25) - brook_y(z + .25)) * 1.4, 0, 1)           // 0 level, 1 where it falls over a ledge
+fn brook_wave(x, z: float) -> float {             // small standing waves below each ledge, still water before it
+  let rough_ = max(brook_steep(z), .8 * brook_steep(z - 1.2)); let k = smooth(8, 14, z)
+  return k * ((.030 + .16 * rough_) * (noise(x / .8 + 40, z / 1.1 - 1.3 * t + 90, 205) - .5) + .10 * rough_ * sin(360° * (z / 1.7 + .2 * noise(x / 1.5 + 40, t * .7, 206))))
+}
+
+// Rings on the spring: (x, z, second of the splash, strength). They run 2 m a second (26 cm in life: ripples of 1 cm) and grow weaker
+let drop_time = 1.55                              // seconds from the leaf's tip down to the spring, 12.4 m at 9.81 m/s²
+let leaf_edge = (3.0, 262.02, 5.9)                // the edge that meets the water first
+let bead_falls = [(-.9 + 2.1 * rnd(i, 1, 210), 3.4 + 4.2 * rnd(i, 2, 210), leaf_lets_go + 1.60 + .75 * rnd(i, 3, 210), .16 + .26 * rnd(i, 4, 210)) for i in 0..6]
+let ring_from: [vec4] = [(0, 2.4, drop_falls + drop_time, 1.9), (2.1, 1.35, drop_falls + 2.6, .5), (3.3, 4.0, drop_falls + 3.2, .45)] + bead_falls + [(leaf_edge.x, leaf_edge.z, leaf_lands, .95), (7.5, 5.0, 1.2, .5), (13, 9, 3.4, .45), (9.5, 6.4, 8.6, .5), (5.6, 3.4, 11.3, .5), (15, 8.6, 12.2, .45), (4.6, 5.8, 17.1, .5)]
+let ring_stones: [vec3] = [(3.35, .75, 1.45), (4.3, 4.6, 1.1), (8.3, 6.9, .5), (13.6, 5.4, .6), (-4.9, 7.6, 1.4), (6.2, 9.2, 1.3)]       // x, z, radius: behind them the water is quiet
+fn spring_ripple(p: vec3) -> vec2 {                  // how the rings tilt the water there. The front runs ahead with long waves, short ones follow; the farther the wider
+  var tilt = (0.0, 0.0)
+  for q in ring_from {
+    let age = t - q.z; if age <= 0 || age > 8 { continue }
+    let d = (p.x - q.x, p.z - q.y); let far = hypot(d.x, d.y); let front = 2.0 * age; let back = front - far; let long = .55 + .24 * age; let train = 2.6 * long
+    if back < -.4 || back > train || far < .05 { continue }
+    // torn: each ring is there only for a part of its round, and the parts wander
+    let whole = smooth(.30, .56, noise(d.x / far * 1.7 + 60 + .12 * age, d.y / far * 1.7 + 60 + back / long * .8, 298) + .18 * smooth(3, .6, far)); if whole <= 0 { continue }
+    var free = 1.0; if q.w > .45 { for s in ring_stones { let to = (s.x - q.x, s.y - q.y); let along = dot(to, d) / far; if along > 0 && along < far { let off = abs(to.x * d.y - to.y * d.x) / far; free = min(free, mix(smooth(.55, 1.15, off / s.z), 1, smooth(1, 6, far - along))) } } }
+    let k = q.w * whole * free * smooth(-.4, .1, back) * smooth(train, .5 * train, back) * exp(-far / 6.5) * smooth(8, 3.5, age); tilt += d * (k * sin(360° * pow(max(back, 0) / long, .85)) / far)
+  }
+  return tilt
+}
+
+// ---- what stands round it, for mirrors: the near banks as a grid, the far land as a skyline
+fn bank_corner(i, k: int) -> float { let x = -20.0 + i; let z = -20 + 1.5 * k; return moss_top(x, z) }
+let bank_grid: [float] = [bank_corner(k % 49, div(k, 49)) for k in later..49 * 81]
+fn bank_top(x, z: float) -> float {
+  let a = clamp(x + 20, 0, 47.99); let b = clamp((z + 20) / 1.5, 0, 79.99); let i = int(a); let k = int(b); let u = a - i; let v = b - k
+  return mix(mix(bank_grid[k * 49 + i], bank_grid[k * 49 + i + 1], u), mix(bank_grid[k * 49 + i + 49], bank_grid[k * 49 + i + 50], u), v)
+}
+struct Far { high, dist: float }                  // the skyline as seen from the spring: tangent of its height, and how far it is
+fn far_at(yaw: float) -> Far {
+  var best = Far(-.02, 9000)
+  for i in 0..46 { let s = 34 * pow(1.135, i); let h = (height(-4 + s * sin(yaw), s * cos(yaw)) - 264.5) / s; if h > best.high { best = Far(h, s) } }
+  return best
+}
+let far_land: [Far] = [far_at(k * .5°) for k in 0..=720]
+fn seen_far(way_: vec3, luck: float) -> colour {  // what one sees in this direction from the spring
+  let d = norm(way_); let e = d.y / max(hypot(d.x, d.z), .001); let a = (atan2(d.x, d.z) / .5° + 1440) % 720; let i = int(clamp(a, 0, 719)); let k = a - i
+  let high = mix(far_land[i].high, far_land[i + 1].high, k); let dist = min(far_land[i].dist, far_land[i + 1].dist)
+  if e > high { return heaven_at(d, luck) }
+  if dist > 2200 {                                // the Horn: snow above, rock in it, dark at its foot
+    let y = 264.5 + e * dist; let n = noise(a / 3.1 + e * 30, e * 46 + 9, 211) + .3 * luck
+    let c = y > sunline_now ? (n > .42 ? mix(foam.lit, sun_colour, .3) : rock.lit) : n > .50 - .34 * smooth(500, 1200, y) ? foam.half : rock.shade
+    return y < 520 ? mix(fir.shade, haze, .5) : mix(c, haze, .18)
+  }
+  return e > high * .4 ? mix(fir.shade, haze, .30) : mix(leaf.shade, haze, .22)
+}
+fn mirrored_small(p, see, n: vec3, luck: float) -> colour {            // the same in the water of the spring
+  var w = see - n * (2 * dot(see, n)); w.y = max(w.y, .02); let flat = max(hypot(w.x, w.z), .05)
+  if t < 60 { var s = .7; for i in 0..7 { let q = p + w * (s / flat); if q.y > 271 { break }
+    let up = bank_top(q.x, q.z); let tall = q.z > 6 ? 3.4 * scale_at(q.z) : 0; var plants = 0.0
+    if up <= q.y && up + tall > q.y && (up > 262.6 || q.z > 14 && up > brook_y(q.z) + .5) { plants = tall * smooth(.35, .8, noise((q.x + q.z) * 1.3 + 90 + 1.6 * luck, q.x * .4 + 60 + luck, 290)) }
+    if up + plants > q.y { let deep = up - q.y; return mix(deep > .7 ? leaf.shade : deep > 0 ? leaf.half : mix(leaf.shade, fir.half, .4), haze, .10 + .014 * s) }
+    s = s * 1.55 + .35 } }
+  return seen_far(w, luck)
+}
+
+// ---- its light. Before the sun: from a sky that is brightest where it will rise and where it went down. Then one ray comes through a
+// gap in the rocks and touches one tip after the other
+let ray_down = keys(hour, [(12.5, 274), (15, 270), (18, 267.6), (21, 266.2), (25, 265.2), (29, 264.0), (33, 262)])
+fn in_ray(p: vec3) -> bool = p.y > ray_down + 2.6 * (noise(p.x / 2.6 + 50, p.z / 2.6 + 50, 212) - .5)
+let rim_now = keys(hour, [(0, .52), (8, .62), (17, 1), (36, .9)])
+let glow_way = norm((.62, .30, -.30))
+// one light for all small things. tones: lit, half, shade; high: 0 in the depth of the moss, 1 at its tips; round_: 1 gets a rim of light
+fn small_light(lit_, half_, shade_: colour, high, round_: float) -> colour {
+  let see = norm(spot.p - cam.o); let n = spot.n; let luck = spot.luck
+  let l = .30 * n.y + .26 * dot(n, glow_way) + .42 * high - .16 + .26 * luck
+  var c = l > .52 ? lit_ : l > .20 ? half_ : l > -.06 ? shade_ : shade_ * rgb(.80, .74, .90)
+  if round_ > 0 && round_ * rim_now * smooth(.62, .20, abs(dot(n, see))) * smooth(-.5, .1, n.y) + .35 * luck > .60 { c = mix(c, mix(sky[1], sky[0], .5), .62) }
+  if high > .55 + .3 * luck && dot(n, sun_now) + .3 * n.y + .4 * luck > .04 { if in_ray(spot.p) { c = mix(lit_, sun_colour, .30) * rgb(1.12, 1.02, .84) } }
+  return c
+}
+// the breath of the spring takes the colour of what stands farther off: so that there are three depths although all is small
+fn air_small(c: colour, p: vec3) -> colour {
+  let far = len(p - cam.o); let c2 = mix(c, mix(haze, sky[2], .45), .62 * smooth(9, 58, far) * smooth(96, 60, p.z))
+  if p.z < 66 || t < 28 { return c2 }             // towards the high meadow the morning's shade takes over: one land with what lies behind
+  return mix(c2, in_blue(c2) * (.86 + .4 * (spot.luck + .5)), .90 * smooth(.35, .75, smooth(66, 104, p.z) + .34 * (noise(p.x / 4, p.z / 6, 299) - .5) + .16 * spot.luck + .3 * smooth(31.5, 34, t)))
+}
+
+// ---- the water itself
+struct Cobble { high, luck, edge: float }
+fn cobbles(x, y: float) -> Cobble {               // a floor of round stones: how high here, and whose chance
+  let a = floor(x); let b = floor(y); var best = 0.0; var second = 0.0; var luck = 0.0
+  for i in a - 1..a + 2 { for k in b - 1..b + 2 { let d = (i + .2 + .6 * rnd(i, k, 292) - x, (k + .2 + .6 * rnd(i, k, 293) - y) * (.8 + .5 * rnd(i, k, 294))); if dot(d, d) > .61 { continue }
+    let r = .30 + .48 * pow(rnd(i, k, 291), 1.4)
+    let h = 1 - dot(d, d) / (r * r); if h > best { second = best; best = h; luck = rnd(i, k, 295) } else if h > second { second = h } } }
+  return Cobble(sqrt(max(best, 0)), luck, best - second)
+}
+// In the last picture leaf and drop are some centimetres large and 4,368 m from the middle of the world: there numbers go in steps of half a millimetre, and
+// all edges are stairs. So as the eye comes nearer than 1.8 m they are pushed away to 1.8 m, and made as much larger: the same picture, but smooth. The limb that holds the leaf goes with them
+let end_eye_now = end_eye(t); let far_times = t > 294 ? max(1.8 / len(end_eye_now), 1) : 1.0; let near_drop = t > 290          // the last drop: finer
+fn end_place(q: vec3) -> vec3 = far_times > 1 ? eye + (q - end_eye_now) * far_times : leaf_end + q          // q: metres from the leaf's tip at the end
+fn pose_at(s: float) -> Pose { if far_times <= 1 { return leaf_pose(s) } let l = end_pose(s); return Pose(end_place(l.tip), l.way, l.face, l.long * far_times, l.bow, l.fold) }
+let leaf_now = pose_at(t); let leaf_side = norm(cross(leaf_now.way, leaf_now.face)); let leaf_high = leaf_now.tip.y + leaf_now.way.y * leaf_now.long * .5
+fn leaf_over(p: vec3) -> bool {                   // does the leaf lie over this place, seen along a line that has reached its height?
+  let d = p - leaf_now.tip; let k = leaf_now.way; let s = (d.x * k.x + d.z * k.z) / max(k.x * k.x + k.z * k.z, .05) / leaf_now.long; let x = (d.x * leaf_side.x + d.z * leaf_side.z) / max(leaf_side.x * leaf_side.x + leaf_side.z * leaf_side.z, .02) / leaf_now.long
+  return s > 0 && s < 1 && abs(x) < .27 * pow(sin(180° * clamp(s, .001, .999)), .8)
+}
+// does a ray from the water meet the leaf? It lies aslant and is folded, so: first its plane, then twice the plane as high as the blade stands there
+fn leaf_met(p, ray: vec3) -> bool {
+  let down = dot(ray, leaf_now.face); if abs(down) < .02 { return false }
+  var off = 0.0; var s = 0.0; var x = 0.0
+  for i in 0..3 { let far = (dot(leaf_now.tip - p, leaf_now.face) + off) / down; if far < 0 { return false }
+    let d = p + ray * far - leaf_now.tip; s = dot(d, leaf_now.way) / leaf_now.long; x = dot(d, leaf_side) / leaf_now.long; if abs(x) > .6 || abs(s - .5) > .8 { return false }
+    off = leaf_now.long * (leaf_now.fold * (.24 * abs(x) + .55 * x * x) - .32 * (s - .5) * (s - .5) + .08 - leaf_now.bow * (1 - s) * (1 - s) + leaf_now.bow) }
+  return s > 0 && s < 1 && abs(x) < .27 * pow(sin(180° * clamp(s, .001, .999)), .8)
+}
+fn spring_colour() -> colour {
+  let p = spot.p; let see = norm(p - cam.o); let tilt = spring_ripple(p); let z = p.z; let bay = spot.id == 1; let steep = bay ? 0 : brook_steep(z)
+  let ripple = .020 + .05 * smooth(8, 16, z) + .20 * steep; let luck = spot.luck
+  let wob = (noise(p.x / .9 + 60, z / .7 + 60 - .3 * t, 213) - .5, noise(p.x / .8 + 90, z / .9 + 60 - .3 * t, 214) - .5)
+  let n = norm(spot.n + (.20 * tilt.x + ripple * (wob.x + .7 * luck), 0, .20 * tilt.y + ripple * (wob.y + .7 * luck)))
+  let facing = clamp(-dot(see, n), 0, 1); let mirror = bay ? .16 + .84 * pow(1 - facing, 2.0) : .06 + .94 * pow(1 - facing, 3.4)
+  let refl = mirror > .07 ? mirrored_small(p, see, n, .3 * luck) : sky[3]
+  // through it: the floor of sand and pebbles, bent towards us, darker and bluer with the depth
+  let deep = clamp(p.y - bank_top(p.x, p.z) + .15 + (z < 8 ? .35 : 0), .22, 1.5); let q = (p.x, p.z) + (see.x, see.z) * (deep * .8 / max(-see.y, .3))
+  let size = mix(.74, .30, smooth(12, 70, z)); let stone_ = cobbles(q.x / size + 50, q.y / size + 50); let head = stone_.edge < .10 ? min(stone_.high, .4) : stone_.high; let which = stone_.luck
+  let stone = which > .66 ? wall.half : which > .5 ? rock.half : which > .36 ? earth.lit : which > .24 ? leaf.half : rock.shade
+  let grit = rnd(int(floor(q.x * 5 / size)), int(floor(q.y * 5 / size)), 296)
+  var floor_ = head > .84 ? mix(stone, foam.lit, .28) : head > .55 ? stone : head > .34 ? stone * rgb(.62, .58, .76) : grit > .72 ? mix(crop.half, rock.half, .4) : grit > .3 ? mix(earth.half, crop.half, .3) : earth.half * .85
+  // sand that the spring throws up, always turning
+  let well = hypot(q.x - 5.4, q.y - 5.2) / 1.7; if well < 1 && noise(q.x * 1.6 + 1.4 * sin(t * 1.3) + 60, q.y * 1.6 - t * 1.1 + 90, 217) + .3 * luck > .46 + .3 * well { floor_ = crop.lit }
+  floor_ = mix(floor_, mix(water.shade, leaf.half, .3), smooth(.25, 1.6, deep) * .62)
+  var c = mix(floor_, refl, mirror)
+  if t > 24 && luck > .43 - .25 * steep && in_ray(p) { c = mix(sun_colour, foam.lit, .5) }           // sparks of the sun, only where the ray comes down
+  // where it bends over a ledge: glass with long bright threads; below it a little foam that breaks up
+  let l = spot.local; let thread = noise(l.x * 3.4 + 60, l.y / 5 + 300, 218) + .30 * luck
+  if steep > .12 && thread > .86 - .36 * steep { c = foam.lit } else if steep > .12 && thread > .66 - .3 * steep { c = mix(foam.half, sky[1], .4) }
+  let after = bay ? 0 : brook_steep(z - .9) + .55 * brook_steep(z - 1.9) + .3 * brook_steep(z - 3.1)
+  if after > .05 && steep < .3 && noise(l.x * 2.6 + 60, l.y / 1.5 + 300, 219) + .34 * luck > 1.06 - .40 * after { c = foam.lit }
+  if t > leaf_lets_go && t < 60 {                         // the leaf's mirror image, and its dent in the water
+    let up = see - n * (2 * dot(see, n)); if up.y > .02 && leaf_met(p, up) { c = mix(c, luck > .1 ? red.half : red.shade, .72) }
+    if leaf_high - p.y < .9 && leaf_over(p) { c = mix(c, water.shade, .6) } }
+  // the edge: a dark wet line, then a bright one where it climbs the moss
+  let slope = tilt.x * see.x + tilt.y * see.z; if slope > .16 + .22 * luck { c = mix(c, sky[0], .70) } else if slope < -.18 + .22 * luck { c = mix(c, water.shade, .62) }
+  if bay { c = mix(c, mix(rgb(.62, .80, .98), sky[2], .30), .34 * smooth(14, 5, hour) * (.75 + .5 * luck) * mirror) * mix(rgb(1, 1, 1), rgb(.98, 1.08, 1.12), smooth(14, 5, hour)) }
+  return air_small(c, p)
+}
+material Spring 100 { haze = .999; ink = water; traits = [.local, .lifts, .noedge, .nocrease]; gap = 0; nib = 8; length = 11; paint = spring_colour() }
+let pool_rows = [(-14 + .55 * i) for i in 0..58]
+thing spring_water() {
+  if t > 52 { return }
+  if t < 33 {                                     // the spring with its bay, level: marks across the line of sight
+    var points: [vec3] = []; var marks: [vec3] = []
+    for z, i in pool_rows { for k in 0..=40 { let x = z > 9 ? 4.6 + .52 * k : -9 + .87 * k
+      points += [(x, min(pool_y, z > 9 ? 263 : brook_y(z)), min(z, 17.6))]; marks += [(z * .438 + x * -.0 , x, 0)] } }
+    mesh(40, points, Spring(grain: .y, id: 1), marks)
+  }
+  var points: [vec3] = []; var marks: [vec3] = []; var z = 8.6
+  while z < 101 {
+    let half = river_wide(z) / 2 + .55; let back = 2.2 * (river_since(z) - t); let y = brook_y(z); let side = norm((1, 0, (river_x(z - 1) - river_x(z + 1)) / 2))
+    for k in 0..=12 { let u = k / 6.0 - 1; let x = river_x(z) + side.x * u * half; let w = z + side.z * u * half
+      points += [(x, y + brook_wave(x, w) - (abs(u) > .95 ? .25 : 0), w)]; marks += [(u * half, back, 0)] }
+    z += z < 40 ? .30 : .75
+  }
+  mesh(12, points, Spring(grain: .y, id: 2), marks)
+}
+
+// ---- the leaf's way: hangs, falls, rides the brook, goes over the edge; channel, pond; the water after the gorge; the limb in the cove
+// It goes as fast as the water that carries it, never as fast as we do: we overtake it, and find it farther down when time has gone by behind a door.
+// Ten places a second: from the landing on (the water takes hold of it slowly); on the slope below the mist; and backwards from the lip through the wood
+let leaf_rides: [float] = { var all: [float] = []; var z = 4.80 + later; for i in later..160 { all += [z]; z += .1 * river_speed(z) * (1 - exp(-max(i / 10.0 - .8, 0) / 1.5)) } return all }
+let leaf_below: [float] = { var all: [float] = []; var z = 61.0 + later; for i in later..44 { all += [z]; z += .1 * river_speed(z) } return all }
+let leaf_to_lip: [float] = { var all: [float] = []; var z = eye_at(over_the_lip + later).z + 8; for i in later..279 { all += [z]; z -= .1 * river_speed(z) } return [all[277 - i] for i in later..278] }
+let leaf_ahead = [(over_the_lip, 8), (63, 14)]    // metres before the camera
+fn leaf_at(s: float) -> vec3 {
+  if s < leaf_lands { return leaf_pose(s).tip }
+  if s < 80 { let z = s < 30.4 ? mix(leaf_rides, clamp((s - leaf_lands) * 10, 0, 158.9)) : s < 34.5 ? mix(leaf_below, (s - 30.4) * 10) : s < over_the_lip ? mix(leaf_to_lip, (s - 34.5) * 10) : eye_at(s).z + keys(s, leaf_ahead)
+    let aside = s < 30 ? mix(.22, 0, smooth(leaf_lands, 21, s)) + .25 * wander(s * .35, 233) * smooth(18, 21, s) : 1.05 * smooth(350, 355, z) * smooth(369, 365.5, z)          // round the stone before the lip
+    return (river_x(z) + aside, (z < 100 ? brook_y(z) : river_y(z)) + .0040 * beetle(z) + .02 - .12 * smooth(14, 10, z), z) }          // on the pool it lies in the water, over the ledges a little above it
+  if s < leaf_spills { return on_flume(1.6 * (leaf_spills - s)) }          // with the channel's water
+  if s < 150 { return leaf_blown(s).tip }
+  let z = eye_at(leaf_goes_by).z + 1.3 + bed_runs * (s - leaf_goes_by); let x = eye_at(leaf_goes_by).x + leaf_beside + river_x(z) - river_x(eye_at(leaf_goes_by).z + 1.3); return (x, torrent_top(x, z) + .025, z)
+}
+fn leaf_size(s: float) -> float {                 // metres long. A little too large where a phone has to show it
+  if s < 40 { return mix(.088 * beetle(leaf_at(s).z), .24, smooth(30, 40, s)) + .60 * smooth(30.2, 30.6, s) * smooth(34.6, 34.2, s) }          // on the slope larger than life, or nobody sees it
+  return s > 200 ? leaf_size_cove(s) : mix(.24 + .30 * smooth(43, 46, s) * smooth(62.1, 61.2, s), leaf_mill_long, smooth(94, leaf_spills, s))          // in the wood, too: the red spot that goes before us
+}
+let leaf_beside = .35                              // metres to the right of the lens, where it goes by at 3:05.7
+let end_long = .09                                 // at the end: as large as in life
+// In the cove it is .5 m long while the camera rests 33 m away. As the camera comes nearer, the leaf gives that up with the distance, not with the time: it goes
+// down a little more slowly than we come (power .7), so in the picture it only ever grows; and it is as large as in life before one sees it well
+fn end_far(s: float) -> float {                    // how small a metre of the leaf's length is in the picture then: seen askew, off the middle, through that lens
+  let p = end_eye(s) * -1; let v = view_at(s); let a = towards(v.x * 1°, v.y * 1°); let r = norm(cross((0, 1, 0), a)); let u = cross(a, r); let z = dot(p, a); let w = end_way; let k = dot(w, a) / z
+  return tan(v.z * .5°) * z / hypot(dot(w, r) - dot(p, r) * k, dot(w, u) - dot(p, u) * k)
+}
+fn leaf_size_cove(s: float) -> float {
+  if s < 290 { return .50 }
+  let rest = end_far(290); let more = (pow(.50 / end_long, 4) - 1) * pow(end_far(s) / rest, .7 * 4) * smooth(301, 299.5, s); return end_long * pow(1 + more, .25)
+}
+// how it lies: its tip, the way from there to the stalk, where its face looks, how long; bow: how far its tip bends down, in lengths
+struct Pose { tip, way, face: vec3; long: float; bow: float = 0; fold: float = 1 }
+let hangs_by = (0, 275, 2.4)                       // the tip, and the drop on it, at the start
+let leaf_first = 5.3                               // metres, at the spring
+fn across_to(way, face: vec3) -> vec3 = norm(face - way * dot(face, way))
+fn leaf_pose(s: float) -> Pose {
+  // it reaches in from the left, nearly level: the Horn stands free above the drop. We see its lower side, the sky shines through
+  let sway = s > 60 ? 0 : (.028 * sin(360° * s / 3.9) + .012 * sin(360° * s / 1.7 + 1)) * smooth(leaf_lets_go, leaf_lets_go - 2.5, s); let loose = s - drop_falls
+  let up = loose > 0 ? .30 * (1 - cos(360° * loose / 2.0) * exp(-loose / 1.9)) * smooth(0, .25, loose) : -.05 * smooth(0, 5, s)      // the drop is gone: it springs up and trembles
+  let hang_way = norm((-.36, .20 + sway - .10 * up, .84)); let first = Pose(hangs_by + (0, up, 0), hang_way, across_to(hang_way, (.62, .72, .26 + .6 * sway)), leaf_first, .02 - .05 * up)
+  if s <= leaf_lets_go { return first }
+  if s >= leaf_spills && s < 150 { return leaf_blown(s) }
+  if s > 150 && s < 200 {                          // it lies on the flood, turns slowly, and the waves tilt it
+    let m = leaf_at(s); let a = 100° + 26° * (s - leaf_goes_by); let e = .12; let up_ = norm((torrent_top(m.x - e, m.z) - torrent_top(m.x + e, m.z), 2 * e, torrent_top(m.x, m.z - e) - torrent_top(m.x, m.z + e))); let lean = norm(up_ + norm(eye_at(s) - m) * .7); let way = across_to(lean, (sin(a), 0, cos(a)))
+    return Pose(m - way * (leaf_mill_long / 2), way, lean, leaf_mill_long, -.03, .62) }          // one side of it on a foam rim, so one sees its face
+  if s > 200 { let l = end_pose(s); return Pose(leaf_end + l.tip, l.way, l.face, l.long, l.bow, l.fold) }
+  let on_water = max(s, leaf_lands); let middle_ = leaf_at(on_water); let long = leaf_size(on_water)
+  // on the water the current turns it slowly till its tip goes ahead
+  let a = on_water < 34 ? keys(on_water, leaf_turns) + 5° * sin(on_water * .9) * smooth(20, 22, on_water) : 14° * sin(on_water * .9)
+  let ahead_ = (sin(a), 0, cos(a))
+  let nod = on_water < 40 ? -.13 + .08 * sin(on_water * 2.3) * smooth(24, 28, on_water) - (brook_y(middle_.z + .3 * long) - brook_y(middle_.z - .3 * long)) / (.6 * long) * .7 : 0
+  let last_way = norm(ahead_ * -1 + (0, nod, 0)); let last = Pose(middle_ + ahead_ * (long / 2) + (0, -nod * long / 2, 0), last_way, across_to(last_way, (.05 * sin(1.7 * on_water), 1, 0)), long, on_water < 40 ? -.13 : -.03, .62)
+  let u = s - leaf_lets_go; if u >= 5.2 { return last }
+  // it falls: the table of leaf-fall.onda. When it lies still on the water, the brook takes it over
+  let way = norm(row_at(fall_way, u * 24)); let mid = row_at(fall_middle, u * 24); let bend = mix(fall_bend, clamp(u * 24, 0, 124.9))
+  let fallen = Pose((mid.x, pool_y + mid.y, mid.z) - way * (leaf_first / 2), way, across_to(way, row_at(fall_face, u * 24)), leaf_first, .005 - .050 * bend, clamp(1 + .16 * bend, .7, 1.3))
+  let k = smooth(3.35, 5.2, u); if k <= 0 { return fallen }
+  let way_ = norm(mix(fallen.way, last.way, k)); let c = mix(fallen.tip + fallen.way * (leaf_first / 2), last.tip + last.way * (last.long / 2), k); let long_ = mix(leaf_first, last.long, k)
+  return Pose(c - way_ * (long_ / 2), way_, across_to(way_, mix(fallen.face, last.face, k)), long_, mix(fallen.bow, last.bow, k), mix(fallen.fold, last.fold, k))
+}
+// from 4:22 on its stalk is caught in the fork of the limb (drift.onda). Its tip: metres from where it hangs at the end
+let end_way = norm((.10, .30, .62))
+// So its two sides change places at 4:54.5, while the lamp shines on it and it is 12 points long. At that moment it is flat, whole and of one tone (leaf_even 0): both
+// sides are the same then, and one sees no change
+let leaf_turned = 294.5; let leaf_even = t < 290.5 || t > 299 ? 1.0 : t < leaf_turned ? smooth(294.3, 290.5, t) : smooth(294.7, 299, t)
+fn end_pose(s: float) -> Pose {
+  let freed = s - end_drop_falls; let long = leaf_size(s); let rise_ = freed < 0 ? -.02 * smooth(296, 304.6, s) : -.02 + .085 * (1 - cos(360° * freed / .25) * exp(-freed / .24)) * smooth(0, .03, freed)          // the drop bends it down; without it, it springs up, four times a second. The stalk stays where it is
+  let way = norm(end_way - (0, rise_, 0)); let first = across_to(way, (-.62, .62, .30))
+  let face = s < leaf_turned ? first : across_to(way, mix(first * -1, (.46, .80, -.40), smooth(294.6, 300.3, s)))          // from afar we see its upper side, at the end the lower one, and the air turns it to us. It must never stand edge on, or it is gone for a second: see leaf_even
+  if s >= limb_lies { return Pose(stalk_caught - way * (1.17 * long), way, face, long, .10, .42) }
+  let l = limb_lying(s); let o = limb_place(stalk_caught, l); let w = limb_place(stalk_caught + way, l) - o; return Pose(o - w * (1.17 * long), w, across_to(w, limb_place(stalk_caught + face, l) - o), long, .10, .42)
+}
+// a row of a table between its rows, without a corner
+fn row_at(rows: [vec3], x: float) -> vec3 {
+  let last = rows.count - 1; let q = clamp(x, 0, last - .001); let i = int(q); let u = q - i; let a = rows[max(i - 1, 0)]; let b = rows[i]; let c = rows[i + 1]; let d = rows[min(i + 2, last)]
+  return (b * 2 + (c - a) * u + (a * 2 - b * 5 + c * 4 - d) * (u * u) + (b * 3 - a - c * 3 + d) * (u * u * u)) * .5
+}
+let leaf_turns = [(leaf_lands, -74°), (19, -72°), (21.5, -52°), (24, -14°), (26.5, 12°), (29, 4°), (34, 0°)]
+
+// ---- the leaf itself: of a cherry. s: 0 at the tip, 1 at the stalk; u: -1 to 1 across; all in lengths of the leaf
+let leaf_shape = [(0, .001), (.035, .010), (.08, .030), (.15, .088), (.26, .190), (.40, .256), (.54, .268), (.68, .240), (.82, .172), (.93, .082), (1, .010)]
+let leaf_half: [float] = [keys(i / 128.0, leaf_shape) for i in later..=128]
+let teeth = 27.0
+let weathered = t > 262                           // what the storm and the salt have made of it
+fn leaf_rim(s, side: float) -> float {            // half its width there: teeth that point to the tip, and what a caterpillar left
+  let w = mix(leaf_half, clamp(s, 0, .9999) * 128); let k = (s * teeth + (side > 0 ? .4 : 0)) % 1
+  var rim = w + .017 * (1 - k) * smooth(0, .10, s) * smooth(1, .86, s) + .005 * ((s * teeth * 3) % 1) * smooth(.1, .2, s) * smooth(.95, .8, s)
+  if side > 0 { for b in [(.415, .034, .060), (.462, .030, .085), (.505, .032, .050)] { let d = (s - b.x) / b.y; if abs(d) < 1 { rim = min(rim, w - b.z * leaf_even * sqrt(1 - d * d)) } } }
+  if weathered && side < 0 { let d = (s - .295) / .060; if abs(d) < 1 { rim = min(rim, w - (.085 * sqrt(1 - d * d) + .010 * noise(s * 190, 3, 229)) * leaf_even) } }          // a corner is torn off
+  if side < 0 { let d = (s - .735) / .030; if abs(d) < 1 { rim = min(rim, w - .055 * leaf_even * sqrt(1 - d * d)) } }
+  return rim
+}
+let leaf_holes = [(-.105, .335, .021), (-.085, .372, .014), (.120, .640, .017)]          // x, s, radius
+fn leaf_point(l: Pose, x, s, w: float) -> vec3 {  // a place on it in the world
+  let u = x / max(w, .004); let side = norm(cross(l.way, l.face)); let n = l.face
+  let vein = (s + .72 * abs(x)) * 11; let pillow = .0060 * abs(sin(180° * vein)) * smooth(0, .035, abs(x)) * smooth(1, .7, abs(u))      // it bulges between its veins
+  let up = l.fold * (.24 * abs(x) + .55 * x * x) + pillow + .011 * sin(s * 21 + (x > 0 ? 2 : 0)) * u * u - .32 * (s - .5) * (s - .5) + .08 - l.bow * (1 - s) * (1 - s) + l.bow * .25
+  let zero = -.32 * .25 + .08 - l.bow * .75
+  return l.tip + l.way * (l.long * s) + side * (l.long * x) + n * (l.long * (up - zero) * leaf_even)
+}
+material LeafSkin 101 (face: vec3, green: float) { haze = .999; ink = red; traits = [.lifts, .local, .steady]; nib = 7; length = 12; gap = 0; outline = .55; paint = leaf_colour(face, green) }
+fn leaf_colour(face: vec3, green: float) -> colour {
+  let l = spot.local; let small_ = t > 60 ? leaf_now.long / max(spot.dist, .01) : 1; if small_ < .062 { return leaf_far(face, l, smooth(.062, .046, small_)) }
+  return leaf_near(face, green)
+}
+// small in the picture it needs few, bold signs: a dark rim, a light midrib, three side veins each way, one half lighter than the other
+fn leaf_far(face, l: vec3, k: float) -> colour {
+  let w = max(l.z, .02); let u = abs(l.x) / w; let v = (l.y + .72 * abs(l.x)) * 4.2; let off = abs(v - round(v)); let n = spot.n * (dot(spot.n, face) > 0 ? 1 : -1)
+  let shaded = spot.shadow && near_map(spot.p); let blade_ = t > 178 && t < 190 ? mix(red.half, red.lit, l.x > 0 ? .15 : .40) : mix(red.lit, crop.lit, .22 + (l.x > 0 ? .12 : -.12) * leaf_even)
+  let c = u > .80 || l.y < .05 ? mix(red.shade, red.half, .25) : abs(l.x) < .026 ? mix(rgb(1, .86, .52), foam.lit, .2) : off < .085 && u < .72 ? mix(rgb(1, .80, .42), red.lit, .22) : blade_
+  return mix(leaf_near(face, 0), shaded ? mix(c, red.shade, .35) : c * (.92 + .12 * n.y * leaf_even), k)
+}
+fn leaf_near(face: vec3, green: float) -> colour {
+  let l = spot.local; let x = l.x; let s = l.y; let w = max(l.z, .004); let a = abs(x); let u = a / w; let luck = spot.luck
+  let see = norm(spot.p - cam.o); let under = dot(face, see) > 0         // do we look at its lower side?
+  let rib = a / (.0045 + .0065 * s); let v = (s + .72 * a) * 11; let off = abs(v - round(v)) / 11 * .81; let side_vein = off / (.0024 * (1.25 - u) + .0006)
+  let net = domes(x * 58 + 60, s * 58 + 60, 220); let fine = net < .50 ? .05 : .5
+  let patch = noise(x * 13 + 9, s * 9 + 9, 222) + .4 * noise(x * 44 + 9, s * 44 + 9, 223) + .22 * luck
+  // its own colour: red, along the veins still gold, brown where something ate
+  var base = patch > .92 ? mix(red.lit, crop.lit, .40) : patch > .55 ? red.lit : mix(red.lit, red.half, .55)
+  let vein_gold = mix(rgb(1, .76, .40), sky[0], .30)
+  let gold = smooth(.022, .004, off) * smooth(1.05, .4, u) + smooth(.05, .01, a) * smooth(.1, .8, s); base = mix(base, mix(rgb(1, .60, .24), red.lit, .30), .62 * clamp(gold + .25 * luck, 0, 1))
+  base = mix(base, red.half, .45 * smooth(.62, .98, u + .15 * luck))
+  base = mix(base, mix(rgb(.36, .66, .26), leaf.lit, .30), green * (.78 + .2 * luck))
+  var eaten = 9.0; for h, i in leaf_holes { if weathered && i != 1 { continue } eaten = min(eaten, hypot(x - h.x, s - h.y) - h.z) }
+  if eaten < .008 && green < .5 { base = mix(red.shade, earth.half, .5) }
+  if weathered { base = mix(base, mix(rgb(.80, .46, .40), wood.lit, .3), .42 * smooth(.45, .85, noise(x * 9 + 30, s * 6 + 30, 230) + .2 * luck)); if u > .975 - .10 * noise(s * 46 + 20, x > 0 ? 1 : 2, 231) - .03 * luck { base = mix(base, foam.lit, .66) } else if noise(x * 150 + 40, s * 150 + 40, 233) > .83 && u > .5 { base = mix(base, foam.half, .5) } }          // faded, and salt on its rim
+  if u > .955 && !weathered { base = mix(base, red.shade, .45) }
+  // light: what comes through it from the sky behind, or what lies on it from above
+  let sunny = in_ray(spot.p) && t < 60 || t >= 60 && spot.p.y > sunline_now && sun_power > .3
+  let n = spot.n * (dot(spot.n, face) > 0 ? 1 : -1); let into = under ? max(see.y + .35, 0) * .5 + .62 : 0
+  var c = base
+  if under {
+    c = base * (.60 + .40 * into) + mix(sky[1], sun_colour, .3) * (.16 * into + (sunny ? .20 : 0)) * mix(rgb(1, .52, .30), rgb(.7, 1, .3), green)
+    if rib < 1 || side_vein < 1 && s < .97 { c = mix(c, vein_gold, rib < 1 ? .85 : .72 * (1.15 - .7 * u)) } else if fine < .10 { c = c * rgb(.84, .74, .80) }
+  } else {
+    let k = .45 * n.y + .40 * dot(n, glow_way) + .20 * luck + .10; c = k > .42 ? base : k > .2 ? mix(base, red.half, .5) : mix(base, red.shade, .55)
+    if k + .5 * luck > .74 { c = mix(c, sky[1], .30) }                    // the sky lies on its wet skin
+    if sunny { c = mix(c, sun_colour, .22) * rgb(1.12, 1.0, .85) }
+    if rib < 1 || side_vein < .9 { c = mix(c, mix(vein_gold, red.lit, .25), rib < 1 ? .75 : .55 * (1.2 - .7 * u)) } else if off < .006 { c = c * rgb(.80, .70, .82) } else if fine < .07 { c = c * rgb(.90, .82, .88) }
+  }
+  return t > 178 && t < 190 ? mix(c, red.half, .42) : c
+}
+thing leaf_band(l: Pose, green: float = 0, id: int = 12, rows: int = 108) {
+  let wide = rows > 200 ? 60 : rows > 60 ? 26 : 10; var ps: [vec3] = []; var ms: [vec3] = []
+  if !seen(l.tip + l.way * (l.long / 2), l.long * .6) { return }
+  for i in 0..=rows { let s = i / float(rows); let left = leaf_rim(s, -1); let right = leaf_rim(s, 1); let w = mix(leaf_half, clamp(s, 0, .9999) * 128)
+    for k in 0..=wide { let u = 2.0 * k / wide - 1; let x = u < 0 ? u * left : u * right; ps += [leaf_point(l, x, s, w)]; ms += [(x, s, w)] } }
+  // like mesh, but with holes
+  let row = wide + 1; let part = LeafSkin(l.face, green, id: id); var fs: [vec3] = []
+  for i in 0..rows { for k in 0..wide { let a = i * row + k; fs += [cross(ps[a + row + 1] - ps[a], ps[a + 1] - ps[a + row])] } }
+  var ns: [vec3] = []
+  for i in 0..=rows { for k in 0..=wide { var n = (0, 0, 0)
+    for a in max(i - 1, 0)..min(i + 1, rows) { for b in max(k - 1, 0)..min(k + 1, wide) { n += fs[a * wide + b] } } ns += [len(n) > 0 ? norm(n) : l.face] } }
+  for i in 0..rows { for k in 0..wide { let a = i * row + k; let b = a + 1; let c = b + row; let d = a + row; let m = (ms[a] + ms[c]) * .5; var gone = t > 290 && t < end_drop_falls && m.y < (near_drop ? .034 : .052)          // its tip is in the water: one sees it through that
+    if green < .5 || green > .8 { for h, o in leaf_holes { if weathered && o != 1 { continue } if hypot(m.x - h.x, m.y - h.y) < h.z * leaf_even * (weathered ? 1.5 * .92 + .24 * noise(m.x * 90 + 20, m.y * 90 + 20, 232) : 1) { gone = true } } }
+    if gone { continue }
+    tri(ps[a], ps[b], ps[c], ns[a], ns[b], ns[c], ms[a], ms[b], ms[c], part); tri(ps[a], ps[c], ps[d], ns[a], ns[c], ns[d], ms[a], ms[c], ms[d], part) } }
+  // the stalk, and the midrib that stands out below
+  let foot = leaf_point(l, 0, 1, .01); let side = norm(cross(l.way, l.face)); var way_: [vec3] = []; var thick: [float] = []
+  for i in 0..=22 { let s = mix(weathered ? .09 : .02, 1.0, i / 22.0); way_ += [leaf_point(l, 0, s, .05) - l.face * (l.long * .0035 * leaf_even)]; thick += [l.long * (.0012 + .0062 * s)] }
+  for i in 1..=9 { let k = i / 9.0; way_ += [foot + (l.way * (.30 * k) + (l.face * .10 + side * .05) * (k * k * leaf_even)) * l.long]; thick += [l.long * (.0072 + .003 * k * k * k)] }
+  tube(way_, thick, 6, Stalk(green > .5 ? 1 : 5, id: id + 40))
+}
+
+// ---- a tube along a way, for stalks, twigs, shells. spot.local: metres round, metres along, 0 to 1 from its foot to its tip
+thing tube(way: [vec3], thick: [float], sides: int, part: Part) {
+  var points: [vec3] = []; var marks: [vec3] = []; let last = way.count - 1; if last < 1 { return }
+  var far = 0.0; let d0 = norm(way[1] - way[0]); var right = norm(cross(abs(d0.y) > .9 ? (1, 0, 0) : (0, 1, 0), d0))
+  for p, i in way { let d = norm(way[min(i + 1, last)] - way[max(i - 1, 0)]); right = norm(right - d * dot(right, d)); let up = cross(d, right); if i > 0 { far += len(p - way[i - 1]) }
+    for k in 0..=sides { let a = 360° * k / sides; points += [p + (right * cos(a) + up * sin(a)) * thick[i]]; marks += [(a * thick[i], far, i / float(last))] } }
+  mesh(sides, points, part, marks)
+}
+// sort: 1 green, 2 red-brown, 3 dark wood, 4 pale
+material Stalk 102 (sort: int) { haze = .999; ink = wood; traits = [.lifts, .local, .soft]; nib = 7; length = 9; gap = 0; outline = .6; paint = stalk_colour(sort) }
+fn stalk_colour(sort: int) -> colour {
+  let high = .35 + .65 * spot.local.z; let k = noise(spot.local.x * 9 + 40, spot.local.y * 1.6 + 40, 224)
+  if sort == 1 { return air_small(small_light(mix(leaf.lit, crop.lit, .25), leaf.half, leaf.shade, high, 1), spot.p) }
+  if sort == 2 { return air_small(small_light(mix(red.lit, crop.lit, .42), mix(red.half, wood.lit, .45), mix(red.shade, wood.shade, .4), high, 1), spot.p) }
+  if sort == 5 { let gold = mix(rgb(1, .72, .38), sky[0], .25); return small_light(gold, mix(gold, red.lit, .45), mix(red.half, gold, .25), .55, 0) }
+  if sort == 4 { return air_small(small_light(wall.lit, mix(wall.half, crop.half, .3), wall.shade, high, 1), spot.p) }
+  return air_small(k > .62 ? small_light(mix(wood.lit, rock.lit, .4), wood.half, wood.shade, .5, 1) : small_light(wood.lit, wood.half, wood.shade * .85, .32, 1), spot.p)
+}
+
+// ---- a drop: r metres, hanging from the tip of the leaf l. The tip stands in the water and is seen through it; the water climbs a little way up
+// the leaf. grown: 0 to 1, from a bead to the long shape before it lets go; thin: 0 to 1, its neck draws out
+material Drop 19 (mid: vec3, r: float) { ink = water; traits = [.lifts, .local, .steady]; nib = 5; gap = 0; outline = .35; paint = drop_colour(mid, r) }
+material Last_drop 99 (mid: vec3, r: float) { ink = water; traits = [.lifts, .local, .steady]; nib = .8; length = 1; gap = 0; outline = .35; paint = drop_colour(mid, r) }          // seen from much nearer: finer strokes
+let drop_shape: [vec2] = [(0, 0), (.20, .018), (.39, .072), (.57, .165), (.73, .30), (.86, .47), (.95, .67), (.995, .88), (1, 1.02), (.975, 1.18)]
+let drop_fine: [vec2] = curve(drop_shape, 5 + later)
+let tip_way = norm(leaf_point(leaf_now, 0, .05, .02) - leaf_now.tip)       // the way of its last part
+thing drop(l: Pose, r, grown: float, thin: float = 0) {
+  let k = r * mix(.35, 1, grown); let shiver = near_drop ? 1.0 : 1 + .014 * sin(t * 9.5) * grown + .024 * sin(t * 6.1) * grown * grown; let w = k / shiver; let h = k * shiver
+  let draw = .70 * thin; let foot = l.tip - (0, (1.84 + draw) * h, 0); let mid = foot + (0, h, 0); let skin_ = near_drop ? drop_fine : drop_shape; let body = skin_.count; let neck = near_drop ? 40 : 18
+  // the neck: from the body up to the tip, then along the leaf; its outline is hollow
+  let a = foot + (0, 1.18 * h, 0); let b = l.tip + (0, .02 * h, 0); let c = leaf_point(l, 0, .72 * k / l.long, .02)
+  var ps: [vec3] = []; var ms: [vec3] = []; let sides = near_drop ? 96 : 40; let side = norm(cross((0, 1, 0), l.way))
+  for i in 0..body + neck {
+    let v = max(i - body + 1, 0) / float(neck); let q = skin_[min(i, body - 1)]
+    let at_ = i < body ? foot + (0, q.y * h, 0) : a * ((1 - v) * (1 - v)) + b * (2 * v * (1 - v)) + c * (v * v)
+    let up = i < body ? (0, 1, 0) : norm((b - a) * (1 - v) + (c - b) * v); let least = mix(.17, .06, thin)
+    let wide = w * (i < body ? q.x : (least + (.975 - least) * pow(1 - pow(v, 1.35), 2.0 + 1.6 * thin)) * sqrt(max(1 - pow(v, 9), 0)))
+    let across = norm(side - up * dot(side, up)); let front = cross(across, up)
+    for m in 0..=sides { let e = 360° * m / sides; ps += [at_ + (across * cos(e) + front * sin(e)) * wide]; ms += [(e * .16, i < body ? q.y : 1.18 + v, 0)] }
+  }
+  if t > 290 { mesh(sides, ps, Last_drop(mid, w, id: 1), ms) } else { mesh(sides, ps, Drop(mid, w, id: 1), ms) }
+}
+// the leaf's tip inside the water, larger than it is, as through a lens. 9: it is not there
+fn tip_in_water(p, see: vec3) -> vec2 {
+  let d = p - leaf_now.tip; let e = d - see * dot(d, see); let f = tip_way - see * dot(tip_way, see); let along = dot(e, f) / max(dot(f, f), .01); let s = along / leaf_now.long
+  if s < 0 || s > .12 { return (9, 0) } return (len(e - f * along) / leaf_now.long / (1.45 * mix(leaf_half, s * 128) + .0008), s)
+}
+// what it has taken in of the lamp as the beam went over it: it comes with the beam and stays a little
+let drop_glow = t < 290 ? 0.0 : t < 304.5 ? exp(-pow((304.5 - t) / .24, 2)) : max(exp(-(t - 304.5) / .55), 0)
+fn drop_colour(mid: vec3, r: float) -> colour {
+  let c = drop_bare(mid, r); if drop_glow < .02 { return c }
+  let q = spot.p - mid; let x = dot(q, cam.right) / r; let y = dot(q, cam.up) / r; let far = hypot(x, y); let pool = (.9 * smooth(.62, .1, hypot(x + .30, y + .66)) + .50 * smooth(.72, .98, far)) * smooth(1.0, .7, y)          // gathered below, and along its rim
+  return mix(c * mix(rgb(1, 1, 1), rgb(1.5, 1.28, 1.02), drop_glow), rgb(1, .74, .32), clamp(drop_glow * .8 * pool, 0, .8))
+}
+fn drop_bare(mid: vec3, r: float) -> colour {     // the whole world in it, bent and upside down
+  let q = spot.p - mid; let x = dot(q, cam.right) / r; let y = dot(q, cam.up) / r; let n = spot.n; let nx = dot(n, cam.right); let ny = dot(n, cam.up); let rim = hypot(nx, ny); let see = norm(spot.p - cam.o)
+  if hypot(x + .42, (y - .34) * .8) < .125 || hypot(x + .25, y - .62) < .04 { return rgb(1, .98, .94) }    // the window of the sky on its skin: one hard spark
+  if rim > .965 { return ny > .35 ? mix(water.half, sky[4], .5) : mix(foam.lit, sky[1], .35) }             // a fine line round it: darker above, light below
+  let tip_ = tip_in_water(spot.p, see); let inside_leaf = spot.id == 1 && tip_.x < 1
+  let edge = min(hypot(x, y), 1); let bend = .30 + .55 * edge * edge * edge * edge; let neck = smooth(.80, 1.25, y)
+  let flat_ = norm((cam.ahead.x, 0, cam.ahead.z)); let up = .078 - min(y, 1) * bend * .80; let way = norm(flat_ - cam.right * (clamp(x, -1, 1) * bend - .015) + (0, up, 0))
+  var c = sky[2]
+  if t > 60 { let low = .335 - (clamp(y, -1, 1) + .92) * .20; c = night_seen(norm(flat_ - cam.right * (x * .16) + (0, low, 0)), x * .16, low) }
+  else if up < 0 {                                // the land and the spring hang from above
+    c = up > -.05 ? mix(leaf.shade, haze, .30) : up > -.20 - .02 * sin(9 * x) ? mix(mix(seen_far((way.x, -way.y, way.z), 0), water.lit, .30), sky[2], .15) : mix(mix(leaf.half, water.half, .55), sky[3], .20) }
+  else { c = seen_far(way, .2 * spot.luck); c = edge > .92 ? mix(c, sky[4], .28) : mix(c, rgb(1, .95, .90), .14) }
+  c = mix(c, mix(sky[2], water.lit, .5), .75 * neck)          // where it is thin one sees straight through: as light as the air behind it
+  if inside_leaf { c = mix(tip_.x < .22 ? mix(rgb(1, .76, .40), sky[0], .30) : tip_.x > .84 ? red.half : red.lit, c, .16) }
+  return c
+}
+// at the end of the film: the tower of the light, upside down, its lamp a spark
+fn night_seen(way: vec3, x, up: float) -> colour {  // x to the side, up: 0 the water at our feet, .07 the sand, .19 the hill's edge, .315 the lamp
+  let lx = x + .012; let a = abs(lx); let lamp = hypot(lx, up - .312); let lit_ = beam_on(leaf_end); let k = spot.luck
+  if up > .190 && up < .300 && a < .0165 - .055 * (up - .19) { if abs(lx + .001) < .0014 && (abs(up - .222) < .0022 || abs(up - .272) < .0022) { return wall.shade } return up > .232 && up < .258 ? (lx > .003 ? red.half : red.lit) : lx > .004 ? mix(wall.shade, haze, .15) : wall.lit }
+  if up >= .296 && up < .302 && a < .017 { return wall.shade } if up > .324 && up < .340 && a < .9 * (.340 - up) { return mix(red.shade, haze, .15) }          // gallery and roof
+  if up > .300 && up < .326 && a < .0135 && lamp > .0075 && (a > .0115 || abs(lx) < .0012 || up < .3035 || up > .3225) { return red.shade }          // the iron of its lantern
+  if lamp < .012 + .010 * lit_ { return rgb(1, .96, .80) }
+  if up > .190 && up < .200 && a < .021 { return mix(rock.half, sky[1], .2) }          // the rock it stands on
+  if up > .191 && up < .2005 && abs(lx + .052) < .017 { return up > .1965 ? red.half : abs(lx + .056) < .0016 && up < .195 ? rgb(1, .84, .50) : wall.shade }          // the keeper's house
+  let base = up > .19 - .9 * x * x + .006 * sin(40 * x) ? mix(sky_at((way.x, way.y * .4, way.z)), sky[1], .10) : up > .085 ? mix(leaf.shade, haze, .10 + .5 * smooth(.14, .19, up)) : up > .070 ? mix(rock.half, sky[1], .20) : up > .040 ? mix(rgb(.36, .35, .60), sky[1], .25) : mix(water.half, sky[1], .15)
+  if up > .032 && up < .040 + .006 * sin(55 * x) { return mix(foam.half, foam.lit, .5) }                                // the edge of the sea
+  if up > .20 { let i = int(floor(x / .0125 + 40)); let j = int(floor(up / .0125)); let q = ((i - 40 + .2 + .6 * rnd(i, j, 940)) * .0125, (j + .2 + .6 * rnd(i, j, 941)) * .0125); if rnd(i, j, 942) > .62 && hypot(x - q.x, up - q.y) < .0014 + .0012 * rnd(i, j, 943) { return foam.lit } }          // its stars
+  let halo = smooth(.075, .012, lamp) * (.55 + .30 * lit_) + .10 * k * smooth(.08, .03, lamp); return halo > .02 ? mix(base, rgb(1, .86, .56), clamp(halo, 0, .8)) : base
+}
+// it hangs until gone is 0, then falls, slower at the spring, for there we are as small as a beetle
+// the last drop as it falls, seen from very near: rounder than lump() can make it
+thing ball_of_water(c: vec3, r, squash_: float) {
+  var ps: [vec3] = []; for i in 0..=48 { for k in 0..=96 { let a = 360° * k / 96.0; let b = 180° * i / 48.0; ps += [c + (r * sin(b) * cos(a), -r * squash_ * cos(b), r * sin(b) * sin(a))] } }
+  mesh(96, ps, Last_drop(c, r, id: 2))
+}
+let end_drop = .0034                               // metres: as large as a drop can grow on a leaf's tip
+thing hanging_drop(l: Pose, r, grown, gone, pull: float) {
+  let p = gone < 0 ? l.tip : pose_at(t - gone).tip; let fine_ = near_drop; let near_ = clamp(1 + gone / (fine_ ? .08 : .85), 0, 1)
+  if gone < 0 { drop(l, r, grown, near_ * near_ * near_) }
+  else { if gone < (fine_ ? .48 : drop_time) { let wobble = fine_ ? .22 * cos(gone * 121) * exp(-gone * 6) : .22 * cos(gone * 9.5) * exp(-gone * .7)            // round now, it swings between long and flat
+    let c = p - (0, 1.62 * r + pull / 2 * gone * gone, 0); if fine_ { ball_of_water(c, r * .97 * (1 - .3 * wobble), 1.05 + wobble) } else { lump(c, r * .97 * (1 - .3 * wobble), Drop(c, r, id: 2), squash: 1.05 + wobble, around: 32, down: 22) }
+    let late = fine_ ? .005 : .04; if gone > late { let c2 = p - (0, .55 * r + pull / 2 * (gone - late) * (gone - late), 0); lump(c2, .12 * r, fine_ ? Last_drop(c2, .12 * r, id: 3) : Drop(c2, .12 * r, id: 3), around: 14, down: 10) } }
+    drop(l, r * .62, .10 * smooth(.02, .3, gone), .8 * exp(-gone * (fine_ ? 60 : 9))) }            // what stays on the leaf draws back up
+}
+
+// ---- dew on the leaf: beads of many sizes along its teeth and on its face. (across -1 to 1, along, radius in lengths, second it falls)
+let dew: [vec4] = [i < 30 ? (i % 2 == 0 ? .985 : -.985, .06 + .88 * rnd(i, 1, 225), .0045 + .0085 * pow(rnd(i, 2, 225), 2.2), i % 3 == 0 ? leaf_lets_go + .04 + .9 * rnd(i, 3, 225) : i % 7 == 1 ? 5.04 + .2 * rnd(i, 3, 225) : 999)
+  : (1.7 * rnd(i, 4, 225) - .85, .10 + .8 * rnd(i, 5, 225), .004 + .009 * pow(rnd(i, 6, 225), 2), i % 4 == 0 ? leaf_lets_go + 1.1 + .9 * rnd(i, 3, 225) : 999) for i in 0..64]
+material Bead 103 (on: colour) { ink = water; traits = [.lifts, .local, .steady]; nib = 4; gap = 0; outline = .5; paint = bead_colour(on) }
+fn bead_colour(on: colour) -> colour {            // light above, what lies under it below, one spark
+  let n = spot.n; let x = dot(n, cam.right); let y = dot(n, cam.up)
+  if hypot(x + .34, y - .42) < .24 { return rgb(1, .98, .93) }
+  if hypot(x, y) > .90 { return y < 0 ? mix(sky[0], foam.lit, .4) : mix(on, water.shade, .6) }
+  return y > .28 ? mix(on, water.shade, .45) : y > -.25 ? mix(on, sky[2], .45) : in_ray(spot.p) ? mix(sun_colour, sky[0], .3) : mix(sky[0], sky[1], .4)
+}
+thing dew_on(l: Pose) {
+  for d, i in dew { let s = d.y; let w = mix(leaf_half, s * 128); let x = d.x * (d.x > 0 ? leaf_rim(s, 1) : leaf_rim(s, -1)); let r = d.z * l.long; let gone = t - d.w; let hangs = i < 30
+    if gone < 0 { if t > leaf_lands && hangs { continue } lump(leaf_point(l, x, s, w) + (hangs ? (0, -.65 * r, 0) : l.face * (.45 * r)), r, Bead(mix(red.half, red.lit, .4), id: 2000 + i), squash: hangs ? 1.2 : .8, around: 14, down: 10) }
+    else { let at_ = leaf_pose(d.w); let p = leaf_point(at_, x, s, w) - (0, 4.905 * gone * gone, 0); if p.y > pool_y { lump(p, r, Bead(sky[2], id: 2000 + i), squash: 1.15, around: 12, down: 8) } } }
+}
+// what a thing throws up when it meets the spring: a crown of drops
+thing splash_at(p: vec3, from, large: float) {
+  let age = t - from; if age < 0 || age > 1.3 { return }          // drops thrown up at 1.5 to 3.2 m/s (20 to 40 cm/s in life) that fall with 9.81 m/s²
+  for i in 0..22 { let a = 360° * (i + .5 * rnd(i, 1, 226)) / 22; let up = (1.5 + 1.7 * rnd(i, 2, 226)) * large; let out = (.7 + .5 * rnd(i, 3, 226)) * large; let y = up * age - 4.905 * age * age; if y < 0 { continue }
+    lump(p + (cos(a) * (.2 * large + out * age), y, sin(a) * (.2 * large + out * age)), .055 * large * (.6 + rnd(i, 4, 226)), Bead(sky[2], id: (from < 10 ? 2100 : 2130) + i), around: 8, down: 6) }
+}
+
+thing spring_still() { moss_still() }
+thing spring_now() {
+  if t < 64 || t > 94 && t < 112 || t > 178 && t < 188 || t > 262 { let l = t > 294 ? leaf_now : leaf_pose(t); leaf_band(l, rows: t > 299 ? 405 : t < 34 || t > 290 ? 108 : 27); if t < 33 { dew_on(l) } }
+  if t < 34 {
+    if t < leaf_lets_go { hanging_drop(leaf_now, .285, smooth(-3, 4.3, t), t - drop_falls, 9.81) }
+    if t >= leaf_lets_go && t < leaf_lets_go + 1.7 { let g = t - leaf_lets_go; let at_ = leaf_pose(leaf_lets_go).tip - (0, .10 + 4.905 * g * g, 0); if at_.y > pool_y { lump(at_, .062, Bead(sky[2], id: 2150), squash: 1.2, around: 14, down: 10) } }
+    splash_at((0, pool_y, 2.4), drop_falls + drop_time, 1.4); splash_at(leaf_edge, leaf_lands, .7)
+    moss_now()
+  }
+  if t > 292 { hanging_drop(leaf_now, end_drop * far_times, smooth(293, 302.5, t) + .10 * smooth(303.9, 304.7, t), t - end_drop_falls, 9.81 * far_times) }
+}
+
+// for whoever changes the leaf's way: metres between the leaf and the next stone, spore stalk or land. onda ask "leaf_gap(t)" 0:13-0:31
+fn leaf_gap(s: float) -> float {
+  let l = leaf_pose(s); var least = 99.0
+  for i in 0..=12 { for k in -1..=1 { let v = i / 12.0; let p = leaf_point(l, k * mix(leaf_half, min(v, .999) * 128), v, .1)
+    least = min(least, p.y - moss_y(p.x, p.z)); for b in spring_stones { least = min(least, len((p - b.p) * 1.0) - b.r * 1.05) }
+    for q in setae { let u = clamp((p.y - q.foot.y) / q.tall, 0, 1); let c = q.foot + (0, q.tall * u, 0) + (cos(q.way), 0, sin(q.way)) * (q.tall * q.lean * u * u); least = min(least, len(p - c)) } } }
+  return least
+}

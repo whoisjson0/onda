@@ -1,0 +1,72 @@
+// known_late.onda: what only the running film knows, for the engine answers placed(): lets of the top and
+// values of materials, several of each, with a block or a list. The film stops if a let is not what it should
+// be; a value of a material is the number behind it: tests/language.sh draws the film with that, too.
+film "Known late" { }
+ink a
+look day {
+  a 1 .9 .8 | .6 .5 .6 | .3 .3 .5
+  sky 1 .9 .6 | 1 .8 .6 | .9 .8 .7 | .6 .8 .9 | .3 .7 .9 | .2 .5 .9 | .1 .4 .8
+  sun 1 1 .8; haze .6 .7 .9; under .9 .4 .2
+}
+fn late(k: float) -> float = placed((k, 0, 0)).x
+fn some(k: int) -> [int] = [int(late(k)), k]
+fn more(k: int) -> [int] = [int(late(k + 1)), k, k]
+fn wide(k: int) -> float { let all = some(k); return all[0] + all.count * .5 }
+
+// The ground asks for twice and ninth, and these for row and first. mid_row() and placed() do not ask the
+// ground, so row and first come before all that. In the film itself row and twice are known beforehand, but
+// not in the live window, where their numbers can be turned.
+let row = mid_row(3.5, 2)
+let twice = row * 2
+ground { fn height(x, z: float) -> float = twice + ninth - 7 }
+material Ground 3 { ink = a; gap = 0 }
+
+let first = {
+  var all: [int] = []
+  for i in 0..3 { all += some(i) }
+  return all
+}
+let second = {
+  var all: [int] = []
+  for i in 0..3 { if i == 2 { return all }; all += more(i) }
+  return all
+}
+let third = [i + some(i)[0] for i in 0..3]
+let fourth = [i * more(i)[1] * .5 for i in 0..3]
+let fifth = ["{i}{more(i)[0]}" for i in 0..3]
+let sixth = {
+  for x in first { if x > 1 { return "{wide(x)}" } }
+  return "none"
+}
+let seventh = late(1) > 0 ? some(4) : more(4)
+let eighth = some(5)[0] + more(5).count
+let ninth = first[5] * .5
+
+material Left 1 {
+  ink = a
+  nib = { for x in third { if x > 1 { return x * .5 } } return 9 } // = 1
+  gap = { for x in fourth { if x > 1 { return x * .1 } } return 9 } // = .2
+}
+material Right 2 {
+  ink = a
+  nib = { for x in fourth { if x > .4 { return x * 2 } } return 9 } // = 1
+  length = { let all = some(3); for x in all { if x > 2 { return x * .4 } } return 9 } // = 1.2
+}
+
+fn sure(good: bool, what: text) { if !good { stop("wrong: {what}") } }
+fn shown(all: [int]) -> text = join(["{x}" for x in all], " ")
+world {
+  sure(row == 3 && twice == 6, "row is {row}, and twice is {twice}")
+  sure(shown(first) == "0 0 1 1 2 2", "first is {shown(first)}")
+  sure(shown(second) == "1 0 0 2 1 1", "second is {shown(second)}")
+  sure(shown(third) == "0 2 4", "third is {shown(third)}")
+  sure(join(["{x}" for x in fourth], " ") == "0 0.5 2", "fourth is {join(["{x}" for x in fourth], " ")}")
+  sure(join(fifth, " ") == "01 12 23", "fifth is {join(fifth, " ")}")
+  sure(sixth == "3", "sixth is {sixth}")
+  sure(shown(seventh) == "4 4", "seventh is {shown(seventh)}")
+  sure(eighth == 8, "eighth is {eighth}")
+  sure(ninth == 1, "ninth is {ninth}")
+  box((-1, 1, 0), (.8, 1, .8), Left())
+  box((1, 1, 0), (.8, 1, .8), Right())
+}
+shot "One" 1s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }

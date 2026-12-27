@@ -1,0 +1,116 @@
+// live.onda: onda live: what the window of onda play shows, for somebody who does not sit before it. The
+// window's side, and what the two say to each other: cli/window.m, "onda live".
+use system
+
+struct Fact { name: text; words: [text] }
+fn facts_of(answer: text) -> [Fact] {
+  var all: [Fact] = []
+  for line in split(answer, line_break) {
+    if line == "" { continue }
+    let words = split(line, tab)
+    all += [Fact(words[0], words[1..words.count])]
+  }
+  return all
+}
+fn words_of(facts: [Fact], name: text, count: int) -> [text] {         // so many, or none at all
+  for f in facts { if f.name == name && f.words.count == count { return f.words } }
+  return []
+}
+fn clock_in(hundredths: text) -> text = clock_of(long(max(0, whole_number(hundredths, 2000000000))))
+fn turned_from(before, now: text) -> text = before == now ? now : "{before} -> {now}"
+
+fn sentence(facts: [Fact]) -> text {
+  let film = words_of(facts, "film", 1); let moment = words_of(facts, "moment", 2)
+  let clock = words_of(facts, "clock", 2); let w = words_of(facts, "number", 6)
+  let camera = words_of(facts, "camera", 2)
+  var s = film.count == 0 ? "The film" : film[0]
+  if moment.count == 0 { s += " is being built, and nothing is shown yet" }
+    else {
+      s += ", {clock_in(moment[0])} of {clock_in(moment[1])}, "
+      s += clock.count > 0 && clock[0] == "runs" ? "runs" : "stands still"
+    }
+  if w.count > 0 { s += "; in the hand: {w[0]}:{w[1]}, {turned_from(w[3], w[4])}, {w[5]}" }
+  if camera.count > 0 && camera[0] == "hand" { s += "; the camera is in the hand" }
+  if words_of(facts, "error", 1).count > 0 { s += "; there is a mistake" }
+  return "{s}."
+}
+
+let pass_names = ["model", "colour", "marks", "finished"]
+fn tell_facts(facts: [Fact]) {                          // always the same words in the same order
+  let shot = words_of(facts, "shot", 3); let moment = words_of(facts, "moment", 2)
+  let stage = words_of(facts, "pass", 1); let camera = words_of(facts, "camera", 2)
+  let w = words_of(facts, "number", 6); let click = words_of(facts, "click", 3)
+  let error = words_of(facts, "error", 1); let n = stage.count == 0 ? 0 : whole_number(stage[0], 4)
+  let film = join(words_of(facts, "film", 1), ""); let save = join(words_of(facts, "save", 1), "")
+  let clock = join([c for c in words_of(facts, "clock", 2) if c != ""], ", ")
+  let start = "camera = "                         // in Onda; what follows can stand in any shot
+  var line = "not known"
+  if camera.count > 0 {
+    line = is_at(camera[1], 0, start) ? part(camera[1], start.count, camera[1].count) : camera[1]
+  }
+  say("film     {film}")
+  say(shot.count == 0 ? "shot     none yet" : "shot     {shot[0]} of {shot[1]}, {shot[2]}")
+  say(moment.count == 0 ? "moment   none yet" : "moment   {clock_in(moment[0])} of {clock_in(moment[1])}")
+  say("clock    {clock}")
+  say(n < 1 ? "pass     not known" : "pass     {n}, {pass_names[n - 1]}")
+  say("size     {join(words_of(facts, "size", 2), "x")}")
+  say("camera   {line}")
+  say(camera.count > 0 && camera[0] == "hand" ? "view     turned by hand" : "view     the film's")
+  say(w.count == 0 ? "number   none in the hand" :
+    "number   {w[0]}:{w[1]}  {w[2]}  {turned_from(w[3], w[4])}, {w[5]}")
+  say(click.count == 0 ? "click    none" : "click    {click[0]},{click[1]} at {clock_in(click[2])}")
+  say("seen     {seen_in_words(facts)}")
+  say("save     {save}")
+  say(error.count == 0 ? "error    none" : "error    {error[0]}")
+}
+
+fn seen_in_words(facts: [Fact]) -> text {         // what lies where they clicked
+  let there = [Fact(f.words[0], f.words[1..f.words.count]) for f in facts if f.name == "there"]
+  if there.count == 0 { return "not known" }
+  return there[0].name == "error" ? join(there[0].words, " ") : place_in_words(there)
+}
+
+fn tell_changes(facts: [Fact]) {
+  let changes = [f.words for f in facts if f.name == "change" && f.words.count == 8]
+  let opened = join(words_of(facts, "opened", 1), ""); let n = changes.count
+  let what = n == 0 ? "nothing was changed" : n == 1 ? "1 change" : "{n} changes"
+  say("{what} since the window was opened at {opened}")
+  for w in changes {                              // time, by whom, taken back?, file, line, name, from, to
+    if w[4] == "0" { say("{w[0]}  {w[3]}  saved"); continue }
+    let who = w[1] == "hand" ? "by hand" : "saved"; let end = w[2] == "" ? "" : ", taken back"
+    say("{w[0]}  {w[3]}:{w[4]}  {w[5]}  {w[6]} -> {w[7]}  {who}{end}")
+  }
+}
+
+fn picture_name(name: text) -> text {             // as the window takes it: without out/ and .png
+  var s = is_at(name, 0, "./") ? part(name, 2, name.count) : name
+  if is_at(s, 0, "out/") { s = part(s, 4, s.count) }
+  if ends_with(s, ".png") { s = part(s, 0, s.count - 4) }
+  for i in 0..s.count {
+    if s[i] == slash { wrong_use("the window writes only into out/. Give a name without another folder") }
+    if s[i] < space || s[i] == 127 { wrong_use("a name cannot hold a control character") }
+  }
+  if s == "" || s.count > 200 || s[0] in [dot, dash] { wrong_use("\"{name}\" is no name for a picture") }
+  return s
+}
+
+export fn ask_live() {
+  let asked = asked_live(); let word = asked.word; var order = word
+  if word == "" { order = "state" }
+    else if word == "go" { order = "go\t{asked.microseconds}" }
+    else if word == "go on" { order = "play" }
+    else if asked.name != "" { order = "picture\t{picture_name(asked.name)}" }
+  let answer = ask_window(order) else why {
+    if why != "" { give_up("the window cannot be asked: {why}") }
+    let no = "no window shows this film"
+    no_window(is_mac() ? "{no}; `onda play` opens one" : "{no}: onda play needs a Mac")
+    return
+  }
+  let facts = facts_of(answer); let no = words_of(facts, "no", 1)
+  if no.count > 0 { give_up("not done: {no[0]}") }
+  if word == "changes" { tell_changes(facts); return }
+  let saved = words_of(facts, "saved", 1)
+  if saved.count > 0 { say("done: {shown(saved[0])}") }
+  say(sentence(facts))
+  if word == "" { tell_facts(facts) }
+}

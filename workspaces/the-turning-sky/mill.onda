@@ -1,0 +1,234 @@
+// The mill: it turns, it sways, and with the gust of 1:22.7 it goes. How it breaks is worked out once, beforehand, as bodies
+// with weight: `end`, one state for each picture. Places on the tower are (downwind, up, north) from the middle of its foot.
+let mill_foot = at_home(19.2, 0, -.6)
+let mill_sway = swung(19, -1, 15, .12, 111, .7); let mill_tail = swung(19, -1, 5.2, .10, 112, 1.3)
+fn mill_turned_made() -> [vec2] {                   // degrees the wheel has gone (backwards: so its vanes stand to the wind), and how fast it goes: for each picture
+  var all: [vec2] = []; var a = 0.0; var v = 6.0; let d = 1 / 96.0
+  for k in 0..11360 { if k % 4 == 0 { all += [(a, v)] } let w = abs(wind_at(17, -1, begins + k * d)); let goal = 26 * w; v += d * (goal - v) / (goal > v ? .8 : 2.5); a -= d * v }
+  return all
+}
+let mill_turned = mill_turned_made()
+fn turned_at(time: float) -> vec2 = mill_turned[int(clamp((time - begins) * 24 + .01, 0, 2838))]
+// its tail swings behind it: before a breeze, round when the wind turns towards the storm, back with the first gust
+fn yaw_at(time: float) -> float = keys(time, [(-76, -34°), (-39, -34°), (-30, 146°), (-3, 146°), (first + .3, 146°), (first + 1.1, -52°), (first + 1.8, -40°), (50, -40°)])
+  + 34° * (kept(mill_tail, time) - .8 * smooth(3, 4, time) * smooth(30, 22, time)) + 4° * wander((time + 75) * .4, 3)
+let vanes_go = [99, 6.35, 99, 6.7, 99, 99, 7.05, 99, 99, 99, 99, 99, 99, 99]         // after the gust of 1:20.3, one after the other; 99: with the mill
+fn vane_goes(i: int) -> float = vanes_go[i]
+
+// ---- the end, worked out: two bodies, tower and wheel, 960 steps a second
+struct Body { p, v, l, x, y, z: vec3 }              // its middle, its speed, its turning (angular momentum), its three axes
+struct Bulk { mass: float; mid, a, b, c: vec3 }     // its middle in its own places; a, b, c: the inverse of its inertia
+struct Moment { tower, wheel: Body; bend: vec2; yaw: float; free: bool; torn: [bool; 4] }
+struct End { all: [Moment]; tore: [float; 4]; struck: float }
+let end_from = 6.0; let end_to = 11.5
+let breaks_at = [1.05, 1.35, .85, 1.2]              // how high each leg breaks
+fn leg_at(i: int, h: float) -> vec3 { let out = mix(1.7, .22, h / 11.2); return (i in [0, 3] ? -out : out, h, i < 2 ? -out : out) }     // 0 and 3 stand to windward
+struct Weight { p: vec3; m: float }
+fn bulk_of(ps: [Weight]) -> Bulk {
+  let mass = sum([q.m for q in ps]); var mid = (0.0, 0, 0)
+  for q in ps { mid += q.p * (q.m / mass) }
+  var a = (0.0, 0, 0); var b = (0.0, 0, 0); var c = (0.0, 0, 0)
+  for q in ps { let r = q.p - mid; let rr = dot(r, r) + .05; a += ((rr, 0, 0) - r * r.x) * q.m; b += ((0, rr, 0) - r * r.y) * q.m; c += ((0, 0, rr) - r * r.z) * q.m }
+  let det = dot(a, cross(b, c)); return Bulk(mass, mid, cross(b, c) / det, cross(c, a) / det, cross(a, b) / det)
+}
+fn tower_made() -> [Weight] = [Weight(leg_at(i % 4, i < 4 ? breaks_at[i] : 2.8 * div(i, 4)), 14) for i in 0..20] + [Weight((0, 11.9, 0), 90), Weight((1.6, 11.9, -1.2), 25)]
+let tower_weights = tower_made()
+let tower_full = bulk_of(tower_weights + [Weight((-.6, 11.9, .5), 90)]); let tower_bare = bulk_of(tower_weights)
+let wheel_bulk = Bulk(90, (0, 0, 0), (1 / 150.0, 0, 0), (0, 1 / 150.0, 0), (0, 0, 1 / 280.0))          // z: its axle
+fn in_world(b: Body, q: vec3) -> vec3 = b.x * q.x + b.y * q.y + b.z * q.z
+fn in_body(b: Body, q: vec3) -> vec3 = (dot(q, b.x), dot(q, b.y), dot(q, b.z))
+fn spinning(b: Body, k: Bulk) -> vec3 { let l = in_body(b, b.l); return in_world(b, k.a * l.x + k.b * l.y + k.c * l.z) }
+fn spun_up(b: Body, k: Bulk, w: vec3) -> vec3 {     // the other way round: the turning that belongs to the speed w
+  let q = in_body(b, w); let det = dot(k.a, cross(k.b, k.c))
+  return in_world(b, (dot(q, cross(k.b, k.c)), dot(q, cross(k.c, k.a)), dot(q, cross(k.a, k.b))) / det)
+}
+fn moved(b: Body, force, twist: vec3, k: Bulk, d: float) -> Body {
+  let v = b.v + (force / k.mass - (0, 9.81, 0)) * d; let l = b.l + twist * d; let w = spinning(Body(b.p, v, l, b.x, b.y, b.z), k)
+  let x = norm(b.x + cross(w, b.x) * d); let near = b.y + cross(w, b.y) * d; let y = norm(near - x * dot(near, x))
+  return Body(b.p + v * d, v, l, x, y, cross(x, y))
+}
+fn ground_push(p, v: vec3, stiff, soft: float) -> vec3 {      // a hard spring with friction
+  let deep = height(p.x, p.z) + .04 - p.y; if deep <= 0 { return (0, 0, 0) }
+  let up = max(stiff * deep - soft * v.y, 0); let along = (v.x, 0, v.z)
+  return (0, up, 0) - along * min(.65 * up / (len(along) + .01), 4000)
+}
+fn bent(q: vec3, bend: vec2) -> vec3 {              // the head end folded over, from 7.5 m up
+  let d = q.y - 7.5; if d <= 0 { return q }
+  let k = d / sqrt(1 + dot(bend, bend)); return (q.x + bend.x * k, 7.5 + k, q.z + bend.y * k)
+}
+fn air(p: vec3, w: float) -> vec3 { let low = smooth(-1, 7, p.y); return east * (w * mix(.7, 1, low)) + (0, w * .15 * (1 - low), 0) }     // weaker near the ground, and it gets under things
+fn end_made(lift, lift_front, bounce, swing, rise: float) -> End {
+  let d = 1 / 960.0; var k = tower_full
+  var b = Body(at_home(19.2 + k.mid.x, k.mid.y, -.6 + k.mid.z), (0, 0, 0), (0, 0, 0), east, (0, 1, 0), north)
+  var wheel = b; var bend = (0.0, 0); var free = false; var torn: [bool; 4] = [false, false, false, false]; var tore: [float; 4] = [99.0, 99, 99, 99]; var struck = 99.0
+  var yaw = 0.0; var yaw_pace = 0.0; var all: [Moment] = []
+  for n in 0..int((end_to - end_from) * 960) {
+    let time = end_from + n * d
+    if n % 40 == 0 { all += [Moment(b, wheel, bend, yaw, free, torn)] }
+    let w = spinning(b, k); let wind = wind_at(downwind(b.p), aside(b.p), time)
+    var f = (0.0, 0, 0); var tw = (0.0, 0, 0)
+    // the legs: each holds up to a certain pull. The far one to windward was worked loose by the gusts before, the near one gives when it is alone
+    for i in 0..4 {
+      if torn[i] { continue }
+      let q = leg_at(i, breaks_at[i]); let r = in_world(b, q - k.mid); let v = b.v + cross(w, r); let loose = i == 0 && torn[3]
+      let pull = (at_home(19.2 + q.x, q.y, -.6 + q.z) - b.p - r) * (loose ? 9e4 : 1.2e6) - v * (loose ? 3500 : 9000)
+      let holds = i == 3 ? mix(60e3, 6e3, clamp((time - 6.8) / .3, 0, 1)) : i == 0 ? mix(60e3, 8e3, clamp((time - 7.3) / .3, 0, 1)) : 1e9
+      if -pull.y > holds || i == 1 && b.y.y < .30 || i == 2 && b.y.y < .20 { torn[i] = true; tore[i] = time; continue }
+      f += pull; tw += cross(r, pull)
+    }
+    var knock = (0.0, 0, 0)                         // wind and ground on the lattice
+    for g, i in tower_weights {
+      let r = in_world(b, bent(g.p, bend) - k.mid); let v = b.v + cross(w, r); let p = b.p + r
+      // once it is loose it takes the wind like a slanting plate: it is lifted, most at the end that meets the wind
+      let u = air(p, wind) + (0, free ? rise * wind : 0, 0) - v; let slant = u - b.y * dot(u, b.y); let ahead = 1 - lift_front * dot(r, east) / 6
+      let blow = u * (.6 * .42 * len(u) * (free ? .5 : 1)) + (free ? slant * (.6 * .42 * lift * len(u) * max(ahead, 0)) : (0, 0, 0)); let under = torn[1] && torn[2] || i > 15 ? ground_push(p, v, 9e4, 2200) : (0, 0, 0)
+      if i > 15 { knock += under }
+      f += blow + under; tw += cross(r, blow + under)
+    }
+    let over = len(knock) - 12e3
+    if over > 0 { let way = norm(knock); bend += (dot(way, b.x), dot(way, b.z)) * (over * d * .00045); if len(bend) > .8 { bend = bend * (.8 / len(bend)) } }
+    if !free {                                      // the wheel is still on: wind, and its rim on the ground
+      // the head turns on its bearing: as the tower leans, the heavy wheel swings round to the lower side
+      let yn = yaw_at(time) + yaw; let away = b.x * cos(yn) + b.z * sin(yn); let side = cross(b.y, away)
+      if torn[0] { yaw_pace += d * (-swing * side.y - .3 * yaw_pace); yaw += d * yaw_pace }
+      let hub = b.p + in_world(b, bent((0, 11.9, 0), bend) - k.mid); let o = hub - away * .8; let r = o - b.p; let v = b.v + cross(w, r)
+      let u = dot(air(o, wind) - v, away); let blow = away * (.6 * 15 * u * abs(u)); f += blow; tw += cross(r, blow)
+      let turn = turned_at(time).x * 1°; let pace = turned_at(time).y * -1°; let axle = cross(b.y, side); var hit = 0.0
+      for j in 0..14 {
+        let a = turn + 360° * j / 14; let e = (side * sin(a) + b.y * cos(a)) * 2.5
+        let push = ground_push(o + e, v + cross(w + axle * pace, e), 5e4, 500); hit += len(push); f += push; tw += cross(r + e, push)
+      }
+      if hit > 9e3 || hub.y < 1.2 {
+        free = true; struck = time; let e1 = side * sin(turn) + b.y * cos(turn)
+        wheel = Body(o, v, (0, 0, 0), e1, cross(axle, e1), axle); wheel.l = spun_up(wheel, wheel_bulk, w + axle * pace)
+        let step = in_world(b, tower_bare.mid - k.mid); b.v += cross(w, step); b.p += step; k = tower_bare; b.l = spun_up(b, k, w)
+        continue
+      }
+    } else {
+      let ww = spinning(wheel, wheel_bulk); let blows = wind_at(downwind(wheel.p), aside(wheel.p), time); var g = (0.0, 0, 0); var gt = (0.0, 0, 0)
+      for j in 0..14 {
+        let a = 360° * j / 14; let e = (wheel.x * cos(a) + wheel.y * sin(a)) * 2.5
+        let push = ground_push(wheel.p + e, wheel.v + cross(ww, e), 5e4, bounce); let u = air(wheel.p + e * .6, blows) - wheel.v - cross(ww, e * .6)
+        let through = dot(u, wheel.z); let blow = wheel.z * (.6 * .85 * through * abs(through)) + (u - wheel.z * through) * (.6 * .10 * len(u))
+        g += push + blow; gt += cross(e, push) + cross(e * .6, blow)
+      }
+      wheel = moved(wheel, g, gt, wheel_bulk, d)
+    }
+    b = moved(b, f, tw, k, d)
+  }
+  return End(all, tore, struck)
+}
+let end = end_made(11, 2, 100, 3.5, .12)
+// what bursts off when the head strikes: struts and vanes, each on its way with the wind
+struct Bit { strut: bool; n: int; p, v: vec3 }
+let bits_lost = [(1, 6), (1, 11), (1, 14), (1, 27), (1, 22), (1, 31), (1, 15), (0, 1 + 1), (0, 4), (0, 9), (0, 13)]       // (1, which strut) or (0, which vane)
+fn at_strike() -> Moment = end.all[int(clamp(ceil((end.struck - end_from) * 24), 0, end.all.count - 1))]
+fn bit_ways_made() -> [vec3] {                      // 44 pictures for each
+  var all: [vec3] = []; let d = 1 / 96.0; let m = at_strike(); let b = m.tower; let w = spinning(b, tower_bare)
+  for q, i in bits_lost {
+    let from = q.x > .5 ? in_world(b, bent((.6 * (rnd(i, 1, 351) - .5), 7.5 + 3.5 * rnd(i, 2, 351), .6 * (rnd(i, 3, 351) - .5)), m.bend) - tower_bare.mid) : m.wheel.p - b.p + (m.wheel.x * cos(2.1 * i) + m.wheel.y * sin(2.1 * i)) * 1.6
+    var p = b.p + from; var v = b.v + cross(w, from) + (0, 5 + 5 * rnd(i, 4, 351), 0) + north * (9 * (rnd(i, 5, 351) - .5)) + east * (4 * rnd(i, 6, 351))
+    for k in 0..176 {
+      if k % 4 == 0 { all += [p] }
+      let u = air(p, wind_at(downwind(p), aside(p), end.struck + k * d)) - v; v += (u * (len(u) * (q.x > .5 ? .012 : .03)) - (0, 9.81, 0)) * d; p += v * d
+      if p.y < .1 { p.y = .1; v = (v.x * .8, abs(v.y) * .4 + 2 * rnd(i, k, 352), v.z * .8) }
+    }
+  }
+  return all
+}
+let bit_ways = bit_ways_made()
+fn is_lost(strut: bool, n: int) -> bool = wt > end.struck && (strut ? 1 : 0, n) in bits_lost
+
+// ---- how it stands now
+let mill_breaks = wt > end_from; let gone_away = wt >= end_to - .05
+let now_is = end.all[int(clamp((wt - end_from) * 24 + .5, 0, end.all.count - 1))]
+fn torn_since(i: int) -> float = wt - end.tore[i]
+let first_tear = min(end.tore[0], end.tore[3]); let last_hold = max(end.tore[0], end.tore[3])
+let sway_left = 1 - smooth(last_hold, last_hold + .5, wt)
+fn on_tower(q: vec3) -> vec3 {                      // from its places on the tower to the world, as it sways, leans, lies
+  let k = q.y / 12; let s = q + (.75 * kept(mill_sway, wt) * k * k, 0, .22 * k * k * clamp(force_at(19, -1, wt), 0, 1.2) * sin(wt * 31)) * sway_left
+  if !mill_breaks { return at_home(19.2 + s.x, s.y, -.6 + s.z) }
+  return now_is.tower.p + in_world(now_is.tower, bent(s, now_is.bend) - (now_is.free ? tower_bare.mid : tower_full.mid))
+}
+fn leg(i: int, h: float) -> vec3 = on_tower(leg_at(i, h))
+struct Wheel { o, away, side, up, hub: vec3; turn, blur: float }        // up: where vane 0 would stand; away: to its tail
+let wheel_is = {
+  let up = mill_breaks ? now_is.tower.y : (0, 1, 0); let hub = on_tower((0, 11.9, 0)); let free = mill_breaks && now_is.free
+  let yaw = yaw_at(min(wt, end.struck)) + (mill_breaks ? now_is.yaw : 0); let x = mill_breaks ? now_is.tower.x : east; let z = mill_breaks ? now_is.tower.z : north
+  let away = x * cos(yaw) + z * sin(yaw); let side = cross(up, away); let q = turned_at(wt)
+  if free { let b = now_is.wheel; return Wheel(b.p, -b.z, b.y, b.x, hub, 0, smooth(260, 620, abs(dot(spinning(b, wheel_bulk), b.z)) / 1°)) }
+  return Wheel(hub - away * .8, away, side, up, hub, q.x * 1°, smooth(260, 620, q.y))
+}
+let head_away = { let yaw = yaw_at(min(wt, end.struck)) + (mill_breaks ? now_is.yaw : 0); return mill_breaks ? now_is.tower.x * cos(yaw) + now_is.tower.z * sin(yaw) : east * cos(yaw) + north * sin(yaw) }
+let mill_look = keys(wt, [(6.1, 0), (7.1, 26°), (8.1, 30°), (8.75, 36°), (9.55, 40°), (12.4, 0)])        // the camera turns after it
+// from 1:22 on it is wet and lighter, so that one sees it before the dark sky: else it would be lost there
+let wet = (.65 * smooth(6.2, 7.0, wt) + .35 * smooth(7.7, 8.2, wt)) * smooth(11.4, 10.4, wt)
+let wet_steel = [rgb(.80, .87, .92), rgb(.62, .70, .78), rgb(.36, .44, .53)]
+fn steel(tone: Tone) -> colour = mix(iron[tone], wet_steel[tone == .lit ? 0 : tone == .half ? 1 : 2], wet)
+fn unlit(c: colour) -> colour = mix(c, rgb(.07, .08, .15), .92 * behind_them)          // lightning behind it: it stands black
+material Steel 33 { ink = iron; paint = unlit(mix(by_light(iron), steel(spot.light + .05 * spot.luck > .2 ? .lit : spot.light > -.2 ? .half : .shade), wet)) }
+material Blade 7 { ink = iron; traits = [.nearsize]; paint = unlit(steel(spot.luck > .1 ? .lit : .half)) }
+material Vane  8 { ink = roof; traits = [.nearsize]; paint = unlit(mix(by_light(roof), rgb(.78, .40, .46), wet * .75)) }
+material Disc 13 (hub: vec3, gone: float) { ink = iron; traits = [.noedge]; nib = 6; length = 14; flow = round_the_hub(hub)
+  fade = clamp(.62 + .3 * gone + .5 * spot.luck, 0, 1); paint = unlit(steel(spot.luck > .15 ? .lit : .half)) }
+fn round_the_hub(hub: vec3) -> Course { let l = spot.local; let r = max(mid_row(hypot(l.x, l.y), spot.width), .05); return Course(s: atan2(l.y, l.x) * r - 14 * wt, t: hypot(l.x, l.y), around: 360° * r) }
+thing vane(o, u, v, away, side: vec3, id: int) { quad(o + u * .7, o + u * 2.5, o + v * 2.5 + away * .2, o + v * .7 + away * .06, norm(side * .3 - away), Blade(id: id)) }
+thing mill_now() {
+  stumps(); if gone_away { return }
+  let parted = wt > first_tear
+  for i in 0..4 {
+    let low_end = parted ? breaks_at[i] : 0
+    beam(leg(i, low_end), leg(i, 11.4), .06 + .012 * wet, Steel(id: 40 + i))
+    for k in 0..4 { let low = k * 2.8; let j = (i + 1) % 4; let n = i * 4 + k
+      if !is_lost(true, n) { beam(leg(i, low + 2.8), leg(j, low + 2.8), .035 + .015 * wet, Steel(id: 50 + n)) }
+      if !is_lost(true, n + 16) { beam(leg(i, max(low, low_end)), leg(j, low + 2.8), .025 + .02 * wet, Steel(id: 70 + n)) } }
+  }
+  let w = wheel_is; let blur = w.blur
+  for i in 0..14 {
+    if wt > vane_goes(i) || is_lost(false, i) { continue }
+    for ghost in 0..(blur > .1 ? 3 : 1) {
+      let a = w.turn + 360° * i / 14 + ghost * 8.5° * blur; let b = a + 15° * (1 - .3 * blur)
+      vane(w.o, w.side * sin(a) + w.up * cos(a), w.side * sin(b) + w.up * cos(b), w.away, w.side, 100 + i)
+    }
+  }
+  if blur > 0 { skin(1, 24, disc_at, Disc(w.o + w.away * .8, .5 * smooth(11, 22, wt) + 1.6 * (1 - blur), id: 130), mark: disc_mark) }
+  for i in 0..7 { let a = w.turn + 360° * i / 7; beam(w.o, w.o + (w.side * sin(a) + w.up * cos(a)) * 1.8 + w.away * .1, .03, Blade(id: 124)) }
+  if mill_breaks { for i in 0..14 { let a = w.turn + 360° * i / 14; let b = a + 360° / 14; let r = 1.75; beam(w.o + (w.side * sin(a) + w.up * cos(a)) * r + w.away * .1, w.o + (w.side * sin(b) + w.up * cos(b)) * r + w.away * .1, .022, Blade(id: 125)) } }
+  let away = head_away; let up = mill_breaks ? now_is.tower.y : (0, 1, 0)
+  lump(w.o, .22, Blade(id: 121)); beam(mill_breaks && now_is.free ? w.hub - away * .5 : w.o, w.hub + away * 2.2, .045, Blade(id: 122))
+  let e = w.hub + away * 1.9; quad(e - up * .35, e + up * .35, e + away * 1.5 + up * .75, e + away * 1.5 - up * .75, cross(up, away), Vane(id: 123))
+  mill_bits(); torn_ground()
+}
+fn disc_at(i, j: int) -> vec3 { let q = disc_mark(i, j); return wheel_is.o - wheel_is.away * .02 + wheel_is.side * q.x + wheel_is.up * q.y }
+fn disc_mark(i, j: int) -> vec3 { let r = i == 0 ? .7 : 2.5; let a = 15° * j; return (r * cos(a), r * sin(a), 0) }
+// four stumps stay, bent over to the lee, each with the end of a strut
+thing stumps() {
+  if wt <= first_tear { return }
+  for i in 0..4 {
+    let q = leg_at(i, 0); let foot = at_home(19.2 + q.x, 0, -.6 + q.z); let h = breaks_at[i]; let d = torn_since(i)
+    if d < 0 { beam(foot, leg(i, h), .06, Steel(id: 40 + i)); continue }
+    let a = (i in [0, 3] ? 34° + 9° * i : 62° - 7° * i) * smooth(0, .16, d) * (1 + .35 * exp(-d * 5) * sin(d * 38)) + 3° * force_at(19, -1, wt) * sin(wt * 27 + i)
+    let knee = foot + (0, h * .45, 0) + east * (h * .10 * smooth(0, .16, d)); let way = (0, cos(a), 0) + east * sin(a) + north * (.16 * (i % 2 == 0 ? 1 : -1) * smooth(0, .16, d))
+    beam(foot, knee, .06, Steel(id: 40 + i)); beam(knee - (0, .03, 0), knee + way * (h * .55), .058, Steel(id: 44 + i))
+    beam(foot + (0, h * .3, 0), foot + (0, h * .3, 0) + norm(east * (i in [0, 3] ? .8 : -.2) + north * (i < 2 ? .8 : -.8) + (0, .12, 0)) * .6, .025, Steel(id: 90 + i))
+  }
+}
+thing mill_bits() {
+  let since_then = (wt - end.struck) * 24; if since_then < 0 || since_then > 42.9 { return }
+  let n = int(since_then); let k = since_then - n
+  for q, i in bits_lost {
+    let p = mix(bit_ways[i * 44 + n], bit_ways[i * 44 + n + 1], k); let a = 2 + i + since_then / 24 * (9 + 9 * rnd(i, 7, 351))
+    let way = norm(east * cos(a) + (0, sin(a), 0) + north * (.5 * sin(2.4 * i)))
+    if q.x > .5 { let half = .9 + .5 * rnd(i, 8, 351); beam(p - way * half, p + way * half, .05, Steel(id: 110 + i)) }
+    else { let over = norm(cross(way, north + (0, .3, 0))); quad(p - way * .9 - over * .15, p + way * .9 - over * .32, p + way * .9 + over * .32, p - way * .9 + over * .15, cross(way, over), Blade(id: 100 + int(q.y))) }
+  }
+}
+thing torn_ground() {                               // earth where the head strikes, and where a leg is torn out
+  let m = at_strike(); let d = wt - end.struck
+  for i in 0..34 {
+    let from = i < 22 ? m.wheel.p : leg(1, 1.2); let since_then = i < 22 ? d : wt - end.tore[1] - .05; if since_then <= 0 || since_then > .9 { continue }
+    let v = (0, 3 + 7 * rnd(i, 1, 361), 0) + east * (4 + 9 * rnd(i, 2, 361)) + north * (9 * (rnd(i, 3, 361) - .5)); let x = since_then
+    let p = (from.x, .1, from.z) + v * x + east * (15 * x * x) - (0, 4.9 * x * x, 0); if p.y < 0 { continue }
+    lump(p, .06 + .11 * rnd(i, 4, 361), Steel(id: 116), around: 5, down: 4)
+  }
+}

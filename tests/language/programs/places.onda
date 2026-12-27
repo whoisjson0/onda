@@ -1,0 +1,143 @@
+// places.onda: which places are surely there. Each of these must give the same with and without a check.
+use system
+struct Grid { wide: int; cells: [int]; names: [text] = [] }
+var g = Grid(3, [1, 2, 3, 4, 5, 6])
+var rows: [[int]] = [[1, 2], [3], []]
+var other: [int] = [7, 8, 9]
+fn shorten() { other = other[0..1] }
+fn cut() -> int { other = other[0..1]; return 100 }
+fn grow() -> int { other = [7, 8, 9, 10, 11, 12]; return 100 }
+fn set_one(k: int) { other[k] = 0 }
+fn half(var xs: [int]) { xs = xs[0..div(xs.count, 2)] }
+
+// = 21 6 5
+export fn plain() {
+  var sum = 0; for i in 0..g.cells.count { sum += g.cells[i] }
+  let n = g.cells.count; var last = 0; for i in 0..n { last = g.cells[i] }
+  var before = 0; for i in 0..n - 1 { before = g.cells[i] }
+  print("{sum} {last} {before}")
+}
+// = [2, 4, 6, 8, 10, 12]
+export fn doubled() { for x, i in g.cells { g.cells[i] = x * 2 }; print("{shown(g.cells)}"); for i in 0..g.cells.count { g.cells[i] = div(g.cells[i], 2) } }
+fn shown(xs: [int]) -> text = "[{join(["{x}" for x in xs], ", ")}]"
+// = 3 2 1 1 3 5 7 5
+export fn there_and_back() {
+  let xs = [1, 2, 3]; var all: [text] = []
+  for i in 0..xs.count { all += ["{xs[xs.count - 1 - i]}"] }
+  for i in 0..xs.count { all += ["{xs[(i + 2) % xs.count] * 2 - 5 + 0}"] }
+  print("{join(all[0..3], " ")} {xs[0]} {xs[2]} {xs[1] + xs[2]} {xs[0] + 2 * xs[2]} {xs[1] + 3}")
+}
+// stop +0: there is no [1]: the list has 1, counted from 0
+export fn it_becomes_shorter() { for i in 0..other.count { print_none(other[i]); shorten() } }
+fn print_none(x: int) { }
+// stop +3: there is no [2]: the list has 2, counted from 0
+export fn a_let_and_then_shorter() {
+  var xs = [1, 2, 3, 4]; let n = xs.count
+  half(&xs)
+  for i in 0..n { print_none(xs[i]) }
+}
+// stop +0: there is no [3]: the list has 2, counted from 0
+export fn shorter_in_the_loop() { var xs = [1, 2, 3, 4]; for i in 1..xs.count { print_none(xs[i]); if i == 2 { half(&xs) } } }
+// = [[0, 0] [0] []]
+export fn rows_and_cells() {
+  for y in 0..rows.count { for x in 0..rows[y].count { rows[y][x] = 0 } }
+  print("[{join([shown(r) for r in rows], " ")}]")
+}
+// stop +0: there is no [0]: the list is empty
+export fn a_row_goes() { var xs = [[1, 2], [3, 4]]; for y in 0..xs.count { for x in 0..xs[y].count { print_none(xs[y][x]); xs[1] = [] } }; let k = 1; print_none(xs[k][0]) }
+// stop +0: there is no [1]: the list is empty
+export fn this_row_goes() { var xs = [[1, 2], [3, 4]]; for y in 0..xs.count { for x in 0..xs[y].count { print_none(xs[y][x]); xs[y] = [] } } }
+// stop +1: there is no [1]: the list is empty
+export fn another_row_is_this_one() { two_rows(1, 1) }
+fn two_rows(i, k: int) { var xs = [[1, 2], [3, 4]]; for x in 0..xs[i].count { print_none(xs[i][x]); xs[k] = [] } }
+// stop +0: there is no [-1]: the list is empty
+export fn the_last_of_none() { let xs: [int] = [1][1..1]; print_none(xs[xs.count - 1]) }
+// stop +0: there is no [3]: the list has 3, counted from 0
+export fn one_too_far() { let xs = [1, 2, 3]; var s = 0; for i in 0..=xs.count { s += xs[i] } }
+// stop +0: there is no [3]: the list has 3, counted from 0
+export fn the_next_one() { let xs = [1, 2, 3][0..3]; for i in 0..xs.count { print_none(xs[i + 1]) } }
+// = 3 4 | 4 6
+export fn the_shorter_of_two() {
+  let a = [1, 2, 3][0..2]; let b = [2, 2, 2, 2][0..4]; var sums: [int] = []; let n = min(a.count, b.count)
+  for i in 0..n { sums += [a[i] + b[i]] }
+  var c = [1, 2, 3]; for i in 0..min(c.count, a.count) { c[i] += c[i + 1] + a[0] }
+  print("{join(["{x}" for x in sums], " ")} | {c[0]} {c[1]}")
+}
+// stop +0: there is no [2]: the list has 2, counted from 0
+export fn the_longer_of_two() { let a = [1, 2, 3][0..2]; let b = [2, 2, 2, 2][0..4]; for i in 0..max(a.count, b.count) { print_none(a[i]) } }
+// = [1, 3, 5, 7] [5, 6, 7] [] [] [0, 0, 0] [a, b]
+export fn lists_at_once() {
+  let from = 5; let to = 8; let none = -3
+  let a = [i * 2 + 1 for i in 0..to - 4]; let b = [i for i in from..to]; let c = [i for i in 0..none]; let d = [i for i in to..=from]
+  let e = [int(b.count > i + 9) for i in 0..b.count]; let f = [t for t in ["a", "b"]]
+  print("{shown(a)} {shown(b)} {shown(c)} {shown(d)} {shown(e)} [{join(f, ", ")}]")
+}
+// = [2, 3, 4] 9 [11, 21, 31]
+export fn in_its_own_place() {
+  var xs = [1, 2, 3]; for x, i in xs { xs[i] = x + 1; if i == 1 { xs[i] += 0 } }
+  var ys = [1, 2, 3]; var sum = 0
+  for y, i in ys { ys[(i + 1) % 3] = 0; sum += y }     // of a copy: what it changes further on does not show
+  var zs = [10, 20, 30]; for z, i in zs { zs[i] += 1; sum += int(z == 20) * 3 }
+  print("{shown(xs)} {sum} {shown(zs)}")
+}
+// stop +0: there is no [1]: the list has 1, counted from 0
+export fn shorter_while_the_end_is_worked_out() { for i in 0..min(other.count, cut()) { print_none(other[i]) } }
+// stop +2: there is no [1]: the list has 1, counted from 0
+export fn shorter_in_the_value_of_a_let() {
+  let n = min(other.count, cut())
+  for i in 0..n { print_none(other[i]) }
+}
+// stop +1: there is no [1]: the list has 1, counted from 0
+export fn shorter_in_a_list_that_is_made() {
+  let xs = [other[k] for k in 0..min(other.count, cut())]
+  print("{xs.count}")
+}
+// stop +0: there is no [1]: the list has 1, counted from 0
+export fn shorter_before_it_is_put_there() { other[7 % other.count] = cut() }
+// stop +3: there is no [-3]: the list has 4, counted from 0
+export fn longer_on_the_way() {
+  let four: [int; 4] = [1, 2, 3, 4]
+  let k = other.count - max(min(grow(), other.count), 0)
+  print_none(four[min(k, 3)])
+}
+// stop +3: there is no [1]: the list has 1, counted from 0
+export fn a_let_and_then_a_branch() {
+  let n = other.count
+  if n > 2 { shorten() }
+  for i in 0..n { print_none(other[i]) }
+}
+
+// What stands beside a place that is surely there may shorten another list, on which something relies.
+// stop +1: there is no [1]: the list has 1, counted from 0
+export fn beside_a_sure_place_in_a_loop() {
+  for i in 0..other.count { print_none(other[i]); g.cells[i % g.cells.count] = cut() }
+}
+// stop +2: there is no [1]: the list has 1, counted from 0
+export fn into_the_same_list() {
+  for i in 0..other.count {
+    if i % 300 == 1 { print_none(other[i]) }
+    if i == 0 { other[i % other.count] = cut() }
+  }
+}
+// stop +3: there is no [2]: the list has 1, counted from 0
+export fn a_let_of_a_sure_place() {
+  let k = 11 % other.count
+  g.cells[0 % g.cells.count] = cut()
+  other[k] = 3
+}
+// stop +4: there is no [1]: the list has 1, counted from 0
+export fn beside_a_sure_place_that_is_read() {
+  let n = other.count; var sum = 0
+  sum += g.cells[n % g.cells.count] + cut()
+  for i in 0..n {
+    sum += other[i]
+  }
+  print_none(sum)
+}
+// stop +3: there is no [1]: the list has 1, counted from 0
+export fn beside_a_sure_place_of_a_row() {
+  for r, i in rows {
+    if i == 0 { rows[i % rows.count] += [cut()] }
+    print_none(other[i])
+  }
+}

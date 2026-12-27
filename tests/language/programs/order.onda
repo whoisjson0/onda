@@ -1,0 +1,181 @@
+// order.onda: everything is worked out from left to right (docs/LANGUAGE.md, section 3). say(x) writes down that it was asked.
+use system
+
+struct Pair { a, b: int = 0; name: text = "" }
+var order: [int] = []
+var xs: [int] = []
+var count = 0
+var all: [Pair] = []
+var told: [text] = []
+
+fn say(x: int) -> int { order += [x]; return x }
+fn told_(s: text) -> text { told += [s]; return "{s}" }
+fn is_so(x: int, answer: bool) -> bool { order += [x]; return answer }
+fn next() -> int { count += 1; return count }
+fn grown() -> int { xs += [xs.count]; return xs.count }
+fn three(a, b, c: int) -> int = a * 100 + b * 10 + c
+fn with_default(a: int, b: int = 7, c: int = 8) -> int = a * 100 + b * 10 + c
+fn list_of_said(n: int) -> [int] { order += [n]; return [n, n + 1, n + 2, n + 3, n + 4, n + 5, n + 6, n + 7, n + 8, n + 9] }
+fn begin() { order = []; count = 0; told = [] }
+fn shown() -> text = join(["{x}" for x in order], " ")
+fn change(var x: int) -> int { x += 1; return x }
+fn becomes_c(var s: text) -> text { s = "c"; return "a" }
+fn renames_the_first() -> text { all[0].name = "new"; return "x" }
+
+// = 6 | 1 2 3
+export fn sums() { begin(); let s = say(1) + say(2) + say(3); print("{s} | {shown()}") }
+// = -4 | 1 2 3
+export fn differences() { begin(); let s = say(1) - say(2) - say(3); print("{s} | {shown()}") }
+// = 7 | 1 2 3
+export fn tighter_ones_later() { begin(); let s = say(1) + say(2) * say(3); print("{s} | {shown()}") }
+// = 123 | 1 2 3
+export fn arguments_of_a_call() { begin(); let s = three(say(1), say(2), say(3)); print("{s} | {shown()}") }
+// = 312 | 1 2 3
+export fn arguments_with_names() { begin(); let s = three(b: say(1), c: say(2), a: say(3)); print("{s} | {shown()}") }
+// = 173 | 1 3
+export fn arguments_left_out() { begin(); let s = with_default(say(1), c: say(3)); print("{s} | {shown()}") }
+// = 12 | 21
+export fn counted_calls() { begin(); let a = three(0, next(), next()); let b = next() - 2; let c = next() - 2; print("{a} | {three(0, c, b)}") }
+// = 3 1 | 1 2 3
+export fn structs() { begin(); let p = Pair(b: say(1), a: say(2) + say(3) - 2); print("{p.a} {p.b} | {shown()}") }
+// = 1 2 3 | 1 2 3
+export fn lists() { begin(); let l = [say(1), say(2), say(3)]; print("{l[0]} {l[1]} {l[2]} | {shown()}") }
+// = 1 2 | 1 2 3
+export fn texts() { begin(); let s = "{say(1)} {say(2)}"; let k = say(3); print("{s} | {shown()}"); if k == 0 { print("") } }
+// = a b c | a b c
+export fn texts_of_texts() { begin(); let s = "{told_("a")} {told_("b")} {told_("c")}"; print("{s} | {join(told, " ")}") }
+// = true | 1 2
+export fn both() { begin(); let a = is_so(1, true) && is_so(2, true); print("{a} | {shown()}") }
+// = false | 1
+export fn both_ends_early() { begin(); let a = is_so(1, false) && is_so(2, true); print("{a} | {shown()}") }
+// = true | 1
+export fn either_ends_early() { begin(); let a = is_so(1, true) || is_so(2, true); print("{a} | {shown()}") }
+// = true | 1 2 3
+export fn mixed() { begin(); let a = is_so(1, false) || is_so(2, true) && is_so(3, true); print("{a} | {shown()}") }
+// = true true true | 2 2 3 | 0 1 4 | 3 1 4
+export fn no_value_is_left_out() {                     // only && || ? : may do that
+  begin(); let a = say(2) in [say(2), say(3)]; let first = shown()
+  begin(); let b = say(0) in say(1)..say(4); let second = shown()
+  begin(); let c = say(3) in say(1)..say(4); print("{a} {!b} {c} | {first} | {second} | {shown()}")
+}
+// = 5 | 1 5
+export fn only_the_chosen_one() { begin(); let a = say(1) == 1 ? say(5) : say(6); print("{a} | {shown()}") }
+// = true | 1 2 3
+export fn one_of() { begin(); let a = say(1) in [say(2), say(3), 1]; print("{a} | {shown()}") }
+// = false | 5 1 4
+export fn in_a_range() { begin(); let a = say(5) in say(1)..say(4); print("{a} | {shown()}") }
+// = 7 | 1 6 | 2 9
+export fn places() {
+  begin(); let l = [list_of_said(1)]
+  let a = l[0][say(6)]
+  begin()
+  var m = [[0 for i in 0..9] for k in 0..3]
+  m[say(2)][5] = say(9)
+  print("{a} | 1 6 | {shown()}")
+}
+// = 4 5 6 | 1 3 6
+export fn parts() { begin(); let l = list_of_said(1)[say(3)..say(6)]; print("{l[0]} {l[1]} {l[2]} | {shown()}") }
+
+// ---- what a later value changes does not reach an earlier one ----
+// = 1 2 | 12
+export fn value_before_the_change() { begin(); count = 1; let a = three(0, count, next()); print("1 2 | {a}") }
+// = 1 | 2
+export fn sum_before_the_change() { begin(); count = 1; let a = count + next() - 2; print("{a} | {count}") }
+// = 3 | 1 2 3
+export fn list_before_it_grows() {
+  begin(); xs = [1, 2]
+  let a = xs.count * 10 + grown() - 20
+  let b = [xs[0], xs[1], grown() - 1]
+  print("{a} | {b[0]} {b[1]} {b[2]}")
+}
+// = 0: 1 2 3
+export fn place_first_then_value() {               // first i, then f(); then the place is looked for
+  begin(); xs = [9, 2, 3]
+  var i = 0
+  xs[i] = { i = 2; return 1 }
+  print("0: {xs[0]} {xs[1]} {xs[2]}")
+}
+// = 4 | 9 9 9 4
+export fn place_is_looked_for_after_the_value() {  // the list grows meanwhile, so there is a place 3
+  begin(); xs = [9, 9, 9]
+  xs[3] = grown()
+  print("{xs.count} | {xs[0]} {xs[1]} {xs[2]} {xs[3]}")
+}
+// = 5 6 6
+export fn changed_by_a_call() { var a = 5; print("{a} {change(&a)} {a}") }
+// = b.a c.a
+export fn texts_before_they_change() {
+  var s = "b"
+  let t = "{s}.{becomes_c(&s)}"
+  print("{t} {s}.a")
+}
+// = 2: old new
+export fn lists_of_structs() {
+  all = [Pair(1, 2, "old")]
+  let before = all[0].name; let more = Pair(name: renames_the_first())
+  all += [more]
+  print("{all.count}: {before} {all[0].name}")
+}
+// = 1 2 3 1
+export fn while_asks_each_time() {
+  begin(); var n = 0
+  while say(n + 1) < 3 { n += 1 }
+  print("{shown()} {say(1)}")
+}
+// = 0 4 | 0 1 2 3
+export fn ends_of_a_loop_are_asked_once() {
+  begin(); var n = 0
+  for i in say(0)..say(4) { n += 1 }
+  let first = shown(); begin()
+  for i in 0..n { let k = say(i); if k > 9 { return } }
+  print("{first} | {shown()}")
+}
+// = 3 | 5
+export fn end_of_a_loop_stands() {                 // as it was at the start
+  var n = 3; var rounds = 0
+  for i in 0..n { n = 5; rounds += 1 }
+  print("{rounds} | {n}")
+}
+
+// ---- each call once, also where C needs its value in several places or in none (once.txt tries many more) ----
+var rows: [[int]] = []
+fn three_from(x: int) -> [int; 3] { order += [x]; return [x, x + 1, x + 2] }
+fn two_texts() -> [text; 2] { return ["made of {say(7)}", "b"] }
+fn with_dashes(xs: [text]) -> text = join(xs, "-")
+// = 3 1 | 1 2
+export fn rows_that_grow() {
+  begin(); rows = [[0], [1], [2]]; rows[say(1)] += [5, 6]; rows[say(2)] += []
+  print("{rows[1].count} {rows[2].count} | {shown()}")
+}
+// = 3 | 4
+export fn length_known_beforehand() { begin(); let n = three_from(4).count; print("{n} | {shown()}") }
+// = 2 5 | 4 1 3
+export fn part_of_a_fixed_list() {
+  begin(); let part = three_from(4)[say(1)..say(3)]; print("{part.count} {part[0]} | {shown()}")
+}
+// = 9 12 | 1 0 9 1 1 8
+export fn place_in_a_fixed_list() {
+  begin(); var pairs: [[int; 2]] = [[1, 2], [3, 4]]
+  pairs[say(1)][say(0)] = say(9); pairs[say(1)][say(1)] += say(8)
+  print("{pairs[1][0]} {pairs[1][1]} | {shown()}")
+}
+// = 2 | 1 2 4 4 3
+export fn thrown_away_around_a_block() {               // each in a variable of its own
+  begin(); let one = 1; let _ = say(one)
+  let two = { let more = one + 1; let _ = say(more); let _ = say(more * 2); return more }
+  let _ = say(two * 2); let _ = say(two + 1)
+  print("{two} | {shown()}")
+}
+// = made of 7-b | 2 | 7 7
+export fn fixed_texts_passed_on() {                    // and given back: the leak checker looks on
+  begin(); let s = with_dashes(two_texts()); let all: [text] = two_texts(); print("{s} | {all.count} | {shown()}")
+}
+
+var owned: [int] = []
+pass set_owned[b](var p: owned by 1, by: int) on cores { p[0] = b + by }
+fn owned_by(by: int) -> int { set_owned[4](by); return by }
+// = 0 10 11 | 1141 | 21 30 31
+export fn a_pass_whose_points_own_a_part() {           // it changes the list, as = does
+  owned = [0, 0, 0, 0]
+  print("{owned[1]} {owned_by(10)} {owned[1]} | {owned[1] * 100 + owned_by(20) + owned[1]} | {owned[1]} {owned_by(30)} {owned[1]}")
+}

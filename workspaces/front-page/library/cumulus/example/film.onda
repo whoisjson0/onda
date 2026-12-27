@@ -1,0 +1,21 @@
+film "A thunderhead" { powder_ink = smoke; haze_range = Haze(near: 3000, far: 40000, most: .7) }
+use cumulus
+ink grass, heath, smoke
+ground { size = 98304
+  fn height(x, z: float) -> float { let far = smooth(4000, 16000, hypot(x, z)); return 40 * noise(x / 900, z / 900, 1) + far * 700 * pow(noise(x / 5200, z / 5200, 2), 2) }
+  fn kind(p, n: vec3) -> Ink = noise(p.x / 340, p.z / 500, 7) > .58 ? heath : grass
+}
+material Ground 1 { ink = grass; traits = [.soft, .lifts]; gap = 0 }
+look day {
+  grass  .78 .76 .30 | .34 .56 .36 | .14 .30 .48
+  heath  .98 .66 .34 | .66 .44 .46 | .28 .24 .56
+  smoke    1   1 .95 | .86 .88   1 | .58 .62 .96
+  sky      1 .88 .66 | .90 .86 .80 | .62 .80 .90 | .36 .64 .90 | .20 .48 .84 | .12 .34 .74 | .08 .24 .62
+  sun      1 .95 .76; haze .58 .70 .92; under 1 .46 .30
+}
+world {
+  cumulus((0, 1200, 34000), size: 7500, tall: 1.1, seed: 3, wind: (9, 0, -3), anvil: .9)
+  cumulus((-15000, 1200, 52000), size: 6500, tall: 1.2, seed: 6, anvil: .8)
+  cumulus((13000, 1200, 30000), size: 3500, seed: 2)
+}
+shot "Far" 8s { camera = Camera(from: (0, 60, 0), to: (1500, 5000, 34000), angle: 32°); sun = (.8, .4, -.45) }

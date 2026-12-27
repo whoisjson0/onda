@@ -1,0 +1,63 @@
+// Eight materials whose parts bring values along: once that was more than the graphics chip had room for. The
+// ids in the scenery lie far apart; those in the world are others in every picture, and some stand on a page of
+// the scenery's. Each colour is what tint says, so that a paint can also ask for it by the id.
+film "Parts" { }
+look day {
+  grass .62 .60 .30 | .38 .42 .30 | .16 .20 .28
+  sky 1 .72 .44 | .99 .66 .48 | .90 .56 .52 | .70 .48 .56 | .46 .40 .56 | .30 .32 .52 | .20 .26 .46
+  sun 1 .84 .55; haze .86 .62 .56; under .32 .12 .22
+}
+ink grass
+material Ground 1 { ink = grass }
+material Tile2 2 (own: colour, far: vec3 = (1, 2, 3), k: float = .5) {
+  paint = mix(own, haze, k * .2 * abs(spot.n.x))
+}
+material Tile3 3 (own: colour, far: vec3 = (1, 2, 3), k: float = .5) {
+  paint = mix(own, haze, k * .2 * abs(spot.n.x))
+}
+material Tile4 4 (own: colour, far: vec3 = (1, 2, 3), k: float = .5) {
+  paint = mix(own, haze, k * .2 * abs(spot.n.x))
+}
+material Tile5 5 (own: colour, far: vec3 = (1, 2, 3), k: float = .5) {
+  paint = mix(own, haze, k * .2 * abs(spot.n.x))
+}
+material Tile6 6 (own: colour, far: vec3 = (1, 2, 3), k: float = .5) {
+  paint = mix(own, haze, k * .2 * abs(spot.n.x))
+}
+material Tile7 7 (own: colour, far: vec3 = (1, 2, 3), k: float = .5) {
+  paint = mix(own, haze, k * .2 * abs(spot.n.x))
+}
+material Tile8 8 (own: colour, far: vec3 = (1, 2, 3), k: float = .5) {
+  paint = mix(own, haze, k * .2 * abs(turned((far.x, 0, 0)).z))
+}
+material Tile9 9 (own: colour, far: vec3 = (1, 2, 3), k: float = .5) {
+  paint = mix(own, haze, k * .2 * abs(turned((far.x, 0, 0)).z))
+}
+ground { fn height(x, z: float) -> float { return 0 } }
+fn tint(k, id: int) -> colour = rgb(.1 * k, rnd(id, k, 1), rnd(id, k, 2))
+thing tile(k: int, id: int, p: vec3) {
+  let h = (.4, .8, .4); let c = tint(k, id)
+  if k == 2 { box(p, h, Tile2(c, id: id)) }
+  if k == 3 { box(p, h, Tile3(c, id: id)) }
+  if k == 4 { box(p, h, Tile4(c, id: id)) }
+  if k == 5 { box(p, h, Tile5(c, id: id)) }
+  if k == 6 { box(p, h, Tile6(c, id: id)) }
+  if k == 7 { box(p, h, Tile7(c, id: id)) }
+  place (p, turn: id * 10°) {
+    if k == 8 { box((0, 0, 0), h, Tile8(c, id: id)) }
+    if k == 9 { box((0, 0, 0), h, Tile9(c, id: id)) }
+  }
+}
+scenery {
+  for k in 2..=9 { for i in 0..6 {
+    tile(k, i * 977, (i * 1.2 - 7, 1, k * 1.5))
+  } }
+}
+world {
+  let first = 1950 + int(t * 24) % 9 * 640
+  for k in 2..=9 { for i in 6..12 {
+    tile(k, first + i * 70, (i * 1.2 - 7, 1, k * 1.5))
+  } }
+}
+shot "One" 2s { camera = Camera(from: (0, 9, -9), to: (0, 0, 8)); sun = (-.5, .5, -.6); shadow_size = 24 }
+shot "Two" 2s { camera = Camera(from: (4, 7, -8), to: (0, 0, 8)); sun = (.5, .5, -.6); shadow_size = 24 }

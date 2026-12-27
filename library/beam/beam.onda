@@ -1,0 +1,180 @@
+// beam: light that one can see.
+//   world { beam(lamp, lamp + way * 200) }                      the body of light
+//   light(c) { return beam_light(c, lamp, lamp + way * 200) }   what it falls on
+// A line of the engine is mixed with what is behind it, so the beam is a sheet of broad pale strokes that always turns
+// its flat side to the camera: no material, no `fade`, and it ends where something stands in it.
+
+struct Shape { from, way, side, up: vec3; long, start, wide: float }
+
+fn colour_of(tint: colour) -> colour = tint.r >= 0 ? tint : mix(sun_colour, rgb(1, .87, .56), .65)
+fn dark_of(dark: float) -> float =
+  dark >= 0 ? clamp(dark, 0, 1) : mix(.16, 1, smooth(.62, .30, .3 * sky[2].r + .6 * sky[2].g + .1 * sky[2].b))
+fn width_of(from, to: vec3, wide: float) -> float = wide > 0 ? wide : .16 * len(to - from)
+fn half_at(b: Shape, d: float) -> float = .5 * mix(b.start, b.wide, d / b.long)
+// A beam may be called in the `place` of a car or a lamp that turns: then all is worked out in that thing. This is the
+// camera, and a direction of the picture, as the thing sees them
+fn mine(way: vec3) -> vec3 {
+  let o = placed((0, 0, 0)); let x = placed((1, 0, 0)) - o; let y = placed((0, 1, 0)) - o; let z = placed((0, 0, 1)) - o
+  return (dot(way, x), dot(way, y), dot(way, z)) / dot(x, x)
+}
+fn eye() -> vec3 = mine(cam.o - placed((0, 0, 0)))
+let clock = shot.start + t                            // of the film: a take that is cut goes on
+fn shape_of(from, to: vec3, wide, start: float) -> Shape {
+  let long = max(len(to - from), .001); let way = (to - from) / long
+  let to_us = eye() - from; var out = to_us - way * dot(to_us, way)
+  // who looks along it sees no side of it. There the sheet stands upright, else it would whirl round the axis
+  let up = norm(mine(cam.up) - way * dot(mine(cam.up), way)); let along = len(out) / max(len(to_us), .001)
+  out = out + up * (.05 * len(to_us) * smooth(.10, 0, along) * (dot(out, up) < 0 ? -1 : 1))
+  let side = norm(cross(way, out))
+  return Shape(from, way, side, cross(side, way), long, start, width_of(from, to, wide))
+}
+fn facing(b: Shape) -> float {               // 1: it shines into the lens
+  let v = eye() - b.from; let d = dot(v, b.way); if d <= 0 { return 0 }
+  let off = len(v - b.way * d) / max(half_at(b, min(d, b.long)), .001)
+  return exp(-off * off * .9) * smooth(1.6 * b.long, .5 * b.long, d)
+}
+fn behind(b: Shape, p: vec3, block: vec4) -> bool {               // in the shadow of the ball `block`?
+  if block.w <= 0 { return false }
+  let q = (block.x, block.y, block.z) - b.from; let v = p - b.from
+  if b.start > .6 * b.wide {
+    let d = dot(v, b.way) - dot(q, b.way); let w = v - q
+    return d > 0 && len(w - b.way * dot(w, b.way)) < block.w
+  }
+  let far = len(v); let u = v / max(far, .001); let to = dot(q, u)
+  return far > to && to > 0 && len(q - u * to) < block.w
+}
+
+// a body of light in the air, from a lamp or a window to where it ends
+//   wide: metres across at `to`; start: at `from`, 0 a lamp, as wide as `wide` a shaft of the sun; dust: motes in it,
+//   0 to 1; wind: metres a second, moves them; dark: how dark it is around, 0 day, 1 night, left out from the look's
+//   sky; block: a ball (x, y, z, radius) in it
+export thing beam(from, to: vec3, wide: float = 0, start: float = 0, strength: float = 1, dust: float = .3,
+    tint: colour = rgb(-1, -1, -1), dark: float = -1, block: vec4 = (0, 0, 0, 0), seed: int = 0,
+    wind: vec3 = (0, 0, 0)) {
+  let s = strength * dark_of(dark); if s <= .004 { return }
+  let b = shape_of(from, to, wide, start); let we = eye()
+  let c = colour_of(tint); let bright = mix(c, rgb(1, 1, 1), .45); let shaft = start > .6 * b.wide
+  let steps = shaft ? 12 : 17; let span = 6
+  let near_by = max(min(to_camera(b.from).z, to_camera(to).z), .15 * b.wide)
+  let nearest = near_by / cam.zoom * cam.cy / 540
+  for layer in 0..3 {                                 // three tones: the whole, its inside, its heart
+    let share = layer == 0 ? 1.0 : layer == 1 ? .60 : .27
+    let least = ceil(share * b.wide / nearest / 85)   // the engine draws no line wider than 180/1080 of the picture
+    let count = int(clamp(least, layer == 0 ? 7 : layer == 1 ? 5 : 3, 24))
+    let full = (layer == 2 ? .34 : .28) / span / 1.5
+    for i in 0..count {
+      // each stroke has little colour, and its ends and its sides lie somewhere else than its neighbours':
+      // where strokes only touch, a hair of space shows as a dark line and a hair too much as a bright one
+      for k in 0..(steps + span - 1) {
+        let a0 = k - span + 1 + 1.6 * (rnd(i + 10 * layer, k, 911 + seed) - .5)
+        let a1 = a0 + span + 2 * (rnd(i + 10 * layer, k, 912 + seed) - .5)
+        let half = min((1.15 + .9 * rnd(i + 10 * layer, k, 914 + seed)) / count, .8)
+        let aside = 1.6 / count * (rnd(i + 10 * layer, k, 915 + seed) - .5)
+        let u = clamp((2 * i + 1.0) / count - 1 + aside, half - 1, 1 - half)
+        let d0 = b.long * step_at(a0, steps, shaft)
+        let d1 = b.long * step_at(min(a1, steps - 2.4 * rnd(i + 10 * layer, k, 913 + seed)), steps, shaft)
+        if d1 - d0 < .001 * b.long { continue }
+        let h0 = half_at(b, d0) * share; let h1 = half_at(b, d1) * share; let w = 2 * h1 * half
+        var p0 = b.from + b.way * d0 + b.side * (u * h0); let p1 = b.from + b.way * d1 + b.side * (u * h1)
+        let z0 = to_camera(p0).z; let z1 = to_camera(p1).z; let m = (p0 + p1) * .5
+        if min(z0, z1) < .5 * w + .1 || !seen(m, .5 * len(p1 - p0) + w) || behind(b, m, block) { continue }
+        let v = (d0 + d1) / (2 * b.long)
+        let fall = shaft ? mix(1.05, .75, v) * smooth(1.05, .80, v) : pow(1 - v, 1.3) * mix(1.25, .8, smooth(0, .3, v))
+        // the air in it is not even
+        let torn = .75 + .5 * noise(u * 3 + 7 * layer + 20, k * .8 - .12 * clock + 40, 921 + seed)
+        let aslant = smooth(.02, .12, len(cross(b.way, norm(m - we))))    // seen from its end it is no stroke
+        let near = smooth(.6 * w, 2.5 * w, min(z0, z1)); let a = clamp(full * s * fall * torn * near * aslant, 0, .5)
+        if a > .002 { line(p0, p1, w, layer == 2 ? bright : c, Pen(fade: 1 - a, min: .5)) }
+      }
+    }
+  }
+  if dust > 0 { motes(b, dust, s, bright, block, seed, wind) }
+  if !shaft { blaze(b, s, c) }
+}
+// it shines into the lens: three tones of strokes that run outwards from the lamp, unequal in length, the longest along
+// the beam; they come and go with it
+thing blaze(b: Shape, s: float, c: colour) {
+  let k = facing(b) * min(s, 1); let z = to_camera(b.from).z
+  if k < .03 || z < .5 || !seen(b.from, .2 * z) { return }
+  let white = mix(c, rgb(1, 1, 1), .8); let small = .7; let px = z / cam.zoom * cam.cy / 540 * small
+  let to = to_camera(b.from + b.way * (.2 * z)); let o = to_camera(b.from)
+  let dx = to.x / max(to.z, .1) - o.x / z; let dy = to.y / max(to.z, .1) - o.y / z; let far = hypot(dx, dy)
+  let right = norm(mine(cam.right)); let up = norm(mine(cam.up))
+  let x = norm(right * (dx + .02 * sign_of(dx)) + up * dy); let y = norm(cross(x, norm(mine(cam.ahead))))
+  let stretch = 1.35 + 5 * min(far, .25); let p = b.from + (eye() - b.from) * .3
+  for ring in 0..3 {
+    let q = (ring == 0 ? 300.0 : ring == 1 ? 160.0 : 62.0) * px * k
+    let count = ring == 0 ? 56 : ring == 1 ? 44 : 16
+    let a = (ring == 0 ? .15 : ring == 1 ? .26 : .70) * smooth(0, .25, k)
+    for i in 0..count {
+      let turn = 360° * (i + .8 * rnd(i, ring, 943)) / count; let long = .30 + 1.15 * pow(rnd(i, ring, 944), 2.2)
+      let way = x * (cos(turn) * stretch) + y * sin(turn)
+      let wide = q * (ring == 2 ? .8 : .10) * (.5 + 1.3 * rnd(i, ring, 945))
+      line(p - way * (ring == 2 ? .3 * q : .06 * q), p + way * (q * long), wide, ring == 0 ? c : white,
+        Pen(fade: 1 - a, min: .5, taper: true))
+    }
+  }
+}
+fn sign_of(x: float) -> float = x < 0 ? -1 : 1
+fn step_at(k: float, steps: int, shaft: bool) -> float = pow(clamp(k / steps, 0, 1), shaft ? 1 : 1.5)
+// who leaves on one side comes in on the other, outside the light
+fn wrapped(x: float) -> float = (x + 1.2 + 9600) % 2.4 - 1.2
+// motes: they hang in the air and drift; only in the light one sees them
+thing motes(b: Shape, dust, s: float, c: colour, block: vec4, seed: int, wind: vec3) {
+  let side = norm(cross(b.way, abs(b.way.y) > .95 ? (1, 0, 0) : (0, 1, 0)))       // not the camera's: they stay
+  let up = cross(side, b.way)
+  let go = wind * clock; let right = norm(mine(cam.right))
+  for i in 0..int(70 * dust) {
+    let at_first = .04 + .9 * pow(rnd(i, 1, 931 + seed), 1.4)
+    let d = b.long * ((at_first + dot(go, b.way) / b.long + 9000) % 1); let h = half_at(b, d)
+    let slow = .02 + .03 * rnd(i, 2, 931)
+    let x = wrapped(1.0 * wander(clock * slow * 2 + 9.7 * i, 932 + seed) + dot(go, side) / h)
+    let y = wrapped(1.0 * wander(clock * slow * 2 + 5.3 * i + 40, 933 + seed) + dot(go, up) / h)
+    let r = hypot(x, y)
+    let p = b.from + b.way * (d + .06 * b.long * wander(clock * slow + 3.1 * i, 934 + seed)) + (side * x + up * y) * h
+    let z = to_camera(p).z
+    if r > 1 || z < .2 || !seen(p, .1) || behind(b, p, block) { continue }
+    let px = z / cam.zoom * cam.cy / 540; let size = px * (2.2 + 6 * pow(rnd(i, 3, 931), 4))
+    let a = s * smooth(1, .75, r) * smooth(1, .7, d / b.long) * (.45 + .5 * rnd(i, 4, 931))
+    if a > .02 {
+      line(p - right * (.5 * size), p + right * (.5 * size), size, c, Pen(fade: 1 - min(a, 1), min: 1))
+    }
+  }
+}
+
+// what a beam falls on: call it in the film's light(c), once for each beam, with the same values
+export fn beam_light(c: colour, from, to: vec3, wide: float = 0, start: float = 0, strength: float = 1,
+    tint: colour = rgb(-1, -1, -1), dark: float = -1, block: vec4 = (0, 0, 0, 0)) -> colour {
+  let way = norm(to - from); let long = len(to - from); let v = spot.p - from; let d = dot(v, way)
+  if d <= 0 || d > 1.5 * long { return c }
+  let h = .5 * mix(start, width_of(from, to, wide), d / long)
+  let off = len(v - way * d) / max(h, .001) + .10 * spot.luck
+  if off >= 1 { return c }
+  let b = Shape(from, way, way, way, long, start, width_of(from, to, wide))
+  if behind(b, spot.p, block) { return c }
+  let faces = smooth(-.10, .22, -dot(spot.n, norm(v))); let far = smooth(1.5, .5, d / long)
+  let k = (off < .45 ? 1.0 : off < .78 ? .72 : .42) * faces * far * strength * dark_of(dark)
+  return c * (1 + .8 * k) + colour_of(tint) * (.42 * k)
+}
+
+// the lamp itself, a round light in three tones; size: metres
+export thing glow(centre: vec3, size: float = 1, strength: float = 1, tint: colour = rgb(-1, -1, -1),
+    dark: float = -1) {
+  let z = to_camera(centre).z; let s = strength * dark_of(dark); if z < .3 || s <= .01 { return }
+  let px = z / cam.zoom * cam.cy / 540                // metres of one 1/1080 of the picture there
+  let r = max(size, 5 * px); let c = colour_of(tint); let white = mix(c, rgb(1, 1, 1), .75)
+  let to_us = norm(eye() - centre); let right = norm(mine(cam.right)); let up = norm(mine(cam.up))
+  if !seen(centre, 4 * r) { return }
+  let x = norm(right * .96 + up * .28); let y = norm(up * .96 - right * .28)
+  let p = centre + to_us * min(size, .3 * z)          // before its own housing
+  for ring in 0..4 {
+    let q = r * (ring == 0 ? 3.6 : ring == 1 ? 2.2 : ring == 2 ? 1.25 : .62)
+    let a = clamp((ring == 0 ? .13 : ring == 1 ? .24 : ring == 2 ? .5 : .97) * min(s, 1), 0, 1)
+    let rows = int(clamp(q / px / 4, 5, 15))
+    for i in 0..rows {
+      let v = (2 * i + 1.0) / rows - 1; let half = q * sqrt(max(1 - v * v, 0)) * (.78 + .40 * rnd(i, ring, 941))
+      let m = p + y * (v * q)
+      line(m - x * half, m + x * half, 2.06 * q / rows, ring < 2 ? c : white, Pen(fade: 1 - a, min: .5))
+    }
+  }
+}

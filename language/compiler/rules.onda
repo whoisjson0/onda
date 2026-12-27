@@ -1,0 +1,292 @@
+// rules.onda: what may lean on what. Ground and scenery stand still, a stroke has its spot.
+use system
+
+fn check_rules() {
+  for d in all_of(.top_let) { check_let_rules(d) }
+  if film.ground > 0 { for f in kids_of(film.ground) { check_ground_rules(f) } }
+  if film.scenery > 0 { check_still(film.scenery, -1, 0) }
+  if film.world > 0 { check_moving(film.world) }
+  if film.casters > 0 { check_moving(film.casters) }
+  for i in 0..film.shots.count { for w in film.shots[i].drawn {
+    let sign = nodes[w.node].sign
+    if sign == .scenery { check_still(w.node, i, w.scope) }
+    else if sign == .print { check_asked(w.node) }
+    else { check_moving(w.node) }
+  } }
+  for d in all_of(.dial) { if !decls[d].own { check_dial_leans(decls[d].piece) } }
+  for n in tops { if nodes[n].kind in [.film, .mood, .shot] { check_setting_rules(nodes[n].b) } }
+  if film.node > 0 { check_film_leans(film.node) }
+  check_pass_order()
+  if film.over > 0 { check_over() }
+  for d in film.materials { check_material_rules(d) }
+  for d in film.inks { check_ink_rules(d) }
+  if film.light > 0 {
+    check_painting(nodes[film.light].piece, spelled_as(.light))
+    check_spot(nodes[film.light].piece, spelled_as(.light), .light, false)
+  }
+  for f in kids_of(film.ground) {                 // these the engine asks for every pixel
+    if nodes[f].decl > 0 && as_word(nodes[f].word) in [.kind, .path_x, .path_y] {
+      check_chip(decls[nodes[f].decl].piece, name_of(nodes[f].word))
+    }
+  }
+  check_shots_have_all()
+  check_takes()
+  find_used()
+  check_ground_is_there()
+}
+fn tell_lean(l: Lean, what: text) { tell_node(l.node, what) }
+fn dial_name(l: Lean) -> text = name_of(decls[l.dial].word)
+
+fn check_let_rules(d: int) {
+  let l = lean_on(decls[d].piece, [.spot, .picture]); let name = name_of(decls[d].word)
+  if l.dial == 0 || decls[d].own { return }
+  tell_lean(l, "{name} is worked out once, and {dial_name(l)}{way_of_lean(l)} is another one for \
+    every stroke. Make it a function: \
+    {spelled_as(.fn_)} {name}() {spelled_as(.evenly)} ... {spelled_as(.becomes)} ...")
+}
+fn check_ink_rules(d: int) {                      // ink tower = lit | half | shade
+  for l in leans_of(decls[d].piece) {
+    if l.dial == in_onda.values[int(Word.look)] && !l.moment { continue }
+    let w = as_word(decls[l.dial].word); let of_look = "{spelled_as(.look)}.{spelled_as(w)}"
+    let more = w in [.sky, .haze, .under, .lit] ? ": write {of_look}" : ""
+    tell_lean(l, "{name_of(decls[d].word)} is worked out once for each look, so its colours lean on nothing \
+      but {spelled_as(.look)}, and this is {dial_name(l)}{way_of_lean(l)}{more}")
+    return
+  }
+}
+fn check_moving(n: int) { let _ = check_drawn(nodes[n].piece) }      // world: may lean on the time
+fn check_drawn(p: int) -> bool {                  // false if it reads what is not there yet
+  let l = lean_on(p, [.spot, .picture])
+  if l.dial == 0 { return true }
+  let why = is_given(l.dial, .spot)
+    ? "A stroke is painted in {spelled_as(.paint)}, {spelled_as(.glow)}, \
+      {spelled_as(.plain)}, {spelled_as(.fade)} and {spelled_as(.light)}"
+    : "On the finished picture one draws in {spelled_as(.over)} \{ }"
+  tell_lean(l, "{dial_name(l)}{way_of_lean(l)} is not there yet. {why}")
+  return false
+}
+
+// ---- what stands still: in every shot, or in the one to which it belongs ----
+fn check_still(n, shot, scope: int) {
+  if !check_drawn(nodes[n].piece) { return }
+  let m = find_moving(n, shot, scope)
+  if m.node == 0 { return }
+  tell_node(m.node,
+    "scenery stands still for the whole shot, and this leans on {m.what}. What moves belongs in \
+      {spelled_as(.world)}; one moment is chosen with: ... {spelled_as(.at_)} 0{spelled_as(.seconds)}")
+}
+struct Moving { what: text = ""; node: int = 0; is_time: bool = false; in_shot: bool = false }  // node 0: no
+fn find_moving(n, shot, scope: int) -> Moving {   // shot -1: all of them
+  let p = nodes[n].piece; let all = leans_of(p)
+  for l in all {
+    if !l.moment && is_given(l.dial, .t) { return Moving("{dial_name(l)}{way_of_lean(l)}", l.node, true) }
+  }
+  for i in 0..film.shots.count {
+    if shot >= 0 && i != shot { continue }
+    for l in all {
+      if l.moment || !(l.dial in film.shots[i].moves) { continue }
+      let where = moves_everywhere(l.dial) ? ""
+        : ", which moves in the shot \"{name_of(nodes[film.shots[i].node].word)}\""
+      return Moving("{dial_name(l)}{way_of_lean(l)}{where}", l.node, in_shot: where != "")
+    }
+    for l in locals_in(p, false) {
+      if shot >= 0 && is_let_among(l, scope, moving_lets[i]) {
+        return Moving(name_of(locals[l].word), first_named(n, l))
+      }
+    }
+  }
+  return Moving()
+}
+fn moves_everywhere(dial: int) -> bool {
+  for s in film.shots { if !(dial in s.moves) { return false } }
+  return true
+}
+fn first_named(n, l: int) -> int {                // the first name in n that means the local l; else n
+  let k = named_in(n, l)
+  return k > 0 ? k : n
+}
+fn named_in(n, l: int) -> int {
+  if nodes[n].kind == .name && nodes[n].means == .local && nodes[n].decl == l { return n }
+  for k in parts_of(n) { let found = named_in(k, l); if found > 0 { return found } }
+  return 0
+}
+fn check_ground_rules(f: int) {
+  if nodes[f].decl == 0 { return }
+  let p = decls[nodes[f].decl].piece; let l = lean_on(p, [.spot, .plan, .picture, .look])
+  let name = name_of(nodes[f].word)
+  let belongs = "{name} belongs to the ground, which is built once for the whole shot, and this leans on"
+  if l.dial > 0 {
+    let w = as_word(decls[l.dial].word)
+    let why = w == .spot ? "is there only while a stroke is painted" : w == .plan ? "is made after it"
+      : w == .picture ? "is there only at the end" : "belongs to the shot"
+    tell_lean(l, "{belongs} {dial_name(l)}{way_of_lean(l)}, which {why}")
+    return
+  }
+  nodes[f].piece = p
+  let m = find_moving(f, -1, 0)
+  if m.node > 0 {
+    tell_node(m.node,
+      "{belongs} {m.what}{(m.is_time ? ", which is the time" : m.in_shot ? "" : ", which moves")}")
+  }
+}
+
+// ---- settings and materials ----
+fn check_setting_rules(b: int) {
+  for s in kids_of(b) {
+    if !(nodes[s].kind in [.let_, .set, .use]) { continue }
+    var all = [nodes[s].piece]
+    if nodes[s].kind == .use { for e in kids_of(nodes[s].b) { all += [nodes[e].piece] } }
+    for p in all { check_dial_leans(p) }
+  }
+}
+fn check_dial_leans(p: int) {                     // p: what sets a dial
+  let l = lean_on(p, [.plan, .spot, .picture])
+  if l.dial == 0 { return }
+  let why = is_given(l.dial, .plan) ? "the plan is made from the camera of the shot"
+    : is_given(l.dial, .spot)
+      ? "{spelled_as(.spot)} is there only in {spelled_as(.paint)}, {spelled_as(.glow)}, \
+        {spelled_as(.plain)}, {spelled_as(.fade)} and {spelled_as(.light)}"
+    : "the picture is drawn later"
+  tell_lean(l, "a dial cannot lean on {dial_name(l)}{way_of_lean(l)}: {why}")
+}
+fn check_film_leans(n: int) {                     // powder_ink, haze_range and early hold for all shots
+  for s in kids_of(nodes[n].b) {
+    if nodes[s].kind != .set || nodes[nodes[s].a].means != .field { continue }
+    let l = first_lean(nodes[s].piece)
+    if l.dial > 0 {
+      tell_lean(l, "{name_of(nodes[nodes[s].a].word)} holds for the whole film, \
+        and this leans on {dial_name(l)}{way_of_lean(l)}")
+    }
+  }
+}
+fn first_lean(p: int) -> Lean {                   // also through the lets of the block
+  for l in leans_of(p) { return l }
+  for k in locals_in(p, true) {
+    let l = first_lean(nodes[locals[k].node].piece)
+    if l.dial > 0 { return l }
+  }
+  return Lean(0)
+}
+fn check_material_rules(d: int) {
+  let name = name_of(decls[d].word)
+  for s in fields_set(node_of(d)) {
+    let p = nodes[s].piece; let field = name_of(nodes[nodes[s].a].word)
+    if is_for_stroke(s) {
+      check_painting(p, "the {field} of {name}")
+      check_spot(p, "the {field} of {name}", as_word(nodes[nodes[s].a].word), is_lifted(node_of(d)))
+      continue
+    }
+    let all = leans_of(p)
+    if all.count > 0 {
+      tell_lean(all[0], "{field} of a material is fixed for the whole film, \
+        and this leans on {dial_name(all[0])}{way_of_lean(all[0])}. Only {spelled_as(.paint)}, \
+        {spelled_as(.glow)}, {spelled_as(.plain)} and {spelled_as(.fade)} are worked out for each stroke")
+    }
+  }
+}
+fn check_painting(p: int, who: text) {            // for each stroke
+  let l = lean_on(p, [.picture])
+  if l.dial > 0 { tell_lean(l, "the picture is not there yet while a stroke is painted") }
+  check_chip(p, who)
+}
+fn is_for_stroke(s: int) -> bool {                // the setting s of a material: paint, glow ...
+  let field = nodes[nodes[s].a]
+  return nodes[param(field.decl, field.which)].mark == .stroke
+}
+fn sample_camera(from, to: text) -> text =
+  "{spelled_as(.camera)} {spelled_as(.becomes)} {spelled_as(.camera_type)}({spelled_as(.from)}: \
+    {from}, to: {to}, {spelled_as(.angle)}: 40{spelled_as(.degrees)})"
+fn check_shots_have_all() {
+  let camera = in_onda.values[int(Word.camera)]; let look = in_onda.values[int(Word.look)]
+  for s, i in film.shots {
+    let token = nodes[s.node].token; let k = setting_of(i, look)
+    if setting_of(i, camera) < 0 && !is_damaged(nodes[s.node].b) {
+      tell_token(token, "the shot has no {spelled_as(.camera)}: {sample_camera("(0, 2, -9)", "(0, 1, 0)")}")
+    }
+    if film.looks.count > 1 && k >= 0 && s.settings[k].reads == 0 {
+      tell_token(token, "the film has {film.looks.count} looks, and this shot does not say which: \
+        {spelled_as(.look)} {spelled_as(.becomes)} {name_of(decls[film.looks[0].decl].word)}")
+    }
+  }
+}
+
+// ---- passes of a film, and what is drawn on the picture ----
+fn all_passes() -> [int] = [d for d in all_of(.function) if nodes[node_of(d)].sign == .pass]     // in decls
+fn check_pass_order() {
+  let all = all_passes(); let pass_names = join([name_of(decls[d].word) for d in all], ", ")
+  for d in all {
+    let name = name_of(decls[d].word); let l = lean_on(decls[d].piece, [.spot, .plan])
+    if l.dial > 0 { tell_lean(l, "{dial_name(l)}{way_of_lean(l)} is not there in a pass") }
+    check_chip(decls[d].piece, "the pass {name}")
+    decls[d].on_chip = true
+    if passes_said > 0 && !(d in film.passes) {
+      tell_node(passes_said, "{spelled_as(.passes)} does not say when {name} runs")
+    }
+  }
+  if passes_said == 0 && all.count > 1 {
+    tell_token(nodes[node_of(all[1])].token,
+      "the film has {all.count} passes: say in which order they run, \
+        {spelled_as(.film)} \"...\" \{ {spelled_as(.passes)} {spelled_as(.becomes)} [{pass_names}] }")
+  }
+  if passes_said == 0 { film.passes = all }
+}
+fn check_over() {
+  let p = nodes[film.over].piece; let l = lean_on(p, [.spot])
+  if l.dial > 0 {
+    tell_lean(l,
+      "{dial_name(l)}{way_of_lean(l)} is there only in {spelled_as(.paint)}, {spelled_as(.glow)}, \
+        {spelled_as(.plain)}, {spelled_as(.fade)} and {spelled_as(.light)}")
+  }
+  for m in leans_of(p) {
+    if !m.moment || !is_given(m.dial, .picture) { continue }
+    tell_lean(m,
+      "the picture is there only as it is now, so nothing of it can be asked for with {spelled_as(.at_)}")
+    return
+  }
+  for u in uses_from(p) {
+    let f = node_of(u.decl)
+    let after = nodes[nodes[f].c].kind == .leans_on && nodes[nodes[f].c].word == int(Word.picture)
+    if decls[u.decl].own && decls[u.decl].kind == .function && nodes[f].sign == .thing_ && !after {
+      tell_node(u.node,
+        "{name_of(decls[u.decl].word)} adds to the world, and {spelled_as(.over)} comes after it. \
+          On the finished picture there are draw_line, draw_disc, draw_star and draw_streaks")
+      return
+    }
+  }
+}
+
+// ---- what of Onda the film uses, and what that needs ----
+var first_use: [int] = []                         // by the number of the declaration: the node that uses it
+fn find_used() {
+  var all: [Use] = []; var seen = [false for d in decls]
+  var parts = [i for n, i in nodes if n.piece > 0 && !is_own(i) && library_of(i) == 0]
+  for d, i in decls {
+    if !is_in_film(i) { continue }
+    follow_uses(&all, &seen, d.piece, true)
+    if d.library > 0 { parts += [n for n in c_all_below(d.node) if nodes[n].piece > 0] }
+  }
+  for n in parts { follow_uses(&all, &seen, nodes[n].piece, true) }
+  first_use = [0 for d in decls]
+  for u in all { decls[u.decl].used = true; first_use[u.decl] = u.node }
+}
+fn check_ground_is_there() {
+  for f in [Word.ground_normal, .path_at, .path_dir] {
+    let d = in_onda.functions[int(f)]; let need = f == .ground_normal ? Word.height : .path_x
+    if d > 0 && first_use[d] > 0 && !has_ground_function(need) && !is_lost(.ground) {
+      tell_node(first_use[d],
+        "{spelled_as(f)} asks the ground, and this film has none with {spelled_as(need)}: \
+          {spelled_as(.ground)} \{ {spelled_as(.fn_)} {spelled_as(need)}(...) }")
+    }
+  }
+  let kind = in_onda.functions[int(Word.no_kind)]
+  if kind > 0 && first_use[kind] > 0 && ink_of_ground() == 0 && !is_lost(.ground) && !is_lost(.material) {
+    tell_node(first_use[kind], "{not_in_ground(.kind)}. Or give the material with the number 1 an {spelled_as(.ink)}")
+  }
+  let powder = in_onda.functions[int(Word.draw_powder)]
+  if powder > 0 && first_use[powder] > 0 && film.powder_ink == 0 && !is_lost(.film)
+        && !(film.node > 0 && is_damaged(nodes[film.node].b)) {
+    let what = "{spelled_as(.draw_powder)} needs its colour: \
+      {spelled_as(.film)} \"...\" \{ {spelled_as(.powder_ink)} {spelled_as(.becomes)} NAME }"
+    if film.node > 0 { tell_token(nodes[film.node].token, what) } else { tell_node(first_use[powder], what) }
+  }
+}

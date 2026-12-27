@@ -1,0 +1,49 @@
+film "Rock" { haze_range = Haze(near: 80, far: 2500, most: .8) }
+use spray
+// A rock of 7 m in the sea and a post; a wave strikes it every four seconds
+ink water, stone, wood
+
+ground {
+  size = 6144
+  fn height(x, z: float) -> float = -.3 + .22 * sin(z * .45 + .4 * sin(x * .2))
+}
+
+scenery {
+  for i in 0..7 {
+    lump((-6.5 + 2.2 * i, .6 + 1.2 * rnd(i, 1, 1), 24.5 + 1.5 * rnd(i, 2, 1)), 3 + 2 * rnd(i, 3, 1), Stone(id: i),
+      squash: 1.05, rough: .7, seed: i, around: 11, down: 8)
+  }
+  box((9, 1.2, 14), (.22, 2.2, .22), Wood())
+}
+material Ground 1 {
+  ink = water
+  traits = [.soft, .lifts]
+  gap = 0
+}
+material Stone 2 {
+  ink = stone
+  traits = [.lifts, .facets]
+  gap = 0
+}
+material Wood 3 {
+  ink = wood
+  traits = [.lifts]
+  gap = 0
+}
+
+look day {
+  water .34 .56 .64 | .22 .42 .56 | .14 .30 .46
+  stone .62 .56 .52 | .42 .38 .42 | .26 .24 .34
+  wood .50 .40 .32 | .34 .28 .28 | .22 .18 .24
+  sky .84 .88 .90 | .74 .84 .90 | .62 .77 .88 | .52 .70 .86 | .44 .63 .83 | .38 .57 .79 | .32 .51 .75
+  sun 1 .97 .90
+  haze .74 .84 .90
+  under .24 .28 .46
+}
+
+world { spray((0, 0, 20.5), size: 9, age: (t + 3.7) % 4, seed: int((t + 3.7) / 4)) }
+
+shot "Rock" 8s {
+  camera = Camera(from: (-7 + .2 * t, 3, 1), to: (.5, 4, 21), angle: 44°)
+  sun = (-.6, .6, -.5)
+}

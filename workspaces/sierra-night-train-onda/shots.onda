@@ -1,0 +1,324 @@
+// The 25 shots in the order of the film: where the camera is, the light, and what happens only there.
+//
+// a ~> b goes from a to b over the shot with soft ends, a -> b evenly; `from 10% to 80%` says over which part
+// of it. track(z, side, up) is a place beside the line; the train is met by its nose.
+mood travels(speed: float) { velocity = path_dir(cam.o.z) * speed }    // the camera goes along the line
+fn three_colours(now: bool) -> Flash = Flash(rgb(.12, .06, .42), rgb(1, .26, .36), rgb(1, .95, .80), on: now)
+
+// ---- night ----
+shot "Night, the range" 6s {
+  use by_moon(0); use train_from(1290)
+  windows_run = true; lamp_is_far = true; headlight = 1; clear_rocks = 330
+  camera = Camera(from: (330 ~> 300, 19 ~> 27, 1350 ~> 1430), to: (-2500, 1000 ~> 880, 2480),
+    angle: 50° ~> 53°)
+  shadow_at = track(nose - 100, 0, 0); shadow_size = 330
+}
+
+// It comes up, roars past overhead, and the camera swings after it
+shot "Low pass" 4.5s {
+  use by_moon(0); use train_from(1665)
+  windows_run = true; beam_is_soft = true; headlight = 1
+  sparks = 16; spark_at = [28.75, 56.75, 96.25, 124.25]
+  let here = 2035.0; let past = nose - here       // metres
+  let turn = smooth(-24, 70, past); let a = turn * 3.1416; let from = track(here, 3.9, .75)
+  camera = Camera(from: from,
+    to: turn > 0 && turn < 1 ? from + (-sin(a) * 20, 1.2, -cos(a) * 20)
+      : mix(track(min(nose, here - 8), 0, 2), track(max(nose - 70, here + 40), 0, 3), turn),
+    angle: mix(36°, 66°, smooth(-300, 0, past)), roll: mix(0, .07, turn),
+    shake: past > -110 && past < train_length + 20 ? 2.0 * smooth(-110, 0, past) : .1)
+  shadow_at = from
+}
+
+shot "Alongside" 5.5s {
+  use by_moon(.05); use train_from(2060); use travels(train_speed)
+  headlight = 1
+  let z = nose - (128 ~> 2)
+  camera = Camera(from: track(z, 15 -> 10, 3.6 -> 3.2), to: track(z + (8 ~> 24), -1, 3.6 -> 3.3), angle: 52°,
+    roll: -.03 + .03 * wander(t * .7, 30), shake: .45)
+  shadow_at = camera.from
+}
+
+shot "Wheels" 2.25s {
+  use by_moon(.1); use train_from(2816); use travels(train_speed)
+  hold = 2; headlight = 1; rush = Rush(6, .7, 24, 2.2, 5, rgb(.66, .60, 1))
+  sparks = 46; spark_at = [28.75, 31.25, 45.25, 47.75]
+  let z = nose - (33.6 -> 32.0)
+  camera = Camera(from: track(z, 2.45, .42 -> .62), to: track(z + 3.2, 1.15, .62), angle: 66°, roll: .10,
+    shake: 1.5)
+  punch = .25; shadow_at = camera.from
+}
+
+shot "Viaduct" 6.5s {                             // the first grey; the camera swings up round the train
+  use hour(.25 -> .55); use train_from(3300)
+  sun = norm(mix(moonlight, dawn, .35))
+  windows_run = true; beam_is_blocked = true; headlight = .8
+  let a = -.35 ~> .95
+  camera = Camera(
+    from: track(3830, 0, 0) + (cos(a) * (235 ~> 185), -88 ~> 62, -sin(a) * 260 + (60 ~> 120)),
+    to: track((3720 ~> nose - 90 from 0% to 70%), 0, 0) + (0, 6 -> -6, 0),
+    angle: 58° -> 48°, roll: .10 -> -.04)
+  shadow_at = track(nose - 90, 0, 0); shadow_size = 300
+}
+
+shot "Nose to nose" 3.25s {
+  use hour(.66); use train_from(4300); use travels(train_speed)
+  sun = norm(mix(moonlight, dawn, .6))
+  hold = 2; headlight = .7
+  camera = Camera(from: track(nose + (19 ~> 5.2), 4.6 ~> -2.9, 3.6 ~> 1.35), to: track(nose - (6 ~> 7), 0, 2),
+    angle: 44° -> 58°, roll: .02 -> -.13, shake: 1)
+  punch = .30; shadow_at = track(nose - 40, 0, 0)
+}
+
+// ---- the slope wakes ----
+shot "First light" 4s {                           // sunlight comes down the peaks
+  use by_dawn(.98)
+  sunline = 1550 ~> 560 from 0% to 85%; sunline_rough = 260; shadows = false
+  camera = Camera(from: (160 ~> 60, 760 ~> 820, 4420 ~> 4490), to: (-1560, 1120 ~> 1040, 5030),
+    angle: 46° ~> 34°)
+}
+
+shot "The ground shakes, snow sifts" 4.5s {
+  use by_dawn(1)
+  shadows = false
+  let shaking = 0 ~> 1 from 10% to 42%
+  let x = bowl_x + (265 ~> 215); let z = bowl_z - (150 ~> 105)
+  camera = Camera(from: (x, above(x, z, 10, 70 ~> 50), z),
+    to: on_land(bowl_x + 34, bowl_z) + (10 ~> 34, 16 ~> -14, 24 ~> 8), angle: 54° ~> 46°,
+    roll: .02 * wander(t * 3, 31) * shaking, shake: 2.6 * shaking)
+  world {
+    sift(t - .7, 34)
+    crack((0 ~> 1 from 62% to 98%), 0)
+    if t > 1 { for i in 0..7 { rolling_chunk(i) } }
+  }
+}
+thing rolling_chunk(i: int) {
+  let rolled = .16 * (t - 1) * (t - 1) * (.5 + rnd(i, 1, 156)); let r = .5 + 1.1 * rnd(i, 3, 156)
+  let x = bowl_x + 10 + 130 * rolled; let z = bowl_z - 120 + 240 * rnd(i, 2, 156)
+  chunk(on_land(x, z, r * .6), r, i * 4 + 801)
+}
+
+shot "Track ripples" 4.5s {
+  use by_dawn(1.02); use train_from(4330); use travels(train_speed)
+  hold = 2; headlight = .4; sparks = 34; spark_at = [8, 20.5, 33, 45.5]
+  heave = smooth(.25, 1.1, t) * (1 - .35 * smooth(3.6, 4.5, t)) * 1.75; heave_time = t
+  // the camera does not heave with the track: path_at() is track() at rest
+  camera = Camera(from: path_at(nose + (20 ~> 9), 8.0 ~> 7.2, 4.4 ~> 2.2),
+    to: path_at(nose - (12 ~> 18), 0, 2.3), angle: 50° -> 58°,
+    roll: (-.05 -> .12) + .05 * heave * sin(t * 13) * .6, shake: 1.4 * heave)
+  punch = .2; shadow_at = track(nose - 40, 0, 0)
+  focus = Focus(t > 1.0 && t < 1.35 ? .9 : 0, c: rgb(1, 1, .95))
+  world { dancing_stones() }
+}
+thing dancing_stones() {
+  for i in 0..40 {
+    let k = (t * 1.9 + rnd(i, 1, 157)) % 1
+    let p = track(nose + 30 - 90 * rnd(i, 2, 157), (rnd(i, 3, 157) - .5) * 16, 0)
+    if abs(p.x - path_x(p.z)) < 2.3 { continue }
+    lump(on_land(p.x, p.z, heave * 1.6 * k * (1 - k) * 4 * rnd(i, 4, 157) * .6), .10 + .18 * rnd(i, 5, 157),
+      Rock(grain: .y, id: 5800 + i, traits: [.nearsize]), rough: .5, seed: i, turn: k * 6,
+      axis: (1, 0, 0), around: 6, down: 4)
+  }
+}
+
+shot "Wheel leaves the rail" 1.5s {
+  use by_dawn(1.02); use train_from(4820); use travels(train_speed)
+  hold = 2; heave_time = t + .35
+  heave = 1.05 ~> 0 from 72% to 80%               // then it slams back
+  let first = (heave_time * 7.5 + 1.9) % 6.283 < 3.14 ? [-1.0, -1] : [28.75, 31.25]    // it is in the air
+  sparks = 46; spark_at = [first[0], first[1], 45.25, 47.75]
+  camera = Camera(from: path_at(nose - 30, 2.35, .50), to: path_at(nose - 30 + 3.1, 1.0, .75), angle: 64°,
+    roll: .14 -> .02, shake: 3)
+  shadow_at = camera.from
+  focus = Focus(shot.u > .70 && shot.u < .95 ? 1 : 0, c: rgb(1, .96, .70))
+  flash = three_colours(shot.u > .70 && shot.u < .76)
+}
+
+shot "The slab lets go" 4s {
+  use by_dawn(1)
+  hold = 2; shadows = false
+  // snow_runs is not set: the ground behind the slab keeps its colours
+  slide_from = 290; slide_pull = 16.5; slide_start = .35
+  let x = bowl_x + (290 ~> 440); let z = bowl_z - (140 ~> 205)
+  camera = Camera(from: (x, above(x, z, 10, 54 ~> 92), z),
+    to: on_land(bowl_x + (34 ~> 150 from 10% to 100%), bowl_z + 10, 10), angle: 46° ~> 60°,
+    roll: 0 -> -.07, shake: 1.6 -> 3.0)
+  flash = three_colours(t > .29 && t < .36)
+  world {
+    crack(1, clamp(t * 1.1, 0, 2.2))
+    breaking_slab(t - .35)
+    slide(26)
+    sift(4, 20)
+  }
+}
+
+// ---- the chase ----
+shot "Avalanche runs" 6s {
+  use by_dawn(1)
+  hold = 2; shadows = false; clear_trees = 150
+  snow_runs = .on_the_first_slope; slide_from = 380; slide_speed = 78
+  let down = slide_front(t); let front = on_land(bowl_x + down, bowl_z + 22 * sin(down / 170))
+  let x = front.x + (330 -> 265); let z = bowl_z - (95 ~> 20)
+  camera = Camera(from: (x, above(x, z, 32, 34 -> 22), z),
+    to: front + (-90, 34 -> 40, 0),
+    angle: 62°, roll: -.06 -> .12, shake: 1.5)
+  punch = .2
+  world { slide(46) }
+}
+
+shot "Converging" 5.5s {
+  use by_dawn(1); use train_from(4650); use snow_follows(4650)
+  hold = 2; windows_run = true; clear_trees = 130; wave_from = 4790; wave_is_wide = true
+  camera = Camera(from: (262 ~> 212, 186 ~> 163, 5180 ~> 5215),
+    to: (path_x(4990) - (110 ~> 0), 205 ~> 158, 4930 ~> 5060), angle: 64° ~> 56°, shake: .5 + shot.u)
+  shadow_at = track(nose - 60, 0, 0); shadow_size = 420
+}
+
+shot "Looking back" 6s {
+  use by_dawn(1.05); use train_from(4640); use snow_follows(4640); use travels(train_speed)
+  hold = 2
+  camera = Camera(from: track(nose - (105 ~> 158), 3.4 ~> 4.4, 5.6 ~> 6.4),
+    to: track(nose - (210 ~> 235), -2 -> 1, 6 -> 10), angle: 60°, roll: .07 * sin(t * 1.3),
+    shake: 1.5 + shot.u)
+  punch = .25; shadow_at = track(nose - 90, 0, 0)
+}
+
+shot "Slope after slope" 5s {
+  use by_dawn(1.1); use train_from(4660); use snow_follows(4660); use travels(train_speed)
+  hold = 2
+  camera = Camera(from: track(nose + (-34 ~> 14), 19 ~> 13, -1.0 ~> 2.8),
+    to: track(nose - (26 ~> 7), 0, 5.5 ~> 3), angle: 62° -> 56°, roll: .17 ~> -.10, shake: 1.3)
+  punch = .22; shadow_at = track(nose - 40, 0, 0)
+}
+
+shot "Driver's view" 3.25s {
+  use by_dawn(1.12); use train_from(5300); use snow_follows(5300); use travels(train_speed)
+  hold = 2; train_is_there = false                // we sit in it
+  let bend = path_x(nose + 60) - 2 * path_x(nose + 30) + path_x(nose)
+  camera = Camera(from: track(nose + .6, 0, 2.55), to: track(nose + 70, 0, 2.4 + 1.5 * (1 - shot.u)),
+    angle: 62° -> 78°, roll: bend * .05, shake: 1.1)
+  punch = .2; shadow_at = track(nose + 90, 0, 0)
+}
+
+shot "Snow gallery" 3.666667s {
+  use by_dawn(1.15); use train_from(5651); use snow_follows(5651)
+  hold = 2; windows_run = true
+  camera = Camera(from: track(5770 -> 5800, 58 -> 50, 7 -> 12),
+    to: track(clamp(nose - (60 ~> 175 from 10% to 80%), 5600, 5860), -1, 7 -> 20), angle: 58°,
+    roll: -.06 -> .05, shake: (.4 ~> 2.2 from 35% to 60%))
+  shadow_at = track(5740, 0, 0)
+}
+
+shot "Trestle collapse" 4.333334s {
+  use by_dawn(1.2); use train_from(6047); use snow_follows(6047)
+  hold = 2; windows_run = true; collapse = true; clear_trees = 95
+  let tail = nose - train_length
+  camera = Camera(from: track(6270 ~> 6400, 112 ~> 74, -26 ~> 2),
+    to: track(clamp(tail + (95 ~> -20 from 0% to 60%), 6120, 6390), 0, -16 -> -30),
+    angle: 60° -> 56°, roll: .08 -> -.10, shake: .8 + .7 * shot.u)
+  punch = .2; shadow_at = track(clamp(nose - 120, 6100, 6500), 0, -20); shadow_size = 260; all_cast = true
+}
+
+shot "From the gorge" 2s {
+  world { debris() }                              // before the snow, whose world comes with snow_follows
+  use by_dawn(1.2); use train_from(6515); use snow_follows(6515)
+  hold = 2; windows_run = true; collapse = true; clear_trees = 60
+  let below = track(6352, 92, 0)
+  camera = Camera(from: (below.x, path_y(6352) + (-26 -> 5), below.z),
+    to: track((6362 ~> 6440 from 0% to 100%), 0, -12 -> -8), angle: 70°, roll: -.10 -> .16,
+    shake: .6 + 1.6 * shot.u)
+  punch = .2; shadow_at = track(6330, 0, -20); all_cast = true
+}
+
+shot "Into the tunnel" 3.583334s {
+  use by_dawn(1.25); use train_from(6731); use snow_follows(6731 - 110)      // the snow has caught up
+  hold = 2; windows_run = true; tunnel_is_open = true
+  let turn = 0 ~> 1 from 50% to 80%               // up to the snow coming down
+  let mouth = track(min((nose + 30 ~> 6716 from 5% to 35%), 6716), 0, 4 -> 5)
+  camera = Camera(from: track(6666 -> 6652, 12 -> 16, 10 -> 6),
+    to: mix(mouth, track(6612, -3, 24), turn * .62), angle: 60° -> 64°,
+    roll: -.07 -> .06, shake: 1 + turn * 1.6)
+  punch = .2; shadow_at = track(6640, 0, 0)
+}
+
+// ---- out into the morning ----
+shot "Tunnel" 5.5s {                              // round the nose, then ahead to the light
+  let is_ahead = shot.u >= .48
+  use by_gold(2); use train_from(6800); use travels(80)
+  hold = 2; inside = true; shadows = false; train_is_there = !is_ahead
+  rush = Rush(12, .5, 4.6, 2.2, 5, is_ahead ? rgb(1, .82, .20) : rgb(1, .36, .60))
+  let k = 0 ~> 1 from 0% to 42%; let z = 7372 -> 7682 from 48% to 100%
+  camera = is_ahead
+    ? Camera(from: track(z, 0, 2.7), to: track(z + 60, 0, 2.6),
+        angle: (84° ~> 60° from 48% to 100%), roll: .35 * (1 ~> 0 from 48% to 75%),
+        shake: 1)
+    : Camera(from: track(nose + mix(13, 5.5, k), mix(-2.4, 2.6, k), mix(1.2, 3.2, k)),
+        to: track(nose - 8, 0, 2.2), angle: 72°, roll: (.22 -> -.25 from 0% to 48%), shake: 1.2)
+}
+
+shot "Burst into sunrise" 3.5s {                  // the camera swings round as the train goes by
+  use by_gold(1.92); use train_from(7702)
+  hold = 2; windows_run = true
+  let turn = smooth(7770, 7930, nose); let a = turn * 2.95; let from = track(7812, 12 -> 9, 1.5 -> 2.4)
+  let age = t - .02                               // of the powder
+  camera = Camera(from: from,
+    to: turn > 0 ? from + (-sin(a) * 24, mix(1.6, 2.2, turn), -cos(a) * 24)
+      : mix(track(7706, 0, 5), track(max(nose - 6, 7706), 0, 3), smooth(7712, 7790, nose)),
+    angle: mix(44°, 64°, turn), roll: mix(.05, -.07, turn),
+    shake: nose > 7640 && nose < 7930 ? 2.2 : .5)
+  shadow_at = track(7745, 0, 0)
+  focus = Focus(age > 0 && age < .42 ? 1 - age * 2 : 0, c: rgb(1, 1, .95))
+  world { if age > 0 { burst_powder(age) } }
+}
+thing burst_powder(age: float) {                  // blown out of the tunnel ahead of the train
+  for i in 0..90 {
+    let a = rnd(i, 3, 194) * 6.28; let k = 1 - exp(-age * (1.6 + rnd(i, 1, 194)))
+    let p = track(7704 + k * (8 + 30 * rnd(i, 4, 194)), cos(a) * (4 + k * 17 * rnd(i, 5, 194)),
+      2.5 + abs(sin(a)) * (3 + k * 12) + k * 3)
+    let z = min(p.z, nose - 4)
+    powder((p.x, max(p.y, height(p.x, z) + 1), z), (2 + 5 * rnd(i, 2, 194)) * (.4 + 1.1 * k),
+      1.1 * exp(-age / 1.1), i + 1500, age * .6)
+  }
+}
+
+shot "Racing the sun" 6s {
+  use by_gold(2); use train_from(8900); use travels(train_speed)
+  let z = nose - (12 ~> 66)
+  camera = Camera(from: track(z, -15 ~> -11, 2.0 ~> 3.6), to: track(z + (9 -> 5), 6, 4.6 -> 5.6),
+    angle: 58° -> 62°, roll: -.05 -> .04, shake: .4)
+  shadow_at = track(z, 0, 0)
+}
+
+shot "Open valley" 5.5s {
+  use by_gold(2); use train_from(9560)
+  clear_rocks = 310
+  camera = Camera(from: (70 ~> 215, 12 ~> 44, 9660 -> 10120),
+    to: mix(track(nose - 60, 0, 8), track(nose - 100, 0, 0) + (-300, 105, 60), shot.e), angle: 50° -> 54°,
+    shake: .15)
+  shadow_at = track(nose - 90, 0, 0); shadow_size = 330
+}
+
+shot "Gone" 13s {
+  let end = 10.6                                  // seconds until the train is gone
+  let k = t / end
+  use hour(1.86); use travels(train_speed * (1 - smooth(.42, .80, k)))
+  sun = norm((.27, .105, 1))
+  // the train draws ahead without bound, but is followed only as far as this
+  let l = -log(1 - clamp(k, 0, .9985)); let ahead = 9 + 34 * l + 17 * l * l * l + .9 * pow(l, 4.4)
+  let z = slowing_camera(end)
+  nose = z + ahead + train_length; train_is_there = t < end - .12
+  camera = Camera(from: track(z, mix(3.0, .9, smooth(0, .6, k)), mix(3.4, 4.9, smooth(.1, .9, k))),
+    to: track(z + 300, mix(-2, 4, smooth(0, .7, k)), mix(3.0, 17, smooth(0, .8, k))),
+    angle: mix(62°, 46°, smooth(.1, .95, k)), roll: mix(.05, 0, smooth(0, .4, k)),
+    shake: .5 * (1 - smooth(.2, .7, k)))
+  shadow_at = track(z + 70, 0, 0)
+  flare = last_star(t - (end - .42))
+}
+fn slowing_camera(gone: float) -> float {         // z of a camera that stops following the train
+  var z = 12700.0
+  for i in 0..int(t * 24) { z += train_speed / 24 * (1 - .93 * smooth(.42, .95, i / 24.0 / gone)) }
+  return z
+}
+fn last_star(time: float) -> Flare = Flare(       // where the train vanishes; time: from just before it does
+  p: track(nose - train_length, 0, 3.4), core: rgb(1, 1, .96), warm: rgb(1, .95, .66),
+  size: keys(time, [(0, 0), (.26, 1.10), (.42, 1), (1.45, 0)], way: .eased),
+  turn: -.55 + 1.25 * smooth(-.1, 1.5, time))

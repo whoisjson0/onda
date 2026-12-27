@@ -1,0 +1,209 @@
+// lean.onda: what everything leans on, through whatever it calls; what moves in which shot; in which order
+// the settings of a shot are worked out.
+use system
+
+fn find_leans() {
+  var all = all_of(.function) + all_of(.top_let) + all_of(.top_var); var next = 0
+  var users: [[int]] = [[] for d in decls]; var waits = [false for d in decls]
+  for d in all { waits[d] = true; for c in calls_in(decls[d].piece) { users[c.what] += [d] } }
+  while next < all.count {                        // until nothing new comes along any way
+    let d = all[next]; let before = decls[d].leans.count; let found = leans_of(decls[d].piece)
+    waits[d] = false; next += 1
+    if found.count == before { continue }         // what came first stays, so every way has an end
+    for l in found { note_lean(&decls[d].leans, l) }
+    for u in users[d] { if !waits[u] { waits[u] = true; all += [u] } }
+  }
+}
+// ---- a let that needs itself ----
+struct Use {                                      // something at the top, and where it is read or called
+  decl, node: int
+  by: int = -1                                    // which of the uses before it does so; -1: the piece itself
+}
+// All functions, lets and vars that a piece uses, through others, too. What a let needs is worked out before,
+// so it does not count for whoever runs on the chip: there only functions are followed.
+fn uses_from(p: int, through_lets: bool = true) -> [Use] {
+  var all: [Use] = []; var seen = [false for d in decls]
+  follow_uses(&all, &seen, p, through_lets)
+  return all
+}
+fn follow_uses(var all: [Use], var seen: [bool], p: int, through_lets: bool) {  // adds what was not seen yet
+  var next = all.count
+  add_uses(&all, &seen, p, -1)
+  while next < all.count {
+    let d = decls[all[next].decl]
+    if through_lets || d.kind == .function { add_uses(&all, &seen, d.piece, next) }
+    next += 1
+  }
+}
+fn add_uses(var all: [Use], var seen: [bool], p, by: int) {
+  for q in every_piece(p) {
+    for c in pieces[q].calls { if !seen[c.what] { seen[c.what] = true; all += [Use(c.what, c.node, by)] } }
+  }
+}
+fn calls_in(p: int) -> [Read] {
+  var all: [Read] = []
+  for q in every_piece(p) { all += pieces[q].calls }
+  return all
+}
+fn every_piece(p: int) -> [int] {                 // whole_piece, and what it asks for at other moments
+  var all = [p]; var next = 0
+  while next < all.count {
+    for q in pieces[all[next]].inner + pieces[all[next]].moments { if !(q in all) { all += [q] } }
+    next += 1
+  }
+  return all
+}
+// needs[d] is what the declaration d needs, and all of it is a declaration again. Which ones need themselves,
+// or something that does?
+fn in_rings(needs: [[int]]) -> [int] {
+  var users: [[int]] = [[] for n in needs]; var waits = [n.count for n in needs]
+  for all, d in needs { for o in all { users[o] += [d] } }
+  var free = [d for n, d in waits if n == 0]; var next = 0
+  while next < free.count {
+    for u in users[free[next]] { waits[u] -= 1; if waits[u] == 0 { free += [u] } }
+    next += 1
+  }
+  return [d for n, d in waits if n > 0]
+}
+fn all_needed(d: int, needs: [[int]]) -> [int] {  // also through others
+  var all = needs[d]; var next = 0
+  while next < all.count {
+    for o in needs[all[next]] { if !(o in all) { all += [o] } }
+    next += 1
+  }
+  return all
+}
+var may_need_itself: [bool] = []                  // by the number of the declaration: it, or what it needs
+fn tell_rings() {
+  may_need_itself = [false for d in decls]
+  for d in in_rings([[c.what for c in calls_in(d.piece)] for d in decls]) {
+    may_need_itself[d] = true
+    if !(decls[d].kind in [.top_let, .top_var]) { continue }
+    let all = uses_from(decls[d].piece)
+    for u in all {
+      if u.decl != d { continue }
+      var through = name_of(decls[d].word)
+      for v in all { if v.decl != d && uses(v.decl, d) { through = name_of(decls[v.decl].word); break } }
+      tell_node(node_of(d), "{name_of(decls[d].word)} needs itself to be worked out (through {through})")
+    }
+  }
+}
+fn uses(d, other: int, through_lets: bool = true) -> bool {
+  for u in uses_from(decls[d].piece, through_lets) { if u.decl == other { return true } }
+  return false
+}
+
+// ---- which way a lean goes: " (through far: film.onda:10)" ----
+fn way_of_lean(l: Lean) -> text {
+  if l.through == 0 { return "" }
+  var names: [text] = []; var one = l
+  while one.through > 0 {
+    names += [name_of(decls[one.through].word)]
+    one = next_lean(one)
+  }
+  let here = where_is(l.node); let there = where_is(one.node)
+  return " (through {join(names, ", ")}{(here == there ? "" : ": {there}")})"
+}
+fn next_lean(l: Lean) -> Lean {                   // the same lean one step on
+  for m in decls[l.through].leans { if m.dial == l.dial && m.moment == l.moment { return m } }
+  for m in decls[l.through].leans { if m.dial == l.dial { return m } }
+  return Lean(l.dial, l.moment, l.node)
+}
+// The first lean of a piece on one of these dials of Onda; dial is 0 if there is none.
+fn lean_on(p: int, names: [Word]) -> Lean {
+  for l in leans_of(p) { if decls[l.dial].own && as_word(decls[l.dial].word) in names { return l } }
+  return Lean(0)
+}
+
+// ======== the shots ========
+
+fn locals_in(p: int, with_moments: bool) -> [int] {  // lets of film, moods and shots that p reads
+  var all: [int] = []
+  for q in with_moments ? every_piece(p) : whole_piece(p) { all += pieces[q].locals }
+  return all
+}
+fn find_moves(i: int) {
+  let all = film.shots[i].settings; var lets: [Setting] = []; var grew = true
+  var moves = [in_onda.values[int(Word.t)], in_onda.values[int(Word.cam)]]
+  while grew {
+    let before = moves.count + lets.count
+    for s in all {
+      if !does_move(s, moves, lets) || s.dial in moves { continue }
+      if s.dial > 0 { moves += [s.dial] } else if !is_among(s, lets) { lets += [s] }
+    }
+    for d in all_of(.dial) {                      // haze moves with look, shadow_at with camera
+      let from = in_onda.values[int(made_from(d))]
+      if made_from(d) != .no_word && from in moves && !(d in moves) && setting_of(i, d) < 0 { moves += [d] }
+    }
+    grew = moves.count + lets.count > before
+  }
+  film.shots[i].moves = moves
+  moving_lets += [lets]
+}
+var moving_lets: [[Setting]] = []                 // for each shot
+fn does_move(s: Setting, moves: [int], lets: [Setting]) -> bool {
+  for l in leans_of(s.piece) { if !l.moment && l.dial in moves { return true } }
+  for l in locals_in(s.piece, false) { if is_let_among(l, s.reads, lets) { return true } }
+  return false
+}
+fn is_among(s: Setting, lets: [Setting]) -> bool = is_let_among(s.local, s.scope, lets)
+fn is_let_among(l, scope: int, lets: [Setting]) -> bool {
+  for s in lets { if s.local == l && s.scope == scope { return true } }
+  return false
+}
+
+// Each setting after those that it needs; first of all look and camera, if nothing stands before them.
+fn put_in_order(i: int) {
+  let all = film.shots[i].settings
+  let first = [setting_of(i, in_onda.values[int(Word.look)]), setting_of(i, in_onda.values[int(Word.camera)])]
+  let needs = [needs_of(i, s) for s in all]; var done: [int] = []
+  var left = [k for k in first if k >= 0] + [k for k in 0..all.count if !(k in first)]
+  while left.count > 0 {
+    var at_left = 0
+    while at_left < left.count && !is_ready(needs[left[at_left]], done) { at_left += 1 }
+    if at_left == left.count { tell_ring_of_settings(i, left[0], needs, done); return }
+    done += [left[at_left]]
+    left = left[0..at_left] + left[at_left + 1..left.count]
+  }
+  film.shots[i].settings = [all[k] for k in done]
+  for k, to in done { film.shots[i].settings[to].needs = [place_in_list(n, done) for n in needs[k]] }
+}
+fn place_in_list(k: int, all: [int]) -> int { for m, i in all { if m == k { return i } } return -1 }
+fn is_ready(needs, done: [int]) -> bool { for k in needs { if !(k in done) { return false } } return true }
+fn needs_of(i: int, s: Setting) -> [int] {        // places in settings
+  var all: [int] = []; var dials = [l.dial for l in leans_of(s.piece)]
+  dials += [in_onda.values[int(made_from(d))] for d in dials]
+  if s.dial > 0 && made_from(s.dial) == .look { dials += [in_onda.values[int(Word.look)]] }  // it sets all
+  for d in dials {
+    let k = d > 0 ? setting_of(i, d) : -1
+    if k >= 0 && !(k in all) { all += [k] }
+  }
+  let read = locals_in(s.piece, true)
+  for o, k in film.shots[i].settings {
+    if o.dial == 0 && o.scope == s.reads && o.local in read && !(k in all) { all += [k] }
+  }
+  return all
+}
+fn tell_ring_of_settings(i, from: int, needs: [[int]], done: [int]) {  // follows what each still waits for
+  let all = film.shots[i].settings; var way = [from]
+  while true {
+    var next = -1
+    for k in needs[way[way.count - 1]] { if !(k in done) { next = k; break } }
+    let start = place_in_list(next, way)
+    if start >= 0 { way = way[start..way.count]; break }
+    way += [next]
+  }
+  let names = [name_of(all[k].dial > 0 ? decls[all[k].dial].word : locals[all[k].local].word) for k in way]
+  if way.count == 1 { tell_node(all[way[0]].value, "{names[0]} is being set here and cannot read itself") }
+  else { tell_node(all[way[0]].value, "{join(names, " and ")} need each other") }
+}
+
+// ---- when a let of the top is worked out ----
+fn find_when() {
+  for d in all_of(.top_let) + all_of(.top_var) {
+    var moving = 0
+    for i in 0..film.shots.count { if moves_in(d, i) { moving += 1 } }
+    decls[d].when = decls[d].leans.count == 0 ? .once : moving == 0 ? .each_shot
+      : moving == film.shots.count ? .each_frame : .shot_or_frame
+  }
+}

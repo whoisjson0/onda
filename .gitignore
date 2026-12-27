@@ -1,0 +1,23 @@
+# compiled reference film (only this path, not film.c or folders named film)
+/reference/sierra-night-train/film
+
+# rendered frames and videos
+*.mp4
+*.png
+*.rgb
+parts_*/
+!/docs/media/*.png
+
+# build and tool output
+*.dSYM/
+.DS_Store
+.venv/
+__pycache__/
+
+# test and engine builds
+/build/
+/bin/
+
+# work folders of the workspaces
+.onda/
+/workspaces/*/out/

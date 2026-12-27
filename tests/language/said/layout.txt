@@ -1,0 +1,780 @@
+=== goes_on_with_a_name T
+fn f(light: float, over: bool, world: [float], shot2: float) -> float {
+  let a = 2 *
+    light
+  let b = over ||
+    light in world
+  if over &&
+    b { return 1 }
+  while a < 1 &&
+    over { return 2 }
+  for ground in
+    world { print("{ground}") }
+  if b ||
+    over { return a }
+  return a *
+    light
+}
+world { let ink = t * 2.0; let g = t; let c = f(1, true, [1], 2); let d = c +
+    (g at t - 1); let e = (1 +
+    ink at t - 1) }
+--- right
+=== goes_on_at T
+let light = t
+let a = 2 *
+  light at t - 1
+let look2 = [
+  light,
+  a]
+--- right
+=== goes_on_enum T
+enum Way {
+  film, ink
+  look
+  world, over
+}
+struct Side {
+  light: float
+  shot, over: int
+}
+let a = Side(1,
+  2, 3)
+let b = Way.
+  over
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- right
+=== begins_with_a_name W
+let a = 1
+film "x" { }
+--- 2:1: a film stands at the top of the file, not inside another block
+=== begins_first W
+look day { }
+--- 1:1: a look stands at the top of the file, not inside another block
+=== begins_after_question T
+fn f() -> int?
+world { }
+--- 1:15: f has no body: { ... } or = value
+=== block_after_a_value W
+let over = 1
+let a = 2 *
+  over { print("a") }
+--- 2:11: after * a value is missing
+=== right_after_head W
+if t > 1 &&
+}
+--- 1:10: after && a value is missing
+--- 3:1: this } closes nothing
+=== var_at_the_edge S
+var near: [int] = [1]
+fn f(a: int,
+var b: [int]) { b += [a] }
+fn g(a: int,
+var
+b: [int]) { b += [a] }
+fn h(
+var
+  c: int, d: int) { c += d }
+export fn go() { }
+--- right
+=== pass_at_the_edge S
+var near: [int] = [1]
+pass fill[band](
+var
+
+  depth: near  // no more
+by 8 *
+2
+,
+var
+  there: near by 3) on cores { }
+export fn go() { }
+--- 10:3: near is given out twice
+=== pass_broken S
+var near: [int] = [1]
+pass fill[band
+    ](
+var there: near by 3) on cores { }
+export fn go() { }
+--- right
+=== pass_broken_2 S
+var near: [int] = [1]
+var seen: [int] = [1]
+pass fill[band](var there: near
+by 3,
+    var here:
+seen by 8) on cores { }
+export fn go() { }
+--- right
+=== pass_broken_3 S
+var near: [int] = [1]
+var seen: [int] = [1]
+pass fill[band](var there: near
+by 3,
+  var
+here: seen by 8) on cores { }
+export fn go() { }
+--- right
+=== inks_like_words F
+film "Small" { }
+ink rest, on, by, from
+look day { rest 1 1 1 | 1 1 1 | 1 1 1; on #FFFFFF | 1 1 1 | 1 1 1; by 1 1 1 | 1 1 1 | 1 1 1; from 1 1 1 | 1 1 1 | 1 1 1
+  sky 1 .9 .6 | 1 .8 .6 | .9 .8 .7 | .6 .8 .9 | .3 .7 .9 | .2 .5 .9 | .1 .4 .8; sun 1 1 .8; haze .6 .7 .9; under .9 .4 .2 }
+look night { rest .1 .1 .1 | .1 .1 .1 | .1 .1 .1; rest from day }
+shot "One" 2s { look = night; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- right
+=== inks_like_rows F
+film "Small" { }
+ink sky, sun, haze, under
+look day {
+  sky 1 .9 .6 | 1 .8 .6 | .9 .8 .7 | .6 .8 .9 | .3 .7 .9 | .2 .5 .9 | .1 .4 .8; sun 1 1 .8; haze .6 .7 .9; under .9 .4 .2 }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 2:5: every look has a row sky of its own: give the ink another name
+--- 2:10: every look has a row sun of its own: give the ink another name
+--- 2:15: every look has a row haze of its own: give the ink another name
+--- 2:21: every look has a row under of its own: give the ink another name
+=== rest_alone T
+look night { rest }
+--- 1:19: a colour is three numbers (red green blue, 0 to 1), and one of rest has 0
+=== rest_without_from T
+look night { rest day }
+shot "One" 2s { look = night; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- right
+=== edge_goes_on T
+let light = t
+let a = 2 *
+light at t - 1
+let b = 3 +
+light
+let c = [1,
+2]
+let d = max(1,
+light)
+let film2 = light >
+1 ? 2 :
+3
+--- right
+=== edge_names T
+fn f(over: [int], ink: bool, material: int) -> int {
+var s = 0
+for x in
+over { s += x }
+if ink ||
+material in [1, 2] { return 1 }
+if ink &&
+ink { return 2 }
+let a = [x for x in
+over]
+return s +
+material
+}
+--- right
+=== edge_by S
+var near: [int] = [1]
+pass fill[band](var there: near by
+  3) on cores { }
+pass fill2[band](var there: near
+  by
+  3) on cores { }
+export fn go() { }
+--- right
+=== after_both_return T
+fn f(x: float) -> float {
+  if x > 1 { return 1 } else { return 2 }
+  print("a")
+}
+--- 3:3: f has to give a value on every way through: the last statement must be return ...
+=== after_endless_loop T
+fn f(x: float) -> float {
+  while true { if x > 1 { return 1 } }
+  print("a")
+}
+--- 3:3: f has to give a value on every way through: the last statement must be return ...
+=== after_endless_loop_2 T
+fn f(x: float) -> float {
+  while true { if x > 1 { break } }
+  return 2
+}
+--- right
+=== after_stop T
+fn f(x: float) -> float {
+  stop("a")
+  print("b")
+}
+--- right
+=== after_return_in_else T
+fn g() -> int? = 1
+fn f(x: float) -> float {
+  let a = g() else { return 1; print("a") }
+  let b = g() else { if x > 1 { return 1 } else { return 2 } print("a") }
+  return a + b
+}
+--- 3:32: this is never reached
+--- 4:3: without a value it cannot go on here: the block after else must end with return, break, continue or stop(...)
+=== after_both_in_block W
+let a = { if t > 1 { return 1 } else { return 2 }; print("b") }
+--- 1:9: this block has to give a value on every way through: return ...
+=== names_of_a_film F
+film "Small" { tempo = 120; world = 1 }
+enum Way { film, look }
+struct Side { light: float; shot, over: int = 2; way: Way = .look }
+ink by, on
+look day {
+  by .5 .7 .3 | .3 .5 .3 | .1 .2 .4; on .8 .7 .5 | .5 .4 .4 | .3 .2 .4
+  sky 1 .9 .6 | 1 .8 .6 | .9 .8 .7 | .6 .8 .9 | .3 .7 .9 | .2 .5 .9 | .1 .4 .8
+  sun 1 1 .8; haze .6 .7 .9; under .9 .4 .2
+}
+look dusk { by .1 .2 .3 | #203040 | .3 .3 .3; on 1 1 1 | 1 1 1 | 1 1 1; rest from day }
+dial world: float = .5
+let ground = [Side(1, 2, 3), Side(light: 2, way: .film)]
+fn pass(light: float, over: [int; 2], ink: fn(float) -> float) -> float {
+  var mood = ink(light) * 2
+  for film, look in over {
+    if film in [1, 2] && look < 3 || light > .5 { continue } else if !(look == 0) { mood += look }
+  }
+  while mood > 3 { mood -= 1.5 }
+  return light > 1 ? mood : -over[0] + world
+}
+fn halved(x: float) -> float = x / 2
+fn dial(k: int) -> Side? { if k > 1 { return none("no side {k}") } return ground[k] }
+thing export(place: vec3, k: int = 1) {
+  let use = dial(k) else why { print(why); return }
+  box(place + (0, use.light, 0), (1, 1, 1), Lamp(2, id: k))
+}
+material Lamp 9 (warm: float) {
+  ink = by; traits = [.casts, .nearsize]
+  paint = spot.tone == .lit ? on.lit : by[spot.tone] * warm
+}
+mood extern(k: float) { world = k; stars = .5 }
+scenery { export((3, 0, 0), k: 2); for ground in 0..3 { export((ground * 2, 0, 1)) } }
+light(c) { return mix(c, by.lit, .1) }
+shot "One" 2s + 1beats {
+  use extern(.2 -> .4)
+  look = mix(day, dusk, .5); let light = (t at .5) + 1
+  camera = Camera(from: (0, 2, -9), to: (0, light, 0), angle: 46° ~> 40°)
+  world { export((0, light, pass(light, [1, 2], halved)), 3) }
+}
+--- right
+=== names_of_system_files S
+enum Way { film, look }
+struct Side { light: [int]; shot, over: int = 2; way: Way = .look }
+extern fn abs(ink: int) -> int
+given fn mood_of(ink: int) -> int
+var ground = [Side([1, 2]), Side([], way: .film)]
+var by: [text: int] = [:]
+fn add(var world: [int], light: int) -> int { world += [light]; return world.count }
+fn dial(k: int) -> int? { if k > 1 { return none("no side {k}") } return ground[k].shot }
+fn chosen(over: Way) -> int = over == .film ? 1 : over in [.look] ? 2 : 3
+pass fill[band](var part: near by 8, old: [int]) on cores {
+  for look in 0..part.count { part[look] = old[(band * 8 + look) % 4] << 1 & 0xff | 1 }
+}
+var near: [int] = [0 for film in 0..64]
+export fn draw(from: int) -> int {
+  var material = [film * 2 for film, look in [3, 4] ]
+  let use = dial(from) else why { print(why); return -1 }
+  while material.count < 9 && from < 3 { if add(&material, use) > 7 { break } }
+  by["a"] = chosen(ground[0].way); let over = by["b"] else { return 0 }
+  fill[8](old: material)
+  return over + -near[2] * (from - 1) + abs(-3) + mood_of(2)
+}
+--- right
+=== names_of_a_film_broken_1 F
+film "Small" { tempo =
+120; world =
+    1 }
+enum Way { film, look }
+struct Side { light: float; shot, over:
+    int =
+    2; way: Way =
+    .look }
+ink by,
+on
+look day {
+  by .5 .7 .3 |
+    .3 .5 .3
+| .1 .2 .4; on .8 .7 .5
+    | .5 .4 .4 | .3 .2 .4
+  sky 1 .9 .6 | 1 .8 .6 | .9 .8 .7 | .6 .8 .9 | .3 .7 .9 | .2 .5 .9 | .1 .4 .8
+  sun 1 1 .8; haze .6 .7 .9; under .9 .4 .2
+}
+look dusk { by .1 .2 .3  // no more
+| #203040 |
+    .3 .3 .3; on 1 1 1 | 1 1 1 | 1 1 1; rest from day }
+dial world: float = .5
+let ground =
+    [Side(1
+, 2, 3),  // no more
+Side(light:
+2, way:
+.film)]
+fn pass(light: float,  // no more
+over: [int; 2],  // no more
+ink: fn(float) ->  // no more
+float) -> float {
+  var mood =
+ink(light)  // no more
+* 2
+  for film, look  // no more
+in
+over {
+    if film in [
+    1, 2
+]
+&& look <  // no more
+3 || light
+    > .5 { continue } else if !
+    (look  // no more
+== 0) { mood += look }
+  }
+  while mood
+> 3 { mood -= 1.5 }
+  return light > 1 ? mood : -over[ // no more
+0] + world
+}
+fn halved(
+    x:
+float) -> float = x / 2
+fn dial(
+k: int) -> Side? { if k > 1 { return none(
+"no side {k}") } return ground[ // no more
+k] }
+thing export(place: vec3 // no more
+, k
+: int =
+    1) {
+  let use = dial(k) else why { print(why); return }
+  box( // no more
+place
++  // no more
+(
+    0, use.light, 0),
+(1,
+1, 1),
+Lamp(2,
+    id:
+    k // no more
+)
+    )
+}
+material Lamp 9 (
+warm: float) {
+  ink = by; traits = [
+.casts, .nearsize]
+  paint = spot
+    .tone
+== .lit ? on.lit : by[
+    spot.tone] * warm
+}
+mood extern(k:  // no more
+float) { world =
+    k; stars =
+    .5 }
+scenery { export(
+    ( // no more
+3, 0, 0), k: 2); for ground
+in 0
+..3 { export(
+(
+    ground *  // no more
+2, 0,
+1)) } }
+light(c) { return mix(c,  // no more
+by
+    .lit, .1) }
+shot "One" 2s +
+    1beats {
+  use extern(.2 ->
+.4)
+  look = mix(day,
+    dusk, .5); let light = ( // no more
+t at
+    .5)  // no more
++ 1
+  camera = Camera(
+from: (0,
+    2,
+    -9), to: (0,
+    light, 0), angle: 46°
+    ~> 40°)
+  world { export((0, light,
+    pass(
+light,  // no more
+[1, 2], halved)), 3) }
+}
+--- right
+=== names_of_a_film_broken_2 F
+film "Small" { tempo = 120; world = 1 }
+enum Way { film,
+look }
+struct Side { light: float; shot,  // no more
+over: int =
+2; way: Way =
+    .look }
+ink by, on
+look day {
+  by .5 .7 .3 | .3 .5 .3 | .1 .2 .4; on .8 .7 .5 | .5 .4 .4 | .3 .2 .4
+  sky 1 .9 .6 | 1 .8 .6 | .9 .8 .7 |
+.6 .8 .9
+|
+.3 .7 .9  // no more
+| .2 .5 .9 | .1 .4 .8
+  sun 1 1 .8; haze .6 .7 .9; under .9 .4 .2
+}
+look dusk { by .1 .2 .3 | #203040 | .3 .3 .3; on 1 1 1 | 1 1 1 | 1 1 1; rest from day }
+dial world: float = .5
+let ground = [Side(
+    1, 2, 3), Side(
+    light: 2, way: .film)]
+fn pass(light: float,
+over:  // no more
+[int; 2],  // no more
+ink:
+fn( // no more
+float)
+    ->  // no more
+float
+) ->  // no more
+float {
+  var mood = ink(light) * 2
+  for film,  // no more
+look
+in
+over {
+    if film  // no more
+in [1, 2]
+    && look < 3 ||  // no more
+light > .5 { continue }
+else if !(look == 0) { mood += look }
+  }
+  while mood > 3 { mood -= 1.5 }
+  return light
+>
+1 ?  // no more
+mood : -
+    over[
+0] + world
+}
+fn halved(x:
+float)  // no more
+-> float =
+x
+/
+2
+fn dial(k: int) -> Side? { if k > 1 { return none(
+    "no side {k}") } return ground[k] }
+thing export(
+place:
+    vec3, k:  // no more
+int =  // no more
+1) {
+  let use =  // no more
+dial(
+k) else why { print(
+    why); return }
+  box(place + (
+0, use
+. // no more
+light,  // no more
+0), ( // no more
+1, 1, 1), Lamp( // no more
+2,
+    id: k))
+}
+material Lamp 9 (warm:
+    float) {
+  ink = by; traits = [
+    .casts,  // no more
+.nearsize]
+  paint =
+spot.tone == .lit ? on.lit :
+    by[spot.tone
+    ] * warm
+}
+mood extern(k: float) { world = k; stars = .5 }
+scenery { export((3, 0
+    , 0),
+    k: 2); for ground in  // no more
+0.. // no more
+3 { export((ground  // no more
+* 2, 0,
+1)) } }
+light( // no more
+c) { return mix(c,
+by.lit, .1) }
+shot "One" 2s + 1beats {
+  use extern(
+    .2 ->
+.4)
+  look = mix(
+day, dusk, .5); let light = (
+    t at .5) +  // no more
+1
+  camera =  // no more
+Camera(from: (
+    0,
+2, -
+    9), to: (
+    0,
+light, 0),
+    angle: 46° ~> 40°)
+  world { export((0, light,  // no more
+pass(
+    light,
+    [
+1, 2],  // no more
+halved)),  // no more
+3) }
+}
+--- right
+=== names_of_system_files_broken_1 S
+enum Way { film,
+look }
+struct Side { light:
+    [int]; shot,
+    over:
+    int = 2; way: Way =
+    .look }
+extern fn abs(
+ink:
+    int
+) ->
+    int
+given fn mood_of(ink: int) -> int
+var ground = [Side([1, 2]), Side([
+    ], way
+: .film)]
+var by: [ // no more
+text: int] = [
+:]
+fn add(var world:
+[int], light: int) ->  // no more
+int { world += [ // no more
+light]; return world.count }
+fn dial(k: int) ->  // no more
+int? { if k > 1 { return none(
+"no side {k}") } return ground[k // no more
+].shot }
+fn chosen(over:
+Way) ->
+    int =  // no more
+over
+    ==
+.film
+? 1 : over  // no more
+in [
+    .look]
+    ? 2 : 3
+pass fill[ // no more
+band](var part
+: near by 8, old:  // no more
+[int]
+    ) on cores {
+  for look
+in 0..part.count { part[look] =
+old[(band * 8 +
+look)  // no more
+% 4] << 1 &  // no more
+0xff | 1 }
+}
+var near:
+[int] =
+    [ // no more
+0
+    for film in 0..
+64]
+export fn draw(from: int)
+-> int {
+  var material = [film  // no more
+* 2 for film,
+look in [3
+    , 4] ]
+  let use = dial(
+from)  // no more
+else why { print(
+    why); return -
+1 }
+  while material.count <
+    9
+&&
+from < 3 { if add(&material,
+    use
+) > 7 { break } }
+  by["a"] = chosen(
+    ground[0].way); let over = by[ // no more
+"b"]
+    else { return 0 }
+  fill[
+    8
+    ]( // no more
+old: material)
+  return over + -near[2] * (
+from -
+1)
++
+    abs(-3 // no more
+)
++ mood_of(2)
+}
+--- right
+=== names_of_system_files_broken_2 S
+enum Way { film, look }
+struct Side { light: [
+int]; shot,  // no more
+over: int =
+2; way: Way =
+    .look }
+extern fn abs(ink: int) -> int
+given fn mood_of(ink: int)
+->
+int
+var ground =
+[ // no more
+Side([1, 2]), Side([], way: .film)]
+var by: [text: int] = [:]
+fn add(var world: [int],
+light:  // no more
+int)
+-> int { world += [light]; return world.count }
+fn dial( // no more
+k:
+    int) ->
+int // no more
+? { if k > 1 { return none(
+"no side {k}") } return ground[ // no more
+k
+]
+.shot }
+fn chosen( // no more
+over: Way) -> int = over
+    == .film ? 1 :  // no more
+over in [
+.look] ? 2 : 3
+pass fill[band](var part:
+near by  // no more
+8, old
+:
+    [
+int]) on cores {
+  for look in 0
+    ..
+part
+    .count { part[look] =
+old[
+(
+band * 8
++ look)
+    % 4] << 1
+& 0xff
+    | 1 }
+}
+var near: [int] = [0  // no more
+for film  // no more
+in
+0..
+    64]
+export fn draw(from: int)
+-> int {
+  var material = [film  // no more
+* 2 for film, look  // no more
+in [3, 4] ]
+  let use = dial(from // no more
+) else why { print(
+    why); return -1 }
+  while material.count < 9 && from
+    < 3 { if add(&
+    material, use)  // no more
+>  // no more
+7 { break } }
+  by[
+"a"] = chosen(ground[0] // no more
+.way); let over = by[
+    "b"] else { return 0 }
+  fill[8](old: material)
+  return over  // no more
++  // no more
+-near[2] * (from
+    - 1) + abs( // no more
+-3) +  // no more
+mood_of( // no more
+2)
+}
+--- right
+=== comma_enum S
+enum Side { left, right,
+}
+enum Way { up,
+  down,
+
+  // more
+}
+export fn go() { }
+--- right
+=== comma_enum_one_line S
+enum Side { left, right, }
+export fn go() { }
+--- right
+=== comma_struct S
+struct A { a, b: int,
+  c: int,
+}
+export fn go() { }
+--- right
+=== comma_struct_name S
+struct A { a, b,
+}
+export fn go() { }
+--- 1:16: after , a name is missing
+=== comma_ink T
+ink one, two,
+let a = 1
+--- 1:13: after , a name is missing
+=== comma_ink_end T
+ink one, two,
+--- 1:13: after , a name is missing
+=== comma_parameters S
+fn f(a: int, b: int,
+) { }
+export fn go() { f(1, 2) }
+--- right
+=== comma_arguments S
+fn f(a: int, b: int) { }
+export fn go() { f(1, 2,
+) }
+--- right
+=== comma_arguments_one_line S
+fn f(a: int, b: int) { }
+export fn go() { f(1, 2,) }
+--- right
+=== comma_list S
+export fn go() { let a = [1, 2,
+  3,
+]; let b = [1,]; let c: [text: int] = ["a": 1,
+] }
+--- 3:43: a table begins empty, with [:], and is filled after that: m["a"] = 1
+=== comma_vector W
+let a = (1, 2,
+)
+--- 2:1: a value should stand here, not )
+=== comma_look T
+ink one
+look night { one 1 1 1 | 1 1 1 |
+1 1 1; rest from day,
+}
+shot "One" 2s { look = night; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 3:21: after , a look is missing
+=== comma_material T
+material M 7 (a: int,
+) { ink = stone }
+--- right
+=== comma_traits T
+material M 7 { ink = stone; traits = [.soft,
+] }
+--- right
+=== comma_loop W
+for a,
+in [1, 2] { print("{a}") }
+--- 2:1: in is a word of the language and cannot be a name
+=== comma_reason S
+fn f() -> int? = 1
+export fn go() { let a = f() else why,
+{ return } }
+--- 2:38: a { should stand here, not ,. Blocks always have { }

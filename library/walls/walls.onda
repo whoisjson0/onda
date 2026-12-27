@@ -1,0 +1,73 @@
+// walls: the boxes and roofs of a film, said once, for all that strikes them, lies on them or stays dry behind them.
+//   let hut = house_walls((0, height(0, 0), 0), wide: 8, deep: 6, high: 3, roof: 2.4)
+
+// A box that stands still: its middle, half its size, turned as `place` turns.
+//   gable: how far a gable stands up on it, its ridge along x: the attic of a house. It is not in `half`
+export struct Wall { centre, half: vec3; turn: float = 0; axis: vec3 = (0, 1, 0); gable: float = 0 }
+
+fn turned(v, axis: vec3, a: float) -> vec3 = v * cos(a) + cross(axis, v) * sin(a) + axis * (dot(axis, v) * (1 - cos(a)))
+
+// The way out of a wall, through the nearest face, for what is less than `by` metres off it. (0, 0, 0): it is free
+fn way(p: vec3, w: Wall, by: float) -> vec3 {
+  let d = p - w.centre
+  if len(d) > len(w.half) + w.gable + 2 * abs(by) { return (0, 0, 0) }
+  let axis = norm(w.axis)
+  let q = turned(d, axis, -w.turn)
+  let x = w.half.x + by - abs(q.x)
+  let z = w.half.z + by - abs(q.z)
+  let low = w.half.y + by + q.y
+  // the top: flat, or the two slopes of the gable
+  let up = w.gable > 0 ? norm((0, w.half.z, q.z < 0 ? -w.gable : w.gable)) : (0, 1, 0)
+  let top = w.gable > 0 ? by + up.y * (w.half.y + w.gable - q.y) - abs(up.z * q.z) : w.half.y + by - q.y
+  if x <= 0 || z <= 0 || low <= 0 || top <= 0 { return (0, 0, 0) }
+  let least = min(min(x, z), min(low, top))
+  let out = least == top ? up * top : least == low ? (0, -low, 0)
+    : least == x ? (q.x < 0 ? -x : x, 0, 0) : (0, 0, q.z < 0 ? -z : z)
+  return turned(out, axis, w.turn)
+}
+// Is a place in one of the walls, or less than `by` metres off?
+export fn in_walls(p: vec3, walls: [Wall], by: float = 0) -> bool {
+  for w in walls { if len(way(p, w, by)) > 0 { return true } }
+  return false
+}
+// The same place, put out of the walls and `by` metres off them
+export fn out_of_walls(p: vec3, walls: [Wall], by: float = .1) -> vec3 {
+  var q = p
+  for round in 0..6 {                                 // out of one it may come into the next
+    var free = true
+    for w in walls {
+      let out = way(q, w, by)
+      if len(out) > 1e-5 {
+        q += out
+        free = false
+      }
+    }
+    if free { break }
+  }
+  return q
+}
+
+// A house with a gable roof, three boxes: the house, the side of the roof towards -z, the other side.
+//   The house has the attic as its gable, so nothing flies in under the roof from the side
+//   foot: the middle of its floor
+//   wide, deep: metres along x and z; the ridge runs along `wide`
+//   high: of the walls; roof: from there up to the ridge
+//   turn: about y
+//   over: how far the eaves stand out
+export fn house_walls(foot: vec3, wide: float = 8, deep: float = 6, high: float = 3, roof: float = 2.4,
+    turn: float = 0, over: float = .5) -> [Wall] {
+  let slope = atan2(roof, deep / 2)
+  let run = deep / 2 + over
+  let up = (0, 1, 0)
+  var all = [Wall(foot + (0, high / 2, 0), (wide / 2, high / 2, deep / 2), turn, gable: roof)]
+  for side in [-1, 1] {
+    // the slope about x, then the turn about y, written as one turn
+    let tilt = side * slope
+    let q = (sin(tilt / 2) * cos(turn / 2), cos(tilt / 2) * sin(turn / 2), -sin(tilt / 2) * sin(turn / 2))
+    let l = len(q)
+    let at_side = foot + turned((0, high + roof - run / 2 * tan(slope), side * run / 2), up, turn)
+    all += [Wall(at_side, (wide / 2 + over, .12, run / 2 / cos(slope)),
+      l < 1e-6 ? 0 : 2 * atan2(l, cos(tilt / 2) * cos(turn / 2)), l < 1e-6 ? up : q / l)]
+  }
+  return all
+}

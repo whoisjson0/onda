@@ -1,0 +1,383 @@
+// numbers.onda: numbers that can change while the film runs, for `onda play`.
+//
+// With --numbers the numbers with a point and the colours of a film do not stand in its C, but in a table
+// num_ that the C reads from numbers.h. film.c is then the same text for two films that differ only in them,
+// so one program can show both: it is told the values (onda_film_set_number, onda_film_numbers_set).
+// numbers.txt says for each what it is and where the film has it. What has to be known beforehand stays in
+// the C: whole numbers, but for the end of a for, the numbers of a range with by, the seconds of a shot,
+// settings of the ground. What the compiler worked out from a number of the table is worked out when the
+// program starts, and again after each change.
+use system
+
+var c_with_numbers = false
+struct TableNumber {
+  token: int
+  node: int = 0                   // 0: a colour of a look
+  count: int = 1                  // of places: a colour has 3
+  first: int = 0                  // of them, in num_
+  degrees: bool = false           // an angle that the engine wants in degrees
+  values: [text] = []             // as C writes them
+}
+var c_table: [TableNumber] = []
+var c_places = 0                  // of num_
+var c_stays: [bool] = []          // by node: has to be known beforehand
+var c_least: [int] = []           // by node: of a whole number at the end of a for, how small it may be
+var c_sets_up: [bool] = []        // by node: what is built once for a shot looks at it
+enum Taint { unknown, no, yes }
+var c_taints: [Taint] = []        // by decl: does its value come from a number of the table?
+var c_place_of: [int] = []         // by node: its first place in num_; -1: not asked for yet
+var c_angle_place_of: [int] = []   // the same in degrees
+var c_colour_places: [int] = []   // of row_colours, in num_; -1: not asked for yet
+
+// ---- which numbers ----
+fn c_find_numbers() {
+  c_table = []; c_places = 0
+  c_stays = [is_own(n) for d, n in nodes]
+  c_sets_up = [false for d in nodes]
+  c_least = [c_not_an_end for d in nodes]
+  c_taints = [Taint.unknown for d in decls]
+  c_place_of = [-1 for d in nodes]; c_angle_place_of = c_place_of
+  c_colour_places = [-1 for c in row_colours]
+  for d, n in nodes {
+    if d.kind == .shot { c_keep(d.a); c_keep_settings(d.b, [.hold, .take]) }
+    if d.kind == .film { c_keep_settings(d.b, [.tempo, .rate, .early, .powder_ink, .haze_range, .passes]) }
+    if d.kind == .ground { c_keep_settings(d.b, []) }
+    if d.kind == .type_fixed { c_keep(d.b) }
+    if d.kind == .range && d.c > 0 && range_count(n) >= 0 { c_keep(d.a); c_keep(d.b); c_keep(d.c) }      // by
+    if d.kind == .for_ { c_find_end(d.a, d.b, [nodes[k].decl for k in kids_of(n)]) }
+  }
+  for m in film.materials {
+    for s in c_settings(nodes[decls[m].node].b) {
+      if !(c_set_name(s) in c_drawn || c_is_turned(s)) { c_keep(nodes[s].b) }
+    }
+  }
+  if asks_no_kind() { c_keep(ink_of_ground()) }
+  c_find_set_up()
+}
+// for i in 0..14: how many birds. Such an end can change, too: C asks for it when the loop begins.
+let c_not_an_end = -2147483648
+// Not if it counts through a list, xs[i]: that has as many things as it has.
+fn c_find_end(range, body: int, names: [int]) {
+  let r = nodes[range]
+  if r.kind != .range || r.c > 0 || nodes[r.a].type != int_type || nodes[r.b].type != int_type { return }
+  let a = nodes[r.a]; let is_minus = a.kind == .minus; let from = is_minus ? nodes[a.a] : a
+  if !(from.kind == .number && nodes[r.b].kind == .number) { return }
+  for k in c_all_below(body) {
+    if nodes[k].kind == .place {
+      for j in c_all_below(nodes[k].b) {
+        if nodes[j].kind == .name && nodes[j].means == .local && nodes[j].decl in names { return }
+      }
+    }
+  }
+  let digits = [words[from.word], words[nodes[r.b].word]]
+  for d in digits { if c_is_hex(d) || whole_from(d) > 1000000 { return } }        // a float has these exactly
+  let first = int(whole_from(digits[0])) * (is_minus ? -1 : 1)
+  c_least[r.b] = max(first + (r.sign == .up_to ? 1 : 0), 0)
+}
+fn c_is_end(n: int) -> bool = c_with_numbers && !c_stays[n] && c_least[n] != c_not_an_end
+let c_drawn = c_told_by_paint + [.paint, .flow]        // settings of a material: asked for each stroke
+// those that stand in materials_
+let c_turned = ["nib", "length", "gap", "outline", "haze", "ragged", "along", "across", "model"]
+fn c_is_turned(s: int) -> bool = words[nodes[nodes[s].a].word] in c_turned
+fn c_settings(body: int) -> [int] {
+  var all: [int] = []
+  if body > 0 { for s in kids_of(body) { if nodes[s].kind == .set { all += [s] } } }
+  return all
+}
+fn c_set_name(s: int) -> Word = as_word(nodes[nodes[s].a].word)
+fn c_keep_settings(body: int, only: [Word]) {          // no names: all
+  for s in c_settings(body) { if only.count == 0 || c_set_name(s) in only { c_keep(nodes[s].b) } }
+}
+fn c_keep(n: int) {               // and what it is worked out from
+  if n == 0 || c_stays[n] { return }
+  for k in c_all_below(n) {
+    if c_stays[k] && k != n { continue }
+    c_stays[k] = true
+    let d = nodes[k]
+    if d.kind in [.name, .call] && d.means == .top && decls[d.decl].kind in [.top_let, .function] {
+      c_keep(nodes[decls[d.decl].node].b)
+    }
+  }
+}
+fn c_is_tabled(n: int) -> bool {
+  if !c_with_numbers || c_stays[n] { return false }
+  let d = nodes[n]
+  if d.kind == .minus { return c_is_minus_number(n) }
+  if d.kind == .hex || c_is_end(n) { return true }
+  return d.kind == .number && (d.wanted == float_type || d.type == float_type)
+}
+// -.6: its minus goes into the table, too, so that a number can be turned past 0.
+fn c_is_minus_number(n: int) -> bool {
+  let d = nodes[n]
+  if !c_with_numbers || d.kind != .minus || nodes[d.a].kind != .number { return false }
+  return (c_is_tabled(d.a) || d.wanted == float_type && !c_stays[d.a]) && nodes[d.a].token == d.token + 1
+}
+// Does its value come from the table, by whatever way? All that it leans on is looked at in one go: of two
+// functions that call each other neither has an answer of its own.
+fn c_is_from_table(decl: int) -> bool {
+  if c_taints[decl] != .unknown { return c_taints[decl] == .yes }
+  var all = [decl]; var next = 0
+  while next < all.count {
+    let d = all[next]; next += 1
+    if c_taints[d] == .no { continue }
+    if c_taints[d] == .yes || c_has_tabled(decls[d].node) { c_taints[decl] = .yes; return true }
+    for k in c_all_below(decls[d].node) { for e in c_asks(k) { if !(e in all) { all += [e] } } }
+  }
+  for d in all { c_taints[d] = .no }
+  return false
+}
+fn c_has_tabled(n: int) -> bool {                      // itself, not through what it calls
+  for k in c_all_below(n) {
+    if c_is_tabled(k) || nodes[k].means == .top && decls[nodes[k].decl].kind == .look { return true }
+  }
+  return false
+}
+fn c_leans_on_table(n: int) -> bool {
+  if !c_with_numbers { return false }
+  if c_has_tabled(n) { return true }
+  for k in c_all_below(n) { for e in c_asks(k) { if c_is_from_table(e) { return true } } }
+  return false
+}
+// let x = 2.5: the place of the number, or that with a minus. Else 0.
+fn c_just_number(decl: int) -> int {
+  let b = nodes[decls[decl].node].b
+  if !c_with_numbers || b == 0 { return 0 }
+  return c_is_tabled(nodes[b].kind == .minus ? nodes[b].a : b) && nodes[b].kind != .hex ? b : 0
+}
+
+// ---- their places ----
+fn c_new_places(token, node: int, degrees: bool, values: [text]) -> int {
+  c_table += [TableNumber(token, node, values.count, c_places, degrees, values)]
+  c_places += values.count
+  return c_places - values.count
+}
+fn c_place_of_number(n: int, degrees: bool) -> CValue {
+  var place = degrees ? c_angle_place_of[n] : c_place_of[n]
+  if place < 0 {
+    let c = nodes[n].number; let is_minus = nodes[n].kind == .minus; let x = is_minus ? nodes[n].a : n
+    var values = nodes[n].kind == .hex ? [c_float((c >> by & 255) / 255.0).text for by in [16, 8, 0]]
+      : [degrees ? c_float_digits(words[nodes[x].word]) : c_float(number_value(x)).text]
+    if is_minus { values[0] = "-{values[0]}" }
+    place = c_new_places(nodes[n].token, n, degrees, values)
+    if degrees { c_angle_place_of[n] = place } else { c_place_of[n] = place }
+  }
+  if nodes[n].kind == .hex { return CValue(c_three(place), twice: true) }
+  return CValue(c_is_end(n) ? "(int)num_[{place}]" : "num_[{place}]", twice: true)
+}
+fn c_three(first: int) -> text = "(V)\{num_[{first}], num_[{first + 1}], num_[{first + 2}]}"
+fn c_table_colour(i: int) -> text {                    // of row_colours
+  if c_colour_places[i] < 0 {
+    let c = row_colours[i]
+    c_colour_places[i] = c_new_places(row_tokens[i], 0, false,
+      [c_float(c.r).text, c_float(c.g).text, c_float(c.b).text])
+  }
+  return c_three(c_colour_places[i])
+}
+
+// ---- does it take a new set-up of the shot? In doubt, yes ----
+fn c_find_set_up() {
+  if film.scenery > 0 { c_look_at(film.scenery) }
+  for d, n in nodes {
+    if d.kind == .draws && d.sign == .scenery { c_look_at(n) }
+    if d.kind == .ground { for f in kids_of(n) { c_look_at(f) } }
+  }
+  for m in film.materials {
+    for s in c_settings(nodes[decls[m].node].b) { if c_is_turned(s) { c_look_at(nodes[s].b) } }
+  }
+  for d, i in decls {
+    if d.kind == .dial && d.own && words[d.word] in c_set_up_dials { c_look_at_dial(i) }
+  }
+}
+fn c_find_stills() {              // lets that are worked out once a shot; known when the film is written
+  for s in c_shots { for x in s.steps { if x.still && x.decl > 0 { c_look_at(decls[x.decl].node) } } }
+}
+let c_set_up_dials = ["camera", "sun", "shadow_at", "shadow_size", "shadows", "inside", "all_cast"]
+fn c_look_at(n: int) {            // and whatever it leans on
+  if n == 0 || c_sets_up[n] { return }
+  for k in c_all_below(n) {
+    if c_sets_up[k] && k != n { continue }
+    c_sets_up[k] = true
+    let d = nodes[k]
+    if d.kind in [.name, .call] && d.means == .top {
+      let kind = decls[d.decl].kind
+      // A material is not followed: its paint runs for the picture, the rest of it stays in the C.
+      if kind in [.top_let, .function, .look] { c_look_at(decls[d.decl].node) }
+      if kind == .dial { c_look_at_dial(d.decl) }
+    }
+    if d.kind == .name && d.means == .local && belongs_to_settings(d.decl) { c_look_at(locals[d.decl].node) }
+    if d.kind == .field && nodes[d.a].kind == .name && nodes[d.a].type == ink_type {
+      c_look_at_dial(in_onda.values[int(Word.look)])
+    }
+  }
+}
+fn c_look_at_dial(dial: int) {
+  c_look_at(nodes[decls[dial].node].b)
+  for s in film.shots { for x in s.settings { if x.dial == dial { c_look_at(x.value) } } }
+  let from = made_from(dial)
+  if from != .no_word && in_onda.values[int(from)] != dial { c_look_at_dial(in_onda.values[int(from)]) }
+}
+fn c_looks_set_up() -> bool {
+  for d, n in nodes { if d.kind == .look && c_sets_up[n] { return true } }
+  return false
+}
+
+// ---- what is written ----
+fn c_numbers_begin() -> text {    // C does not take an array of nothing
+  if !c_with_numbers { return "" }
+  let table = "float num_[{max(c_places, 1)}]"
+  var out = "static bool is_ready_ __attribute__((unused));\n#if ONDA_ONCE == 2\nONCE_ {table};\n"
+  out += "#else\nONCE_ {table} = \{\n#include \"numbers.h\"\n};\n#endif\n\n"
+  return out
+}
+// Inks that a look has no row for: what their formulas lean on can change, so the C works them out itself.
+fn c_made_inks(look: int) -> [int] {                   // in film.inks, as worked out: one may need another
+  var all: [int] = []
+  for row in c_colour_places.count..row_colours.count by 3 {
+    for first, i in film.looks[look].inks { if first == row { all += [i] } }
+  }
+  return all
+}
+fn c_has_made_inks() -> bool = c_with_numbers && row_colours.count > c_colour_places.count
+fn write_made_inks() {
+  if !c_has_made_inks() { return }
+  var lets = c_no_lets()          // that lean on look: in each look they are others
+  for l, i in film.looks { for ink in c_made_inks(i) { c_add_lets(&lets, decls[film.inks[ink]].piece) } }
+  write_line(""); c_made_up = 0
+  write_open("static void make_inks_(void) \{         // inks that are formulas of the look")
+  write_line("struct Dials_ was = dial_;")
+  write_line("quiet_ = true;")
+  let shown = [c_kept_aside(d) for d in lets.all]      // what the shot in work has
+  for l, i in film.looks {
+    let look = "{c_top(l.decl)}_look_"
+    if c_made_inks(i).count == 0 { continue }
+    write_line("dial_.look = look_({look});")
+    write_line("memcpy(dial_.ink, looks_[{look}].ink, sizeof dial_.ink);")
+    var now = c_no_lets(); var done = 0
+    for ink in c_made_inks(i) {
+      c_add_lets(&now, decls[film.inks[ink]].piece)
+      for d in now.all[done..now.all.count] {
+        write_into(c_use_value(d), decls[d].type, c_kept(nodes[decls[d].node].b))
+      }
+      done = now.all.count
+      for k, tone in kids_of(node_of(film.inks[ink])) {
+        write_line("dial_.ink[{c_top(film.inks[ink])}_ink_][{tone}] = {c_alone(c_seen(k).text)};")
+      }
+    }
+    write_line("memcpy(looks_[{look}].ink, dial_.ink, sizeof dial_.ink);")
+  }
+  for d, i in lets.all { write_into(c_use_value(d), decls[d].type, shown[i]) }
+  write_line("quiet_ = false;")
+  write_line("dial_ = was;")
+  write_close()
+}
+fn c_kept_aside(d: int) -> text {
+  let t = c_type(decls[d].type); let name = c_use_value(d)
+  return c_save(t, "{words[decls[d].word]}_was", c_owns(decls[d].type) ? "moved_{t}_(&{name})" : name)
+}
+fn c_numbers_end() -> text {
+  if !c_with_numbers { return "" }
+  var out = "__attribute__((constructor(150))) static void take_colours_(void) \{\n"
+  for l in film.looks {
+    let look = "looks_[{c_top(l.decl)}_look_]"
+    for first, i in l.inks {
+      if first >= 0 && first < c_colour_places.count {
+        out += c_take("{look}.ink[{c_top(film.inks[i])}_ink_]", first, 3)
+      }
+    }
+    if l.sky >= 0 { out += c_take("{look}.band", l.sky, 7) }
+    if l.sun >= 0 { out += c_take("{look}.sun", l.sun, 0) }
+    if l.haze >= 0 { out += c_take("{look}.haze", l.haze, 0) }
+    if l.under >= 0 { out += c_take("{look}.under", l.under, 0) }
+    if l.lit >= 0 { out += c_take("{look}.lit", l.lit, 3) }
+  }
+  out += "}\n\n#if ONDA_ONCE != 2\nvoid onda_film_set_number(int i, float x) \{ num_[i] = x; }\n\n"
+  out += "void onda_film_numbers_set(void) \{    // after the last one\n"
+  out += "  is_ready_ = true;\n  take_colours_();\n"
+  if c_has_prepare() { out += "  PREPARE_();\n" }
+  if c_has_made_inks() { out += "  make_inks_();\n" }
+  return "{out}}\n#endif\n"
+}
+fn c_take(to: text, first, count: int) -> text {       // count 0: it is one colour and no list
+  if count == 0 { return "  {to} = {c_table_colour(first)};\n" }
+  return join(["  {to}[{i}] = {c_table_colour(first + i)};\n" for i in 0..count], "")
+}
+
+// numbers.txt, a line for each place in num_, with tabs: the place, "shot" if the shot has to be set up anew
+// or "picture", file, first byte, byte after the last, line, column, name, value, what 1 there is worth
+// (whole 3: a whole number, no less than 3; hex: two digits of #ADCC52; colour: 1, for in a look it goes from
+// 0 to 1), the shot in whose block it stands (0: none), as it is written.
+fn write_numbers(folder: text) -> int {
+  c_find_stills()
+  var values = ""; var list = ""; let looks = c_looks_set_up()
+  if looks { for d in film.inks { c_look_at(node_of(d)) } }
+  for x in c_table {
+    let d = nodes[x.node]; let is_hex = tokens[x.token].shape == .hex
+    let file = files[tokens[x.token].file]; let content = file.text; let skipped = file.is_marked ? 3 : 0
+    for v, i in x.values {
+      let k = is_hex || x.node > 0 ? x.token : x.token + i           // a colour of a look is three numbers
+      let t = tokens[k]; let p = place_of(k); let last = tokens[d.kind == .minus ? k + 1 : k]
+      let unit_there = last.unit == .no_word ? "" : spelled_as(last.unit)
+      let start = is_hex ? t.start + 1 + 2 * i : t.start
+      let end = is_hex ? start + 2 : last.end - unit_there.count
+      let unit = is_hex ? "hex" : x.node == 0 ? "colour" : x.degrees ? "1"
+        : c_is_end(x.node) ? "whole {c_least[x.node]}" : "{worth("1", last.unit)}"
+      let tint = x.count == 3 ? [" red", " green", " blue"][i] : ""
+      let plain = v[v.count - 1] == 102 ? v[0..v.count - 1] : v        // without the f
+      let row = ["{x.first + i}", ((x.node > 0 ? c_sets_up[x.node] : looks) ? "shot" : "picture"),
+        files[t.file].name, "{start + skipped}", "{end + skipped}", "{p.line}",
+        "{p.column + (is_hex ? 1 + 2 * i : 0)}",
+        "{number_name(x.token)}{tint}", plain, unit, "{shot_with(k)}", content[start..end]]
+      values += "{v},\n"; list += "{join(row, "\t")}\n"
+    }
+  }
+  if c_table.count == 0 { values = "0\n" }
+  let read = ["file\t{f.name}\t{hash_of_file(f)}\n" for f in files if !f.own && f.name != ""]
+  write_whole("{folder}/files.txt", join(read, "")) else why {
+    complain("{folder}/files.txt: {why}"); return 1
+  }
+  write_whole("{folder}/numbers.h", values) else why { complain("{folder}/numbers.h: {why}"); return 1 }
+  write_whole("{folder}/numbers.txt", list) else why { complain("{folder}/numbers.txt: {why}"); return 1 }
+  return 0
+}
+// files.txt says for which text of each file these places are right. window.m works it out in the same way.
+fn hash_of_file(f: File) -> long {
+  var h: long = 1469598103934665603
+  if f.is_marked { for c in [0xEF, 0xBB, 0xBF] { h = (h ^ long(c)) * 1099511628211 } }
+  for i in 0..f.text.count { h = (h ^ long(f.text[i])) * 1099511628211 }
+  return h
+}
+fn shot_with(token: int) -> int {
+  for s, i in film.shots {
+    let first = nodes[s.node].token; var k = first
+    while k < tokens.count && !(tokens[k].shape == .sign && spelled[tokens[k].word].word == .open_curly) {
+      k += 1
+    }
+    if token > first && k < tokens.count && token < tokens[k].partner { return i + 1 }
+  }
+  return 0
+}
+// What it is called in the bar: the name before the nearest = or :, else that of the call it stands in.
+fn number_name(token: int) -> text {
+  var call = ""; var k = token - 1
+  while k > 0 && tokens[k].file == tokens[token].file {
+    let t = tokens[k]; let sign = t.shape == .sign ? spelled[t.word].word : .no_word
+    let before = tokens[k - 1]
+    if sign in [.close_round, .close_square, .close_curly] { k = t.partner - 1; continue }
+    if sign in [.becomes, .colon] && before.shape == .name {
+      if tokens[k - 2].shape != .sign || spelled[tokens[k - 2].word].word != .evenly {
+        return words[before.word]
+      }
+      while k > 0 && as_word(tokens[k].word) != .fn_ { k -= 1 }        // fn far(x: float) -> float = x + 2.5
+      return words[tokens[k + 1].word]
+    }
+    if sign == .open_round && before.shape == .name && call == "" { call = words[before.word] }
+    if sign == .open_curly || t.shape == .line_end { break }
+    k -= 1
+  }
+  if call != "" { return call }
+  if tokens[k + 1].shape == .name && as_word(tokens[k + 1].word) == .for_ {
+    return "{words[tokens[k + 2].word]} up to"
+  }
+  k += 1                          // the first word of the line: roof .78 .42 .30, or return
+  return tokens[k].shape == .name ? words[tokens[k].word] : ""
+}

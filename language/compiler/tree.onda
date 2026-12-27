@@ -1,0 +1,498 @@
+// tree.onda: what the parts of the compiler hand to each other: a film as text, as tokens, as a tree, and
+// what checking has found out about it. docs/COMPILER.md shows it with an example.
+//
+// Everything lies in lists at the top and is known by its place there, an int. The first thing in each list
+// stands for "none", so 0 always means none. Reading fills files, tokens, nodes and kids. Checking adds to
+// the nodes and fills all other lists. Whoever writes C only reads them.
+use system
+
+// ======== 1. text ========
+
+struct File {
+  name: text = ""                 // as messages show it: film.onda; a file of Onda itself: onda/film.onda
+  text: text = ""                 // all of it
+  lines: [int] = []               // the byte at which each line begins; lines[0] is 0
+  own: bool = false               // a file of Onda itself: what it declares may be hidden by the film
+  library: int = 0                // in libraries: the one it belongs to; 0: none
+  exports: bool = false           // of Onda itself, and it says export: a film sees nothing else of it
+  is_marked: bool = false         // it begins with the three bytes that say UTF-8; text is without them
+}
+var files: [File] = [File()]
+
+struct Library {                  // a folder library/NAME beside the film, which a use names
+  name: text = ""
+  folder: text = ""               // with / at its end
+  needs: [text] = []              // the libraries that its library.conf names
+}
+var libraries: [Library] = [Library()]
+
+var words: [text] = [s.text for s in spelled]          // each once; first the table of words.onda
+
+struct Place { file, line, column: int }               // both from 1; a column is a letter, no byte
+
+// ======== 2. tokens ========
+
+enum Shape {
+  wrong                           // no token of the language; told already
+  sign                            // word: which one, as in the table
+  name                            // word; also for all words of the table, reserved or not
+  number                          // word: its digits as written, "0x1F", "1e-6"; unit
+  hex                             // #FFCC66: word is "FFCC66"
+  letters                         // a text or a piece of one: "a{b}c" is letters hole b hole_end letters
+  hole, hole_end                  // word of hole_end: what stands after the colon, "03" or ".2"
+  line_end                        // the end of a line that ends a statement, or ;
+  file_end
+}
+struct Token {
+  shape: Shape = .file_end
+  word: int = 0                   // in words
+  unit: Word = .no_word           // of a number
+  file: int = 0
+  start, end: int = 0             // its bytes in the text of the file, end not included
+  partner: int = 0                // of a bracket: the token that closes or opens it
+}
+var tokens: [Token] = [Token()]
+
+// ======== 3. the tree ========
+//
+// A node has up to three parts of its own, a, b and c, and any number of kids. In all statements and
+// declarations b is the value or the body, a what stands before it, c what else belongs to it. "body" is a
+// node .body; a value may be a .body, too: { ...; return x }. Round brackets make no node; round says they
+// were there.
+
+enum Kind {
+  wrong                           // could not be read; told already
+  // ---- values
+  number                          // word: digits; sign: unit; mark: .text if it is written as a sign, ";"
+  hex                             // number: 0xRRGGBB
+  text                            // kids: .letters and .hole in turn
+  letters                         // word
+  hole                            // b: value; word: how it is written, "03" or ".2", 0 if nothing is said
+  name                            // word; also true and false
+  dot                             // .soft: word
+  vector                          // kids: 2 to 4 numbers; or a number and a vector or a colour: a Key3 ...
+  list                            // kids
+  empty_table                     // [:]
+  each                            // [b for kids in a]; one or two kids, .new_name, as in for_
+  only                            // b if a: stands as the b of an .each, [b for kids in .. if a]. So whoever
+                                  // goes through the tree meets the condition before the value, as in time
+  filled                          // [a; b]: the value a, b times; a is worked out once
+  field                           // a.word
+  place                           // a[b]; b may be a range: a part of the list
+  call                            // a(kids): a is a .name, the kids are .argument. name[w, h](k) of a pass:
+                                  // number says how many of the kids stand in the square brackets, they come
+                                  // first
+  argument                        // b: value; word: its name if it was given with one
+  minus, not_, lend               // -a !a &a
+  two                             // a sign b, all operators but the next four
+  range                           // a .. b  or  a ..= b: sign; c: the step, 0 if there is none
+  glide                           // a ~> b  or  a -> b: sign; c: .part_of_shot, 0 if it takes the whole shot
+  part_of_shot                    // from a to b: seconds into it, or a .number with the sign .modulo: 10%
+  choice                          // a ? b : c
+  moment                          // b at a: the value b at the time a
+  // ---- statements
+  body                            // kids: statements
+  let_, var_                      // word: a = b; c: .else_ body; a: type as written, 0 if none
+  set                             // a sign b, sign is = or += ...
+  do_                             // b alone: a call, or a call at a time; c: .else_
+  else_                           // kid 0: the .new_name for the reason, if there is one; b: body
+  if_                             // if a b else c: b is a body, c a body or another .if_
+  while_                          // while a b
+  for_                            // for kids in a b; one or two kids, .new_name
+  return_                         // return b, 0 if nothing
+  break_, continue_
+  group                           // group a b: a is the place, a vec2; b: body
+  stands                          // place a b: a is a .call of place, with where and how; b: body
+  layer                           // layer a b: a is a whole number, b: body
+  new_name                        // word: a name that for, each, else or light brings along
+  use                             // use b in film, mood and shot: b is a .call or a .name
+  draws                           // world, casters, scenery or over b: sign says which. Also in mood, shot.
+                                  // Sign print: what onda ask wants to know (ask.onda); its body has .told
+  told                            // b: a value that is asked for
+  // ---- types as they are written
+  type_name                       // word
+  type_list                       // [a]
+  type_fixed                      // [a; b]
+  type_table                      // [a: b]
+  type_function                   // fn(kids) -> a, sign fn or thing
+  type_maybe                      // a?
+                                  // .lend: &a, only in a struct of C
+  // ---- the top of a file
+  use_system
+  use_library                     // word: its name; kids: .argument, word: a name in it, b: the .new_name
+                                  // that it gets here
+  film                            // word: title; b: body of settings, .set .let_ .use
+  ink                             // kids: .ink_name
+  ink_name                        // word; kids: lit, half and shade, if they are worked out from the look
+  look                            // word; kids: .row and .rest
+  row                             // word: an ink, sky, sun, haze, under or lit; count and first are not kids
+                                  // but its colours: row_colours[first .. first + count]
+  rest                            // rest from word; one node for each look that is named
+  material                        // word, number, -1 if it has none; kids: .param; b: body of settings
+  dial                            // word: a = b; b 0: given by the engine or the look
+  top_let, top_var                // word: a = b; mark .extern_: in C, .given: in the film, both without b.
+                                  // extern let is a .top_var too, with the sign .let_: C never changes it
+  function                        // sign: fn, thing or pass; word; kids: .param and .part; a: type of the
+                                  // result, 0 for nothing; b: body, 0 if it has none. fn f() = x has the body
+                                  // { return x }. number, for a pass: how many of its kids are counts, they
+                                  // come first. mark: extern, given or export. c: .runs_on or .leans_on, 0 if
+                                  // not said
+  runs_on                         // sign: chip or cores
+  leans_on                        // word: a dial that a function of the engine reads in C; only Onda's own
+  param                           // word: a = b; mark .var_: changes the caller's own; .stroke: a field of a
+                                  // material that is worked out for each stroke
+  part                            // var word: a by b: a part for each point; a is the .name of a var
+  struct_                         // word; kids: .param; mark .export, or .extern_: C has it. A field may then
+                                  // be a pointer: a is a .lend (&Scene), or a .type_fixed whose b means the
+                                  // .field that says how many there are ([Tri; n_tris])
+  fields                          // the same, for what film, ground and material may set
+  enum_                           // word; kids: .enum_name
+  enum_name                       // word
+                                  // what stands behind export in a library has the mark .export
+  mood                            // word; kids: .param; b: body of settings and .draws
+  shot                            // word: title; a: length; b: body of settings and .draws
+  ground                          // kids: .function; b: body of settings
+  light                           // kid 0: the .new_name for the colour; b: body
+}
+
+struct Node {
+  kind: Kind = .wrong
+  token: int = 0                  // the one that stands for it: its name, its operator or its first word
+  from, to: int = 0               // its first and its last token; a mistake marks all of it
+  word: int = 0                   // in words
+  sign: Word = .no_word
+  mark: Word = .no_word
+  number: int = 0                 // see Kind; .list, .each and .filled, once checked: how many things, -1 if
+                                  // not known
+  a, b, c: int = 0                // nodes
+  first, count: int = 0           // its kids: kids[first .. first + count]
+  round: bool = false             // stood in round brackets
+  // ---- added by checking; for values and names only
+  type: int = 0                   // in types: what it is
+  wanted: int = 0                 // in types: what its place wants. Another type than its own means it has to
+                                  // be changed: int to float, a fixed list to a list, a value to one that may
+                                  // fail
+  means: Means = .no_meaning      // of a name, a call, a dot, a field
+  decl: int = 0                   // what it means: see Means
+  which: int = 0                  // which one of several, from 0: see Means; of an argument: which parameter
+  piece: int = 0                  // of a moment, an argument, a value in a head, a setting: what it reads
+  loops: int = 0                  // of a name that means a local: how many loops are round it in its function
+  copy: bool = false              // of a loop: its list changes meanwhile, so it goes over a copy. Of a
+                                  // value: what it shows changes while it is looked at, so a copy is taken
+}
+var nodes: [Node] = [Node()]
+var kids: [int] = [0]             // in nodes
+var tops: [int] = []              // the nodes at the top of all files, in the order of the files
+var row_colours: [colour] = []    // of the looks, as they are written
+var row_tokens: [int] = []        // of each the first token
+
+enum Means {
+  no_meaning
+  yes_no                          // true and false; which is 1 and 0
+  local                           // decl: in locals. For a call: a function that was handed over
+  top                             // decl: in decls. The kind there says what it is: a call of a .struct_
+                                  // makes one, a call of a .material makes a part, a call of a .function
+                                  // calls it
+  always                          // a function that is always there; sign of the call says which: .sin
+  member                          // .soft or Trait.soft: decl is the .enum_, which says which of its names
+  field                           // of a struct: which of its fields. Also the name before = in a material
+                                  // and, for tempo and the like, in film and ground: decl is the .fields
+  piece_of                        // .x .r .count .lit .sky ... of what is no struct: sign says which
+}
+
+fn kid(n, i: int) -> int = kids[nodes[n].first + i]
+fn kids_of(n: int) -> [int] = kids[nodes[n].first..nodes[n].first + nodes[n].count]
+fn parts_of(n: int) -> [int] =                    // what stands right below it: a, b, c and the kids
+  [k for k in [nodes[n].a, nodes[n].b, nodes[n].c] if k > 0] + kids_of(n)
+
+// ======== 4. types ========
+//
+// Equal types have the same number, so two types are compared with ==.
+
+enum Form {                       // what sort of type it is
+  wrong                           // of something that was wrong and is told already: fits everywhere
+  whole, fraction, yes_no, text, byte, short, long     // int, float, bool ...
+  vector                          // count: 2 to 4
+  colour, ink, material, look
+  traits                          // [Trait]: a set of bits, not a list
+  nothing                         // of a function without a value
+  never                           // of stop(...), and of a function that never comes back
+  list                            // of: what it holds; 0: an empty list whose type nobody has said yet
+  fixed                           // of, count: [T; 3]
+  table                           // key, of
+  maybe                           // of: T?
+  function                        // params, of; draws: it is a thing
+  struct_, enum_                  // decl
+  range                           // 0..9, only after for and in
+}
+struct Type {
+  form: Form = .wrong
+  of: int = 0                     // in types
+  key: int = 0                    // in types
+  count: int = 0
+  decl: int = 0                   // in decls
+  params: [int] = []              // in types
+  draws: bool = false
+}
+var types: [Type] = [
+  Type(), Type(.whole), Type(.fraction), Type(.yes_no), Type(.text), Type(.byte), Type(.short), Type(.long),
+  Type(.vector, count: 2), Type(.vector, count: 3), Type(.vector, count: 4), Type(.colour), Type(.ink),
+  Type(.material), Type(.look), Type(.traits), Type(.nothing), Type(.never), Type(.list), Type(.range)]
+let wrong_type = 0
+let int_type = 1
+let float_type = 2
+let bool_type = 3
+let text_type = 4
+let byte_type = 5
+let short_type = 6
+let long_type = 7
+let vec2_type = 8
+let vec3_type = 9
+let vec4_type = 10
+let colour_type = 11
+let ink_type = 12
+let material_type = 13
+let look_type = 14
+let traits_type = 15
+let nothing_type = 16
+let never_type = 17
+let empty_list_type = 18
+let range_type = 19
+
+// ======== 5. what is declared ========
+
+struct Decl {                     // at the top of a file
+  kind: Kind = .wrong             // as its node: .function .dial .top_let .top_var .ink_name .look .material
+                                  // .mood .struct_ .enum_ .fields
+  word: int = 0                   // its name
+  node: int = 0
+  own: bool = false               // from a file of Onda itself
+  library: int = 0                // in libraries: from which one; 0: none
+  ground: bool = false            // a function of the ground
+  type: int = 0                   // a function: its own type; a struct or enum: the type that it declares;
+                                  // else the type of the value
+  piece: int = 0                  // what its body or its value reads
+  number: int = 0                 // ink and look: which one, from 0; material: its place in the table
+  length: int = -1                // of a let: how many things its list holds, if that is known beforehand
+  value: int = 0                  // of a let: in values, if it is known beforehand
+  leans: [Lean] = []              // of a function, a let or a var: all it leans on, through others, too
+  when: When = .not_a_let
+  used: bool = false              // the film uses it, through others, too. What Onda or a library offers and
+                                  // nobody uses need not be written
+  on_chip: bool = false           // a function that a stroke or a pass on the chip uses
+}
+var decls: [Decl] = [Decl()]
+
+enum When { not_a_let, once, each_shot, each_frame, shot_or_frame }    // when a let of the top is worked out;
+                                  // .shot_or_frame: moves_in(decl, shot) says it for each shot
+
+struct Local {                    // a name inside a function, a block or a shot
+  word: int = 0
+  node: int = 0                   // the .let_ .var_ .param .part or .new_name that brings it
+  type: int = 0
+  changes: bool = false           // declared with var
+  lent: bool = false              // a parameter with var: the caller's own place
+  view: bool = false              // never owns what it holds: a parameter, the names of a loop
+  length: int = -1                // how many things its list holds, if that is known beforehand
+  loops: int = 0                  // how many loops are round its declaration
+  hides: int = 0                  // the local of the same name round it, which is a mistake that was told
+  owner: int = 0                  // the node in which it lives: a declaration, or a .body that gives a value
+  last: int = 0                   // the node after which nobody names it again, in no round of a loop; else 0
+  carried_by: int = 0             // a value that a part brings along: the decl of the material
+}
+var locals: [Local] = [Local()]
+
+// ======== 6. what leans on what ========
+//
+// A piece is what is worked out in one go: the body of a function, the value of a let, a dial or a setting,
+// the value of a parameter or a field that is left out, an argument, what stands before at.
+
+struct Read { what, node: int }   // what: in decls; node: the first one that reads it
+struct Reason { why: text; node: int }
+struct Piece {
+  dials: [Read] = []              // what it reads itself. ~> and -> read t; grass.lit reads look
+  calls: [Read] = []              // functions, lets and vars of the top
+  locals: [int] = []              // names of a film, a mood or a shot that it reads
+  inner: [int] = []               // pieces that belong to it: arguments, values that are left out
+  moments: [int] = []             // pieces that it asks for at another moment
+  changes: [Read] = []            // vars of the top that it changes
+  meets: [Read] = []              // the same through largest, smallest and sum
+  handed: [int] = []              // in locals: functions that were handed over, and that it calls or hands on
+  not_on_chip: [Reason] = []      // what the graphics chip cannot do
+  spot_parts: [Read] = []         // what: in words, the fields of a Spot that it reads
+}
+var pieces: [Piece] = [Piece()]
+
+struct Lean {
+  dial: int                       // in decls: t, cam, look, one of the film ...
+  moment: bool = false            // at another moment
+  node: int = 0                   // the one that reads it, or that uses through
+  through: int = 0                // in decls: the function or let that leans on it; 0: it is read here
+}
+
+// ======== 7. the film ========
+
+struct Setting {                  // of one shot: film, moods and shot put together, only what holds
+  dial: int = 0                   // in decls: what it sets; 0: it is a let
+  local: int = 0                  // in locals: the let, or the parameter of a mood
+  scope: int = 0                  // of a let: whose it is. A mood that is used twice has its lets twice
+  value: int = 0                  // node
+  reads: int = 0                  // the scope whose lets the value reads
+  piece: int = 0                  // what the value reads
+  needs: [int] = []               // places in settings: what has to be worked out before
+}
+struct Drawn { node, scope: int } // a .draws of a shot, or of a mood that it uses; whose lets it reads
+struct Shot {
+  node: int = 0
+  seconds: float = 0
+  hold: int = 1                   // each picture stays for so many frames
+  take: int = 0                   // shots in a row with the same number are one take, built as one; 0: none
+  settings: [Setting] = []        // in an order in which they can be worked out
+  drawn: [Drawn] = []             // in the order in which they are drawn, before the film's
+  scopes: [int] = []              // the .film, .mood and .shot nodes; a scope is a place here
+  moves: [int] = []               // in decls: the dials that move in it, t and cam always among them
+}
+struct LookColours {
+  decl: int = 0                   // the look
+  inks: [int] = []                // for each ink its first of 3 colours in row_colours; -1: it has none
+  sky, sun, haze, under, lit: int = -1                 // the same: 7, 1, 1, 1 and 3 colours
+}
+struct Film {
+  system: bool = false            // these are system files: no film, no shots
+  node: int = 0
+  tempo: float = 120              // beats a minute
+  rate: int = 24                  // frames a second
+  powder_ink, haze_range, early: int = 0               // nodes of the values
+  inks: [int] = []                // in decls
+  looks: [LookColours] = []       // with what they take over from others
+  materials: [int] = []           // in decls
+  ground, light, world, casters, scenery, over: int = 0                // nodes
+  passes: [int] = []              // in decls, in the order in which they run
+  shots: [Shot] = []
+  lengths: [float] = []           // of all shots in seconds, known before the first of them is looked at
+}
+var film = Film()
+
+// ======== 8. values, and what was wrong ========
+
+// The value of a let that stands still for the whole film, worked out by the compiler with the same digits as
+// the program would get.
+struct Value {
+  type: int = 0                   // in types
+  whole: long = 0                 // int, byte, short, long, bool, the place of an enum's name, ink and look,
+                                  // the number of a material, the bits of traits; maybe: 1 if it is there
+  x, y, z, w: float = 0           // float, vec2 to vec4, colour
+  text: text = ""                 // text; maybe: the reason
+  parts: [Value] = []             // of a list, a fixed list, a struct; a table's values; maybe: the value.
+                                  // A part of a material: the fields of Part, then the material's own values
+  keys: [Value] = []              // of a table
+}
+var values: [Value] = [Value()]
+
+struct Mistake {
+  file: int = 0
+  start, end: int = 0             // the bytes that are marked
+  what: text = ""
+  note: bool = false              // only worth knowing
+}
+var mistakes: [Mistake] = []
+
+// ======== 9. questions to the checked film ========
+
+fn name_of(word: int) -> text = words[word]
+fn spelled_as(w: Word) -> text = spelled[int(w)].text
+fn as_word(word: int) -> Word = word < spelled.count ? spelled[word].word : .no_word
+
+fn place_of(token: int) -> Place {
+  let file = tokens[token].file; let start = tokens[token].start
+  return place_in(file, start)
+}
+fn place_in(file, start: int) -> Place {
+  var line = 0                    // the last one that begins at or before start
+  var after = files[file].lines.count
+  while after - line > 1 {
+    let half = div(line + after, 2)
+    if files[file].lines[half] <= start { line = half } else { after = half }
+  }
+  var column = 1
+  for i in files[file].lines[line]..start { if !inside_a_letter(files[file].text[i]) { column += 1 } }
+  return Place(file, line + 1, column)
+}
+fn inside_a_letter(b: byte) -> bool = (b & 0xC0) == 0x80              // of a letter that takes several bytes
+
+fn where_is(n: int) -> text {     // of a node: "film.onda:13", as every message about a running film says it
+  let p = place_of(nodes[n].token)
+  return "{files[p.file].name}:{p.line}"
+}
+
+// a parameter, or a field of a struct: the node .param
+fn param(decl, i: int) -> int = kid(decls[decl].node, i)
+fn params_of(decl: int) -> int = nodes[decls[decl].node].count
+
+fn whole_piece(p: int) -> [int] { // the piece and all that belong to it
+  var all = [p]; var next = 0
+  while next < all.count {
+    for q in pieces[all[next]].inner { if !(q in all) { all += [q] } }
+    next += 1
+  }
+  return all
+}
+fn leans_of(p: int) -> [Lean] {   // each dial once, and once more if it is asked for at another moment, too
+  var found: [Lean] = []
+  for q in whole_piece(p) {
+    for d in pieces[q].dials { note_lean(&found, Lean(d.what, node: d.node)) }
+    for c in pieces[q].calls {
+      for l in decls[c.what].leans { note_lean(&found, Lean(l.dial, l.moment, c.node, c.what)) }
+    }
+    for m in pieces[q].moments {
+      for l in leans_of(m) { note_lean(&found, Lean(l.dial, true, l.node, l.through)) }
+    }
+  }
+  return found
+}
+fn note_lean(var found: [Lean], new: Lean) {
+  for l in found { if l.dial == new.dial && l.moment == new.moment { return } }
+  found += [new]
+}
+fn moves_in(decl, shot: int) -> bool {            // is it another one in each frame of the shot?
+  for l in decls[decl].leans { if !l.moment && l.dial in film.shots[shot].moves { return true } }
+  return decl in film.shots[shot].moves
+}
+
+// Some dials of the engine are made from another one: cam from camera, haze from look.
+fn made_from(dial: int) -> Word {
+  let w = as_word(decls[dial].word)
+  if !decls[dial].own { return .no_word }
+  if w in [.cam, .shadow_at] { return .camera }
+  return w in [.under, .haze, .sky, .sun_colour, .cloud_light, .cloud_dark, .lit] ? .look : .no_word
+}
+// Which settings of the shot have to be worked out anew for a piece that is asked for at another moment?
+fn settings_for(p, shot: int) -> [bool] {
+  var wanted = [false for s in film.shots[shot].settings]
+  var dials = [l.dial for l in leans_of(p)]
+  for q in every_piece(p) {
+    for f in pieces[q].handed { for h in handed[f] { dials += [l.dial for l in decls[h.decl].leans] } }
+  }
+  dials += made_from_these(dials)
+  let lets = locals_in(p, true)                   // of the shot, and what its moods were handed
+  for s, i in film.shots[shot].settings {
+    if s.dial in dials || s.dial == 0 && s.local in lets { want_setting(&wanted, i, shot) }
+  }
+  return wanted
+}
+fn made_from_these(dials: [int]) -> [int] {
+  var more: [int] = []
+  for d in dials {
+    for e, k in decls {
+      if e.own && e.kind == .dial && made_from(d) != .no_word && as_word(e.word) == made_from(d) {
+        more += [k]
+      }
+    }
+  }
+  return more
+}
+fn want_setting(var wanted: [bool], i, shot: int) {
+  if wanted[i] { return }
+  wanted[i] = true
+  for k in film.shots[shot].settings[i].needs { want_setting(&wanted, k, shot) }
+}

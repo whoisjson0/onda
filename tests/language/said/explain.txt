@@ -1,0 +1,237 @@
+=== dial_moves T explain wind
+dial wind: float = .2
+shot "One" 2s { wind = t; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "Two" 2s { wind = 1; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "Three" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- wind: a dial, p.onda:1
+---   set by shot "One", p.onda:2
+---   set by shot "Two", p.onda:3
+---   it moves in "One"
+--- status 0
+=== dial_moves_everywhere T explain wind
+dial wind: float = .2
+mood dusk() { wind = t }
+shot "One" 2s { use dusk(); camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "Two" 2s { wind = t * 2; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- wind: a dial, p.onda:1
+---   set by mood dusk, p.onda:2
+---   set by shot "Two", p.onda:4
+---   it moves in every shot
+--- status 0
+=== dial_stands T explain wind
+dial wind: float = .2
+--- wind: a dial, p.onda:1
+---   it stands still in every shot
+--- status 0
+=== function_leans T explain sway
+dial wind: float = .2
+fn gust(x: float) -> float = wind * x
+fn sway(x: float) -> float = gust(x) + sin(t) + wander(t, 3)
+fn before(x: float) -> float = sway(x) at t - 1
+--- sway: a function, p.onda:3
+---   leans on t, p.onda:3
+---   leans on wind, p.onda:3, through gust
+--- status 0
+=== function_leans_earlier T explain before
+dial wind: float = .2
+fn gust(x: float) -> float = wind * x
+fn sway(x: float) -> float = gust(x) + sin(t) + wander(t, 3)
+fn before(x: float) -> float = sway(x) at t - 1
+--- before: a function, p.onda:4
+---   leans on t, p.onda:4
+---   leans on t, p.onda:4, through sway, at another moment
+---   leans on wind, p.onda:4, through sway > gust, at another moment
+--- status 0
+=== function_leans_on_nothing T explain twice
+fn twice(x: float) -> float = 2 * x
+--- twice: a function, p.onda:1
+---   leans on nothing but its values
+--- status 0
+=== let_once T explain a
+let a = 3
+--- a: a value, p.onda:1
+---   worked out once for the film
+--- status 0
+=== let_each_shot T explain a
+let a = shot.length * 2
+--- a: a value, p.onda:1
+---   leans on shot, p.onda:1
+---   worked out once a shot
+--- status 0
+=== let_each_frame T explain a
+let a = t * 2
+--- a: a value, p.onda:1
+---   leans on t, p.onda:1
+---   worked out once a frame
+--- status 0
+=== let_shot_or_frame T explain a
+dial wind: float = .2
+let a = wind * 2
+shot "One" 2s { wind = t; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "Two" 2s { wind = 1; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- a: a value, p.onda:2
+---   leans on wind, p.onda:2
+---   worked out once a frame where it moves in "One", else once a shot
+--- status 0
+=== let_in_shot T explain far
+shot "One" 2s { let far = t; stars = far; camera = Camera(from: (0, 2, -9 - far), to: (0, 1, 0)) }
+mood dusk() { let far = 3; stars = far }
+--- far: a let of shot "One", p.onda:1
+---   leans on t, p.onda:1
+--- far: a let of mood dusk, p.onda:2
+--- status 0
+=== mood_used T explain dusk
+mood dusk() { stars = 1 }
+mood late() { use dusk() }
+shot "One" 2s { use late(); camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "Two" 2s { use dusk(); camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- dusk: a mood, p.onda:1
+---   used by mood late
+---   used by shot "Two"
+--- status 0
+=== material_for_strokes T explain Lamp
+dial wind: float = .2
+material Lamp 9 { ink = grass; paint = rgb(wind, spot.luck, 1); glow = sin(t) > 0; plain = true }
+--- Lamp: a material, p.onda:2
+---   paint, p.onda:2
+---     leans on wind, p.onda:2
+---     leans on spot, p.onda:2
+---   glow, p.onda:2
+---     leans on t, p.onda:2
+---   plain, p.onda:2, leans on nothing
+--- status 0
+=== ink_name F explain moss
+film "Small" { }
+ink moss
+look day { moss 1 1 1 | 1 1 1 | 1 1 1; sky 1 .9 .6 | 1 .8 .6 | .9 .8 .7 | .6 .8 .9 | .3 .7 .9 | .2 .5 .9 | .1 .4 .8; sun 1 1 .8; haze .6 .7 .9; under .9 .4 .2 }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- moss: an ink, p.onda:2
+--- status 0
+=== enum_name T explain Side
+enum Side { left, right }
+--- Side: an enum, p.onda:1
+--- status 0
+=== two_things T explain stars
+fn stars() -> float = 1
+--- stars: a dial, onda/film.onda:N
+---   dial stars: float = 0  // 0 to 1
+---   it stands still in every shot
+--- stars: a function, p.onda:1
+---   leans on nothing but its values
+--- status 0
+=== word_of_language T explain let
+let a = 3
+--- let is a word of the language and nothing of this film
+--- status 2
+=== type_of_language T explain vec3
+let a = 3
+--- vec3 is a word of the language and nothing of this film
+--- status 2
+=== function_of_language T explain mix
+let a = 3
+--- mix is a word of the language and nothing of this film
+--- status 2
+=== function_of_engine T explain noise
+let a = 3
+--- noise: a function, onda/film.onda:N
+---   fn noise(x, y: float, seed: int) -> float  // 0 to 1, smooth, one bump per unit
+---   leans on nothing but its values
+--- status 0
+=== no_such_name T explain size
+let a = 3
+--- there is no size in this film. Do you mean sun_size?
+--- status 2
+=== nearly_a_name T explain hides_hat
+fn hides_hut(x: float) -> bool = x > 1
+--- there is no hides_hat in this film. Do you mean hides_hut?
+--- status 2
+=== no_name_at_all T explain 3x
+let a = 3
+--- there is no 3x in this film
+--- status 2
+=== with_one_mistake T explain a
+let a = t * 2
+let b = c
+--- the film has one mistake: onda check shows it
+--- a: a value, p.onda:1
+---   leans on t, p.onda:1
+---   worked out once a frame
+--- status 0
+=== with_mistakes T explain a
+let a = t * 2
+let b = c
+let d = "a" * 2
+--- the film has 2 mistakes: onda check shows them
+--- a: a value, p.onda:1
+---   leans on t, p.onda:1
+---   worked out once a frame
+--- status 0
+=== with_reading_mistake T explain a
+let a = t * 2
+let b = (1, 2
+let d = 3
+--- the film has one mistake: onda check shows it
+--- a: a value, p.onda:1
+---   leans on t, p.onda:1
+---   worked out once a frame
+--- status 0
+=== name_that_cannot_be_read T explain b
+let a = t * 2
+let b = 1 +
+let d = 3
+--- b cannot be read as it stands, so nothing is known about it
+--- p.onda:2:11: after + a value is missing
+---     let b = 1 +
+---               ^
+--- status 1
+=== name_with_a_wrong_value T explain b
+let b = c * 2
+--- the film has one mistake: onda check shows it
+--- b: a value, p.onda:1
+---   worked out once for the film
+--- status 0
+=== thing_and_pass T explain hut
+thing hut(p: vec3) { box(p, (1, 1, 1), Rock()) }
+--- hut: a thing, p.onda:1
+---   leans on nothing but its values
+--- status 0
+=== lost_in_a_mistake T explain b
+let a = 3
+let 5b = 3
+--- there is no b in this film
+--- p.onda:2:5: a name begins with a letter, and 5b with a digit
+---     let 5b = 3
+---         ^^
+--- status 1
+=== let_worked_out_here T explain a
+let a = noise(0, 1, 2)
+--- a: a value, p.onda:1
+---   worked out once for the film
+--- status 0
+=== let_takes_long T explain a
+let a = { var n = 0; for i in 0..2000000000 { n += i % 3 }; return n }
+--- a: a value, p.onda:1
+---   worked out once for the film, when the film begins, not before: it takes long
+--- status 0
+=== let_needs_the_look T explain b
+let b = mix(day, day, .5)
+--- b: a value, p.onda:1
+---   worked out once for the film, when the film begins, not before: it needs the look
+--- status 0
+=== let_no_number T explain b
+let b = noise(0 / 0.0, 1, 2)
+--- b: a value, p.onda:1
+---   worked out once for the film, when the film begins, not before: its place is no number
+--- status 0
+=== let_calls_itself T explain a
+fn f(n: int) -> int = n > 100000 ? 1 : f(n + 1)
+let a = f(1)
+--- a: a value, p.onda:2
+---   worked out once for the film, when the film begins, not before: f calls itself very often
+--- status 0
+=== let_asks_the_ground T explain c
+ground { fn height(x, z: float) -> float = 0; fn path_x(z: float) -> float = z * .1 }
+let c = ground_normal(1, 2, 3)
+--- c: a value, p.onda:2
+---   worked out once for the film, when the film begins, not before: only the engine answers ground_normal
+--- status 0

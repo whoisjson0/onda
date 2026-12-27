@@ -1,0 +1,67 @@
+# What compare.sh renders. Picture size, pass, then either
+#   s ID FRAME...   single frames of one shot, counted from the start of the shot
+#   r FIRST END     a range of film frames, end not included
+# Shots marked 12 fps draw only even frames, so give even numbers.
+# 480 lines is the smallest usual height at which edges and wide strokes are drawn.
+
+# every shot, finished picture
+854x480 4 s 0 0 50 100 143
+854x480 4 s 1 0 50 76 92 107
+854x480 4 s 2 4 60 100 128
+854x480 4 s 3 0 14 30 52
+854x480 4 s 4 0 60 90 120 155
+854x480 4 s 5 0 30 58 76
+854x480 4 s 6 0 48 95
+854x480 4 s 20 10 50 66 90 107
+854x480 4 s 21 0 28 60 92 106
+854x480 4 s 22 0 14 26 30 34
+854x480 4 s 23 0 8 30 60 94
+854x480 4 s 7 0 40 90 142
+854x480 4 s 8 0 44 88 130
+854x480 4 s 9 0 50 100 142
+854x480 4 s 10 0 30 72 108
+854x480 4 s 11 0 34 60 70 76
+854x480 4 s 12 0 30 56 86
+854x480 4 s 13 0 34 64 84 102
+854x480 4 s 14 0 16 30 46
+854x480 4 s 15 0 36 56 84
+854x480 4 s 16 0 36 60 66 100 130
+854x480 4 s 17 0 6 24 50 80
+854x480 4 s 18 0 40 90 143
+854x480 4 s 19 0 60 131
+854x480 4 s 25 0 90 180 244 250 262 311
+
+# earlier passes; the reference draws no lines in pass 1 below 1080 rows, the engine does
+1920x1080 1 s 1 76
+1920x1080 1 s 4 90
+1920x1080 1 s 9 50
+1920x1080 1 s 13 84
+1920x1080 1 s 16 36
+1920x1080 1 s 23 30
+854x480 2 s 1 76
+854x480 2 s 4 90
+854x480 2 s 9 50
+854x480 2 s 13 84
+854x480 2 s 16 36
+854x480 2 s 23 30
+854x480 3 s 1 76
+854x480 3 s 4 90
+854x480 3 s 9 50
+854x480 3 s 13 84
+854x480 3 s 16 36
+854x480 3 s 23 30
+
+# the size the film is drawn at for 720p
+1706x960 4 s 1 92
+1706x960 4 s 4 100
+1706x960 4 s 23 60
+1706x960 4 s 10 72
+1706x960 4 s 13 84
+1706x960 4 s 16 36
+1706x960 4 s 17 50
+1706x960 4 s 25 250
+
+# the way the film is really rendered: held 12 fps frames, cuts, the last frame
+854x480 4 r 434 442
+854x480 4 r 590 598
+854x480 4 r 2860 2864

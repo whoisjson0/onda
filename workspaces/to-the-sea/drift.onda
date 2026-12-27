@@ -1,0 +1,74 @@
+// drift.onda: what the water carries after the storm. In the flood and the gorge a few large pieces, none of which leads; in the cove the limb that
+// a wave lays on the sand, with the leaf in its fork: the last picture hangs from that.
+// Everything here goes as fast as the water under it, and turns slowly, as it does in life.
+
+// ---- how fast the flood runs at the surface, metres a second. 4 m deep and falling 27 m in a kilometre it makes about 10 in its bed, a metre deep over the
+// fields about 3 (Manning); the strokes of flood.onda and gorge.onda go with the same numbers
+let bed_runs = 8.5; let field_runs = 3.6; let gorge_runs = 10.0
+fn runs_at(x, z: float) -> float = z > 1585 && z < 1850 ? gorge_runs : mix(field_runs, bed_runs, in_bed(x, z))
+struct Rider { when, off: float; kind: int }       // the second at which we pass it, metres to the right of us then
+struct Ride { from: vec3; runs, aside: float }     // where it is at that second, how fast it goes, how far beside the river's middle it keeps
+fn ride_of(d: Rider) -> Ride { let e = eye_at(d.when); let z = e.z + 5; let x = e.x + d.off; return Ride((x, 0, z), runs_at(x, z), x - river_x(z)) }
+fn ride_at(r: Ride, when: float) -> vec3 { let z = r.from.z + r.runs * (t - when); let x = river_x(z) + r.aside; return (x, water_at(x, z), z) }
+
+// ---- the pieces. x along the trunk; the water's line at y 0. Half of each is under
+thing torn_tree(i: int) {                          // the crown goes first, the plate of roots stands up behind
+  revolve((-4.5, .05, 0), [(.42, 0), (.34, 3), (.22, 8), (.08, 11)], Bark(id: 3430 + i), axis: (1, .03, 0), sides: 9)
+  for k in 0..9 { lump((2.4 + 5 * rnd(i, k, 733), .05 + .8 * rnd(k, i, 734), 3.6 * (rnd(k, i, 735) - .5)), 1.1 + .8 * rnd(i, k, 736), Willow(id: 4100 + 10 * i + k), squash: .8, rough: .45, seed: k, around: 9, down: 6) }
+  lump((-4.6, .4, 0), 1.35, Bark(id: 3440 + i), squash: 1.0, rough: .5, seed: 5, around: 10, down: 7)
+  for k in 0..11 { let b = 33° * k; ribbon([(-4.7, .4 + .9 * sin(b), .9 * cos(b)), (-5.3, .4 + 1.7 * sin(b), 1.7 * cos(b)), (-5.9 - .5 * rnd(k, 3, 737), .3 + 2.5 * sin(b + .2), 2.5 * cos(b + .2))], .24, Bark(id: 3450 + 12 * i + k), up: (1, 0, 0)) }
+}
+thing poplar_limb(i: int) {                        // slender, its twigs all swept one way; the leaves that are left show their white side
+  revolve((-4.2, .02, 0), [(.05, 0), (.21, .12), (.18, 3), (.10, 6.5), (.03, 9.4)], Bark(id: 3560 + i), axis: (1, .035, .02), sides: 8)
+  for k in 0..4 { let d = (.25 * cos(90° * k), .20 * sin(90° * k)); tri((-4.2, .14 * sin(90° * k) + .1, .14 * cos(90° * k)), (-4.2, .14 * sin(90° * k + 80°) + .1, .14 * cos(90° * k + 80°)), (-4.75 - .3 * rnd(k, i, 1078), .1 + d.y, d.x), (-1, 0, 0), (-1, 0, 0), (-1, 0, 0), (0, 0, 0), (0, 1, 0), (1, 0, 0), Bark(id: 3570 + i)) }          // where it tore
+  for k in 0..13 { let x = -1.6 + .52 * k; let side = k % 2 == 0 ? 1.0 : -1.0; let up_ = .10 + .75 * rnd(k, i, 1079); let long = 1.9 - .10 * k; let a = (x, .08 + .02 * k, 0); let e = a + (.80 * long, up_ * long * .55, side * .52 * long)
+    tube([a, mix(a, e, .5) + (0, .06, 0), e], [.055, .035, .012], 5, Bark(id: 3580 + k)); lump(mix(a, e, .80), .44 + .26 * rnd(k, i, 1080), Silver(id: 1520 + 16 * i + k), squash: .72, rough: .7, seed: k, around: 8, down: 6) }
+}
+thing bare_trunk(i: int) {                         // long in the water: no bark, two stumps of boughs, a tangle of grass where it caught
+  revolve((-3.6, 0, 0), [(.10, 0), (.40, .15), (.36, 3), (.28, 6.4), (.05, 7.0)], Bark(id: 3600 + 20 * i), axis: (1, .02, 0), sides: 10)
+  for k in 0..3 { let a = (-1.6 + 1.7 * k, .16, 0); tube([a, a + (.35, .62 - .1 * k, (k - 1) * .55), a + (.55, .95 - .15 * k, (k - 1) * .95)], [.13, .09, .04], 6, Bark(id: 3601 + 20 * i + k)) }
+  lump((.4, .18, .25), .62, Hay(id: 3160 + i), squash: .5, rough: .7, seed: i, around: 9, down: 6)
+}
+
+// ---- the limb in the cove. Places are metres from the leaf's tip as it hangs at the end (leaf_end): small numbers, so that the last picture, taken from
+// 13 cm, is smooth. Its bough lies along the wave's front, one arm stands up 1.3 m and forks: there the stalk is caught
+let limb_floor = sand_at(leaf_end.x, leaf_end.z) - leaf_end.y          // the sand under the leaf
+let limb_middle = (.45, limb_floor + .10, 1.15)
+let stalk_caught = end_way * (1.17 * end_long)     // where on the stalk
+let limb_fork = stalk_caught - (0, .004, 0)
+let limb_way: [Key3] = [Key3(262, (-9.4, 0, 30)), Key3(270.8, (-7.4, 0, 23.8)), Key3(272.3, (-6.9, 0, 22.0)), Key3(273.5, (-5.1, 0, 16.4)), Key3(274.7, (-3.0, 0, 9.6)), Key3(275.8, (-1.15, 0, 3.7)), Key3(276.5, (-.3, 0, .95)), Key3(limb_lies, (0, 0, 0))]          // idle on the swell, then the wave's edge takes it: 5 to 6 m/s, slower as it runs out
+fn limb_turn(s: float) -> float = keys(s, [(262, 64), (270.8, 46), (273.5, 25), (275.8, 5), (limb_lies, 0)]) * 1°          // it comes in aslant and is laid along the front
+struct Lying { at_: vec3; turn, tilt: float }
+fn limb_lying(s: float) -> Lying {                 // where its middle is, how it is turned, how the water tilts it along its length
+  if s >= limb_lies { return Lying(limb_middle, 0, 0) }
+  let k = keys(s, limb_way); let a = limb_turn(s); let c = limb_middle + k; let x = leaf_end.x + c.x; let z = leaf_end.z + c.z; let u = (1.7 * sin(a), 1.7 * cos(a)); let free = smooth(limb_lies, 275.6, s)
+  let y0 = cove_float(x - u.x, z - u.y); let y1 = cove_float(x + u.x, z + u.y); return Lying((c.x, .5 * (y0 + y1) - leaf_end.y + mix(limb_middle.y - limb_floor, .02, free), c.z), a, atan((y1 - y0) / 3.4) * free)
+}
+fn limb_place(q: vec3, l: Lying) -> vec3 {         // a place of the limb as it lies at the end, moved to where it is then
+  let d = q - limb_middle; let y = d.y * cos(l.tilt) + d.z * sin(l.tilt); let z = d.z * cos(l.tilt) - d.y * sin(l.tilt); return l.at_ + (d.x * cos(l.turn) + z * sin(l.turn), y, z * cos(l.turn) - d.x * sin(l.turn))
+}
+material Drifted 150 { haze = .999; ink = wood; traits = [.lifts, .local, .casts]; gap = 0; nib = 5; length = 12; paint = drifted_colour() }
+fn drifted_colour() -> colour {                    // wet and grey as silver: the grain runs along it, cracks are dark, the moon lies on its upper side
+  let q = spot.local / far_times; let l = night_light() + .22 * spot.n.y; let g = noise(q.x * 30 + 20, q.y * 2.2 + 20, 1081) + .20 * spot.luck; let crack = noise(q.x * 14 + 40, q.y * .9 + 40, 1082)
+  let near_ = smooth(9, 3, spot.dist / far_times); let c = mix(mix(rgb(.09, .08, .20), rgb(.17, .15, .31), smooth(-.2, .5, l)), mix(moon_tone(wood, l), moon_tone(rock, l), .45), near_)          // from afar it has to stand out from the sand: dark, with the moon on its edge
+  if l > .62 - .12 * near_ { return mix(c, foam.lit, .55) } return crack > .74 ? mix(wood.shade, sky[6], .4) : g > .72 ? mix(c, foam.half, l > .1 ? .42 : .18) : g < .28 ? mix(c, wood.shade, .45) : c
+}
+struct Limb_ { ps: [vec3]; r: [float] }
+fn bowed(ps: [vec3], n: int) -> [vec3] = [row_at(ps, i / float(n)) for i in 0..=n * (ps.count - 1)]
+let limb_twigs: [Limb_] = {
+  let f = limb_floor; let e = limb_fork; let root = (.34, f + .20, 1.42)
+  return [Limb_(bowed([(.62, f + .16, 3.45), (.52, f + .13, 2.5), (.44, f + .12, 1.5), (.40, f + .09, .4), (.55, f + .10, -.7), (.52, f + .16, -1.5)], 4), [.21, .060]),
+    Limb_(bowed([root, (.31, f + .55, 1.22), (.18, f + .86, .74), (.085, f + 1.08, .33), (.030, e.y - .045, e.z + .028), e], 6), [.085, .0065]),          // the arm; at its end it forks
+    Limb_(bowed([e, e + (.010, .030, -.012), e + (.018, .085, -.016), e + (.016, .150, .004)], 5), [.0062, .0018]), Limb_(bowed([e, e + (-.012, .022, .022), e + (-.016, .070, .048), e + (-.038, .135, .062)], 5), [.0058, .0016]),
+    Limb_(bowed([(.19, f + .84, .76), (.30, f + 1.02, .80), (.34, f + 1.22, .92)], 5), [.030, .008]), Limb_(bowed([(.46, f + .15, 2.2), (.20, f + .42, 2.45), (.16, f + .80, 2.75), (.05, f + 1.16, 3.2)], 5), [.070, .012]),
+    Limb_(bowed([(.50, f + .14, 2.9), (.85, f + .36, 3.05), (1.05, f + .74, 3.4)], 5), [.075, .016]), Limb_(bowed([(.41, f + .12, .6), (.75, f + .34, .35), (.92, f + .75, .02)], 5), [.055, .010]),
+    Limb_(bowed([(.52, f + .10, -.6), (.30, f + .24, -.95), (.16, f + .22, -1.35)], 5), [.030, .006]), Limb_(bowed([(.54, f + .13, -1.1), (.80, f + .30, -1.45), (.86, f + .57, -1.95)], 5), [.036, .006])]
+}
+thing cove_limb() {
+  if t < 262 { return } let l = limb_lying(t); if !seen(leaf_end + l.at_, 3.4) { return }
+  for w, i in limb_twigs { let n = w.ps.count; let sides = i == 0 ? 11 : i < 4 && t > 296 ? 14 : 7
+    tube([end_place(limb_place(p, l)) for p in w.ps], [far_times * mix(w.r[0], w.r[1], k / float(n - 1)) for k in 0..n], sides, Drifted(id: 10 + i)) }
+  let b = limb_twigs[0].ps[0]; for k in 0..7 { let a = 51° * k; let o = (0, .11 * sin(a), 0) + (.11 * cos(a), 0, 0); let r = .5 + .7 * rnd(k, 1, 1083); tube([end_place(limb_place(b + o, l)), end_place(limb_place(b + o * 1.05 + (0, 0, .30 * r), l))], [.045 * far_times, .004 * far_times], 5, Drifted(id: 30 + k)) }          // where it broke
+}
+// the still pool that the wave has left under the leaf: how far inside it a place lies, metres
+fn pool_at(x, z: float) -> float { let d = hypot((x - leaf_end.x - .05) / .62, (z - leaf_end.z + .10) / .95); return .6 * (1 - d) + .34 * (noise(x / .41 + 20, z / .55 + 20, 1084) - .5) + .10 * (noise(x / .11 + 20, z / .14 + 20, 1087) - .5) }

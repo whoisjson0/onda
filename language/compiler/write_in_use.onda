@@ -1,0 +1,94 @@
+// write_in_use.onda: a list of the top that is handed over, or gone through, while C runs. C may call back
+// what Onda exports or what it was handed, and that may make the list a new one: then somebody goes on
+// reading memory that was given back. Whether C does so nobody can see beforehand. So it is watched while the
+// program runs:
+//   {
+//     IN_USE_(seen, "raster.onda:97");          // notes the place in seen_in_use_, till the }
+//     name_materials(v_seen, &v_mats);
+//   }
+// and a function that C can call, and that may change seen, looks there first.
+use system
+
+var c_in_use: [[int]] = []        // by node, of calls and loops: vars of the top that C may change meanwhile
+var c_watched: [int] = []         // all of these, in decls
+var c_changes_for_c: [[int]] = [] // by decl, of the functions that C can call: which of these it may change
+
+fn c_in_use_begin() {
+  c_in_use = [[] for n in nodes]; c_watched = []; c_changes_for_c = [[] for d in decls]
+  if c_is_film { return }
+  let called = c_called_by_c()
+  var changed: [int] = []
+  for f in called { for x in changes_of(f) { if !(x.what in changed) { changed += [x.what] } } }
+  if changed.count == 0 { return }
+  for n, k in nodes {
+    let all = n.kind == .call ? c_in_use_in_call(k) : n.kind in [.for_, .each] ? c_in_use_in_loop(k) : []
+    c_in_use[k] = [v for v in all if v in changed]
+    for v in c_in_use[k] { if !(v in c_watched) { c_watched += [v] } }
+  }
+  for f in called {
+    for x in changes_of(f) {
+      if x.what in c_watched && !(x.what in c_changes_for_c[f]) { c_changes_for_c[f] += [x.what] }
+    }
+  }
+}
+fn c_called_by_c() -> [int] {     // the functions that C can call: exported, or handed to it
+  var all: [int] = []
+  for d, i in decls {
+    if d.kind != .function { continue }
+    let mark = nodes[d.node].mark
+    if c_is_for_c(i) || mark == .given && nodes[d.node].b > 0 { all += [i] }
+    if mark != .extern_ { continue }
+    for p in kids_of(d.node) { for h in handed[nodes[p].decl] { if !(h.decl in all) { all += [h.decl] } } }
+  }
+  return all
+}
+// What the call k is lent of a var at the top. C itself knows what it was lent, and a copy is only ours.
+fn c_in_use_in_call(k: int) -> [int] {
+  let f = c_called_function(k)
+  if f < 0 || f > 0 && (decls[f].kind != .function || belongs_to_c(f)) { return [] }
+  let values = f > 0 ? [g.node for g in c_given(k)] : [nodes[e].b for e in kids_of(k)]
+  var all: [int] = []
+  for e, i in values {
+    let is_place = nodes[e].kind == .lend
+    if !is_place && (!is_only_seen(nodes[e].type) || nodes[e].copy || c_waits(values, i)) { continue }
+    all += c_tops_of(e, c_functions[f])
+  }
+  if f == 0 { return all }
+  for p in kids_of(decls[f].node) {
+    if nodes[p].kind == .part { all += c_tops_of(nodes[p].a, c_functions[f]) }
+  }
+  return all
+}
+fn c_in_use_in_loop(k: int) -> [int] =
+  nodes[nodes[k].a].kind == .range || nodes[k].copy ? [] : c_tops_of(nodes[k].a, c_effects(nodes[k].b))
+fn c_tops_of(e: int, does: CEffects) -> [int] =        // that e shows, and that does changes
+  [v.top for v in tops_in([e]) if !(v.part > 0 && nodes[v.part].copy) && c_has_var(does.changes, v.top)]
+
+fn write_in_use_begins(n: int) {
+  if c_in_use[n].count == 0 { return }
+  write_open("\{")
+  for v, i in c_in_use[n] {
+    if !(v in c_in_use[n][0..i]) { write_line("IN_USE_({words[decls[v].word]}, {c_where(n)});") }
+  }
+}
+fn write_in_use_ends(n: int) { if c_in_use[n].count > 0 { write_close() } }
+fn c_call_in_use(n: int, keep: bool) -> CValue {       // the call in a block of its own
+  let t = nodes[n].type; let gives = !(t in [nothing_type, never_type]); let of = c_type(t)
+  let name = gives ? c_made_up_name("value") : ""
+  if gives { write_line("{(c_owns(t) && !keep ? "OWN_({of})" : of)} {name} = {c_empty(t)};") }
+  write_in_use_begins(n)
+  let v = c_call_itself(n, keep)
+  write_line(gives ? "{name} = {(v.lent ? "owned_{of}_({v.text})" : v.text)};" : "{v.text};")
+  write_in_use_ends(n)
+  return CValue(name, own: c_owns(t) && keep, twice: true)
+}
+
+fn write_watched() {              // the notes, one for each of these vars
+  for v in c_watched { write_line("static UNUSED_ const char *{words[decls[v].word]}_in_use_;") }
+}
+fn write_looks_first(decl: int) { // before anything else in a function that C can call
+  for v in c_changes_for_c[decl] {
+    let var_ = words[decls[v].word]; let name = words[decls[decl].word]
+    write_line("not_in_use_({var_}_in_use_, \"{name}\", \"{var_}\");")
+  }
+}

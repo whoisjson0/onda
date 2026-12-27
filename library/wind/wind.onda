@@ -1,0 +1,197 @@
+// wind: one wind for the whole film. Grass, cloth, rain, clouds and whatever flies read the same one.
+//   shot "Storm" 12s { wind = (mix(3, 24, smooth(4, 4.6, t)), 0, 2); gusts = .7 ... }
+//
+// `wind` is what blows 10 m above the ground at the place `wind_front`. If it changes in a shot, the change runs
+// over the land: upwind it is there earlier, downwind later. Higher up it blows more, close to the ground less.
+// All of it is a formula of place and moment, also how far the air has gone, so every picture can be drawn alone.
+
+// Metres a second, 10 m above the ground; a light breeze if the film says nothing
+export dial wind: vec3 = (3, 0, 1)
+// 0 even, 1 wild
+export dial gusts: float = .35
+// Where a change of the wind comes at the moment that the shot says
+export dial wind_front: vec3 = (0, 0, 0)
+
+// Only for a take cut into shots (`take = 1`): the seconds of the film at which the take begins and ends, (12, 20).
+// Then all its shots know the wind of the whole take, and nothing jumps where they join
+export dial wind_take: vec2 = (0, 0)
+
+// ---- what the shot says, moment after moment, and its sum: worked out once a shot
+
+let whole_take = wind_take.y > wind_take.x
+let begins = whole_take ? wind_take.x - shot.start : 0.0
+let lasts = whole_take ? wind_take.y - wind_take.x : shot.length
+let step = max(.125, lasts / 3900)
+let count = int(lasts / step) + 2
+let said = [(wind at begins + min(i * step, lasts)) for i in 0..count]
+let wild = [(gusts at begins + min(i * step, lasts)) for i in 0..count]
+let sums = summed()
+fn summed() -> [vec3] {
+  var all: [vec3] = [(0, 0, 0)]
+  for i in 1..count { all += [all[i - 1] + (said[i - 1] + said[i]) * (.5 * step)] }
+  return all
+}
+
+// Gusts and changes run over the land in one direction and at one speed, those of the shot's strongest wind
+export let wind_most = strongest()
+fn strongest() -> vec3 {
+  var most = (0.0, 0.0, 0.0)
+  for v in said { if hypot(v.x, v.z) > hypot(most.x, most.z) { most = v } }
+  return (most.x, 0, most.z)
+}
+let runs = max(8, .9 * len(wind_most))
+let way = len(wind_most) > .01 ? norm(wind_most) : (1, 0, 0)
+
+fn said_at(time: float) -> vec3 {
+  let k = clamp((time - begins) / step, 0, count - 1.001)
+  let i = int(k)
+  return mix(said[i], said[i + 1], k - i)
+}
+fn wild_at(time: float) -> float {
+  let k = clamp((time - begins) / step, 0, count - 1.001)
+  let i = int(k)
+  return clamp(mix(wild[i], wild[i + 1], k - i), 0, 1)
+}
+// Before the shot and after it the wind is that of its first and last moment
+fn sum_at(time: float) -> vec3 {
+  let now = time - begins
+  let last = (count - 1) * step
+  if now <= 0 { return said[0] * now }
+  if now >= last { return sums[count - 1] + said[count - 1] * (now - last) }
+  let i = min(int(now / step), count - 2)
+  let d = now - i * step
+  return sums[i] + said[i] * d + (said[i + 1] - said[i]) * (d * d / (2 * step))
+}
+
+// ---- gusts and height
+
+// Three trains of gusts. Each comes with a hard edge and lets go slowly: three sines of a saw.
+let quicks = [.83, 1.57, 3.1]
+let shares = [.34, .20, .11]
+// Where in its train of gusts a place stands, in three parts: the front of a gust is not a straight line
+fn bent(p: vec3, j: int) -> vec3 {
+  let c = (p.z * way.x - p.x * way.z) * quicks[j]
+  return ([0, 2.1, 4.4][j], 1.3 * sin(c / 31 + j), .7 * sin(c / 13 + 2 * j))
+}
+//   x: how much more it blows along its way; y: how far it swings aside; both about -1 to 1
+fn gust(p: vec3, time: float) -> vec2 {
+  var g = (0.0, 0.0)
+  for j in 0..3 {
+    let b = bent(p, j)
+    let a = quicks[j] * (time + shot.start) + b.x + b.y + b.z
+    for n in 1..4 { g.x += shares[j] * (sin(a * n) / n) }
+    g.y += shares[j] * 1.5 * sin(a * .71 + 1.9)
+  }
+  return g
+}
+
+// ---- how far the gusts carry: wind times gust, added up over time
+
+// In each step the wind changes evenly, and that times a sine has a sum in plain numbers. What it needs of all the
+// steps before stands in a table: twelve sines, two sums each, for every step, for the time before and after them.
+let blows = [said[i] * clamp(wild[i], 0, 1) for i in 0..count]
+let blows_sums = sums_of(blows)
+// The same for a wind of 1 m/s that never changes: for what has a wind of its own
+let evens = [(1, 0, 0) * clamp(wild[i], 0, 1) for i in 0..count]
+let evens_sums = sums_of(evens)
+
+// How quick a sine is: n 1 to 3 are those of the saw, 4 is the swing aside
+fn quick_of(j, n: int) -> float = quicks[j] * (n == 4 ? .71 : n)
+// How much the wind changes in a second in this step; 0 is the time before the first, `count` that after the last
+fn change(w: [vec3], i: int) -> vec3 = i < 1 || i >= count ? (0, 0, 0) : (w[i] - w[i - 1]) / step
+// Without any change: an empty list
+fn sums_of(w: [vec3]) -> [vec3] {
+  var most = 0.0
+  for i in 1..count { most = max(most, len(change(w, i))) }
+  if most < 1e-6 { return [] }
+  var now: [vec3] = [(0, 0, 0); 24]
+  var all = now
+  for i in 1..=count {
+    let turn = change(w, i - 1) - change(w, i)
+    if len(turn) > 0 {
+      let clock = begins + shot.start + (i - 1) * step
+      for k in 0..12 {
+        let a = quick_of(div(k, 4), k % 4 + 1) * clock
+        now[2 * k] += turn * sin(a)
+        now[2 * k + 1] += turn * cos(a)
+      }
+    }
+    all += now
+  }
+  return all
+}
+fn blow(even: bool, i: int) -> vec3 = even ? evens[i] : blows[i]
+// Where the gusts have carried it by then, metres; only the way between two moments means something.
+//   even: in a wind of 1 m/s along x that never changes. The lists are named here and not handed over: so it may
+//   stand in a paint on the graphics chip
+fn carried(even: bool, p: vec3, time: float) -> vec3 {
+  let at_step = (time - begins) / step
+  let i = at_step <= 0 ? 0 : min(int(at_step) + 1, count)
+  let before = blow(even, max(i - 1, 0))
+  let after = blow(even, min(i, count - 1))
+  let here = mix(before, after, clamp(at_step - i + 1, 0, 1))
+  let turn = (after - before) / step
+  let changes = (even ? evens_sums.count : blows_sums.count) > 0
+  var along = (0.0, 0.0, 0.0)
+  var aside = (0.0, 0.0, 0.0)
+  for j in 0..3 {
+    let b = bent(p, j)
+    let place = b.x + b.y + b.z
+    for n in 1..5 {
+      let quick = quick_of(j, n)
+      let from = n == 4 ? place * .71 + 1.9 : place * n
+      let a = quick * (time + shot.start) + from
+      var v = here * -cos(a)
+      if changes {
+        let l = 24 * i + 8 * j + 2 * (n - 1)
+        let s = even ? evens_sums[l] : blows_sums[l]
+        let c = even ? evens_sums[l + 1] : blows_sums[l + 1]
+        v += (s * cos(from) + c * sin(from) + turn * sin(a)) / quick
+      }
+      if n == 4 { aside += v * (shares[j] * 1.5 / quick) } else { along += v * (shares[j] / (n * quick)) }
+    }
+  }
+  return along + (-aside.z, 0, aside.x) * .5
+}
+
+// ---- height
+
+// Seconds later than at wind_front
+fn late(p: vec3) -> float = dot(p - wind_front, way) / runs
+fn above_ground(p: vec3) -> float = max(p.y - height(p.x, p.z), 0)
+// Higher up it blows more: at 1 m .7, at 10 m 1, at 100 m 1.4, at 900 m 2.1
+fn more(up: float) -> float = clamp(pow(max(up, .1) / 10, .16), .5, 2.1)
+// Far up the gusts even out
+fn rough(up: float) -> float = .6 / (1 + up / 250)
+fn with(v: vec3, g: vec2, k: float) -> vec3 = v + v * (g.x * k) + (-v.z, 0, v.x) * (g.y * k * .5)
+
+// ---- what one asks
+
+// The wind at a place, metres a second, at any moment of the shot
+export fn wind_then(p: vec3, time: float) -> vec3 {
+  let here = time - late(p)
+  let up = above_ground(p)
+  return with(said_at(here), gust(p, here), rough(up) * wild_at(here)) * more(up)
+}
+// The wind at a place now, metres a second.
+//   own: a wind that a thing was given for itself; left out, it is the film's with all its changes
+//   A thing passes on what it got: thing cloud(foot: vec3, wind: vec3 = wind) { let v = wind_at(foot, wind) ... }
+export fn wind_at(p: vec3, own: vec3 = wind) -> vec3 =
+  len(own - wind) < 1e-6 ? wind_then(p, t) : with(own, gust(p, t), rough(above_ground(p)) * gusts) * more(
+    above_ground(p))
+// How far the air at p goes between two seconds
+export fn wind_run(p: vec3, since, until: float) -> vec3 {
+  let a = since - late(p)
+  let b = until - late(p)
+  let up = above_ground(p)
+  let more_or_less = carried(false, p, b) - carried(false, p, a)
+  return (sum_at(b) - sum_at(a) + more_or_less * rough(up)) * more(up)
+}
+// How far the air has gone since that second: what was let go at p is now at p + this.
+//   own: as in wind_at; it must be the same through the whole shot
+export fn wind_blown(p: vec3, since: float, own: vec3 = wind) -> vec3 {
+  if len(own - wind) < 1e-6 { return wind_run(p, since, t) }
+  let up = above_ground(p)
+  let g = (carried(true, p, t) - carried(true, p, since)) * rough(up)
+  return (own * (t - since + g.x) + (-own.z, 0, own.x) * g.z) * more(up)
+}

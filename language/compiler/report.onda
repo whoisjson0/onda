@@ -1,0 +1,176 @@
+// report.onda: what `onda check` and `onda explain` say about a film that was read and checked.
+use system
+
+fn report() -> bool {                             // all that was found: true if something is wrong
+  let order = in_order(); var is_told = [m.note for m in mistakes]
+  var messages = 0; var count = 0
+  for i in order {
+    let m = mistakes[i]
+    if m.note { say("note: {shown(m)}") }
+    if is_told[i] || messages == most { continue }
+    let others = same_words(order, m, is_told); let line = shown_line(m)
+    for k in others { is_told[k] = true }
+    messages += 1; count += others.count
+    complain(shown(m))
+    if line != "" { complain(line) }
+    if others.count > 1 {
+      let places = join([short_place(mistakes[k], m.file) for k in others[1..min(others.count, 9)]], ", ")
+      complain("    the same in {places}{(others.count > 9 ? " ..." : "")}")
+    }
+  }
+  if wrong_ones > count { complain("... and {wrong_ones - count} more") }
+  return is_wrong()
+}
+fn same_words(order: [int], m: Mistake, is_told: [bool]) -> [int] =    // m first
+  [k for k in order if !is_told[k] && mistakes[k].what == m.what]
+fn short_place(m: Mistake, file: int) -> text {
+  let line = place_in(m.file, m.start).line
+  return m.file == file ? "line {line}" : "{files[m.file].name}:{line}"
+}
+
+// ======== onda explain NAME ========
+
+// All of it, once the files are read, also if they have mistakes. Gives back 0; 2 if there is no such name; 1
+// if it may be in what could not be read: then the mistakes are shown.
+fn explain_film(name: text) -> int {
+  let is_read = !is_wrong()
+  goes_on = true; first_wrong = wrong_ones
+  check()
+  if !is_wrong() { work_out_lets() }
+  if first_wrong == 0 { first_wrong = wrong_ones }
+  now = Here()
+  let word = word_number(name); let found = explain(name); let near = found ? "" : nearest(name, all_names())
+  let is_lost = !found && find(word, false) + find(word, true) > 0
+  if !found && !is_lost && name in ["engine", "onda"] { explain_engine(); return 0 }
+  if is_lost { complain("{name} cannot be read as it stands, so nothing is known about it") }
+  else if !found && int(as_word(word)) in int(Word.let_)..=int(Word.fma) {
+    complain("{name} is a word of the language and nothing of this film")
+  } else if !found {
+    complain("there is no {name} in this film{hint_here(word, near)}")
+  }
+  if is_lost || !found && !is_read && near == "" { show_first(); return 1 }
+  if first_wrong == 1 { complain("the film has one mistake: onda check shows it") }
+  if first_wrong > 1 { complain("the film has {first_wrong} mistakes: onda check shows them") }
+  return found ? 0 : 2
+}
+fn show_first() {                                 // the mistakes as check shows them, not what follows
+  var left: [Mistake] = []
+  for m in mistakes { if !m.note && left.count < first_wrong { left += [m] } }
+  mistakes = left; wrong_ones = first_wrong
+  let _ = report()
+}
+fn all_names() -> [text] {                        // that a film may write, some of them only after a use
+  var all = [name_of(x.word) for x in all_names_here()] + lies_in(all_libraries)
+  for n in tops {
+    if !(nodes[n].kind in [.film, .mood, .shot]) || library_of(n) > 0 { continue }
+    for s in kids_of(nodes[n].b) { if nodes[s].kind == .let_ { all += [name_of(nodes[s].word)] } }
+  }
+  look_at_unused()
+  for u in unused { all += u.names }
+  return all
+}
+fn explain(name: text) -> bool {                  // false if nothing is called so
+  let word = word_number(name); let value_ = find(word, false); let called_ = find(word, true)
+  let library = library_called(name); var found = library > 0
+  if found { explain_library(library) }
+  for d, i in [value_, called_] {
+    if d == 0 || decls[d].kind == .wrong || i == 1 && d == value_ { continue }
+    explain_decl(d, name, library > 0 && decls[d].library == library)
+    found = true
+  }
+  for n in tops { if nodes[n].kind in [.film, .mood, .shot] { found = explain_lets(n, word) || found } }
+  if !found && as_word(word) == .kind && ink_of_ground() > 0 {
+    say("{name}: this film does not say it, so for its libraries all land has the ink of material 1, \
+      {where_is(ink_of_ground())}")
+    say("  to say it: {spelled_as(.ground)} \{ {spelled_as(.fn_)} {ground_head(.kind)} ... }")
+    return true
+  }
+  if found { return true }
+  for d, i in decls {                             // in a library, and the film does not see it
+    if i == 0 || d.library == 0 || d.word != word || d.kind == .wrong { continue }
+    let its = libraries[d.library].name
+    explain_decl(i, name)
+    if !is_exported(i) { say("  the library {its} keeps it for itself") }
+    else if !is_used_by_film(d.library) { say("  {not_seen_yet(its)}") }
+    found = true
+  }
+  return found
+}
+fn explain_decl(d: int, name: text, is_told: bool = false) {               // its head, among all of a library
+  let kind = decls[d].kind; let what = kind_of(d); let n = node_of(d)
+  let a = kind in [.ink_name, .enum_] ? "an" : "a"
+  say("{name}: {a} {what}, {where_is(n)}")
+  if !is_told && (decls[d].own || decls[d].library > 0) { for line in card_of(n) { say("  {line}") } }
+  if kind == .dial { explain_dial(d) }
+  if kind == .mood { for s in tops { if uses_it(s, d) { say("  used by {block_name(s)}") } } }
+  if kind == .material { explain_material(n) }
+  if kind in [.function, .top_let, .top_var, .dial] { say_leans(leans_of(decls[d].piece), "  ") }
+  if kind == .function && decls[d].leans.count == 0 { say("  leans on nothing but its values") }
+  if kind == .top_let { say("  worked out {when_worked_out(d)}{why_not_before(d)}") }
+}
+fn say_leans(all: [Lean], before: text) {
+  for l in all {
+    var way: [text] = []; var one = l
+    while one.through > 0 { way += [name_of(decls[one.through].word)]; one = next_lean(one) }
+    let through = way.count > 0 ? ", through {join(way, " > ")}" : ""
+    say("{before}leans on {name_of(decls[l.dial].word)}, \
+      {where_is(l.node)}{through}{(l.moment ? ", at another moment" : "")}")
+  }
+}
+fn explain_dial(d: int) {
+  for n in tops {
+    if !(nodes[n].kind in [.film, .mood, .shot]) { continue }
+    for s in kids_of(nodes[n].b) {
+      let a = nodes[s].a
+      if nodes[s].kind == .set && nodes[a].means == .top && nodes[a].decl == d {
+        say("  set by {block_name(n)}, {where_is(s)}")
+      }
+    }
+  }
+  if film.shots.count > 0 { say("  it {moves_where(d)}") }
+}
+fn moves_where(d: int) -> text {
+  let all = [name_of(nodes[film.shots[i].node].word) for i in shots_that_move(d)]
+  if all.count == 0 { return "stands still in every shot" }
+  return all.count == film.shots.count ? "moves in every shot" : "moves in \"{join(all, "\", \"")}\""
+}
+fn shots_that_move(d: int) -> [int] = [i for i in 0..film.shots.count if moves_in(d, i)]
+fn when_worked_out(d: int) -> text {
+  let when = decls[d].when
+  if when == .shot_or_frame { return "once a frame where it {moves_where(d)}, else once a shot" }
+  return when == .once ? "once for the film" : when == .each_shot ? "once a shot" : "once a frame"
+}
+fn why_not_before(d: int) -> text {               // the compiler works out what stands still, if it can
+  for o in not_worked_out { if o.decl == d { return ", when the film begins, not before: {o.why}" } }
+  return ""
+}
+fn explain_material(n: int) {                     // only its fields for each stroke may lean on something
+  for s in fields_set(n) {
+    let a = nodes[s].a; let all = leans_of(nodes[s].piece)
+    if !is_for_stroke(s) { continue }
+    say("  {name_of(nodes[a].word)}, {where_is(s)}{(all.count == 0 ? ", leans on nothing" : "")}")
+    say_leans(all, "    ")
+  }
+}
+fn explain_lets(n, word: int) -> bool {           // a let of the film block, a mood or a shot
+  var found = false
+  for s in kids_of(nodes[n].b) {
+    if nodes[s].kind != .let_ || nodes[s].word != word { continue }
+    let read = [name_of(locals[l].word) for l in locals_in(nodes[s].piece, true)]
+    say("{name_of(word)}: a {spelled_as(.let_)} of {block_name(n)}, {where_is(s)}")
+    if read.count > 0 { say("  reads {join(read, ", ")}") }
+    say_leans(leans_of(nodes[s].piece), "  ")
+    found = true
+  }
+  return found
+}
+fn uses_it(n, mood: int) -> bool {
+  if !(nodes[n].kind in [.film, .mood, .shot]) { return false }
+  for s in kids_of(nodes[n].b) { if nodes[s].kind == .use && nodes[nodes[s].b].decl == mood { return true } }
+  return false
+}
+fn block_name(n: int) -> text {                   // shot "The room", mood dusk, film
+  let kind = nodes[n].kind; let name = name_of(nodes[n].word)
+  return kind == .film ? spelled_as(.film)
+    : kind == .mood ? "{spelled_as(.mood)} {name}" : "{spelled_as(.shot)} \"{name}\""
+}

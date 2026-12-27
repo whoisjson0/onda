@@ -1,0 +1,101 @@
+// write_lines.onda: the lines of C. They hang in chains, so that one can still be put before others that need
+// it.
+use system
+
+struct CLine {
+  text: text = ""
+  next: int = 0                   // in c_lines; 0: the end of its chain
+  deep: int = 0                   // how far it is indented; below 0: only a mark, no line
+  token: int = 0                  // what it was made from; 0: nothing in particular
+}
+var c_lines: [CLine] = [CLine()]
+var c_here = 0                    // the next line goes behind this one,
+var c_deep = 0                    // is indented so far
+var c_token = 0                   // and belongs to this token
+var c_made_up = 0                 // how many names were made up in this function
+
+fn c_chain() -> int {             // a new one, still empty: the place behind which its first line goes
+  c_lines += [CLine()]
+  return c_lines.count - 1
+}
+fn write_line(line: text) {
+  let next = c_lines[c_here].next; let me = c_lines.count
+  c_lines += [CLine(line, next, c_deep, c_token)]
+  c_lines[c_here].next = me
+  c_here = me
+}
+fn write_mark() {
+  let deep = c_deep
+  c_deep = -1
+  write_line("")
+  c_deep = deep
+}
+fn write_open(line: text) {       // a line that begins a block
+  write_line(line)
+  c_deep += 1
+}
+fn write_close(line: text = "}") {
+  c_deep -= 1
+  write_line(line)
+}
+fn write_edge(line: text) {       // one that begins with #: it stands at the left edge
+  let deep = c_deep
+  c_deep = 0
+  write_line(line)
+  c_deep = deep
+}
+fn write_behind(mark: int, line: text) {               // not at the end but behind the line mark
+  let back = c_here
+  c_here = mark
+  write_line(line)
+  if back != mark { c_here = back }
+}
+fn c_next(mark: int) -> int = c_lines[mark].next
+fn c_made_up_name(what: text) -> text {                // one that no Onda name becomes: see c_name
+  c_made_up += 1
+  return "{what}_{c_made_up}_"
+}
+
+// All lines of a chain as one text. With places, #line says which line of which .onda file each comes from.
+fn c_text_of(chain: int, places: bool) -> text {
+  var out = ""; var i = c_lines[chain].next
+  var file = 0; var line = 0                           // what the C compiler takes the next line for
+  while i > 0 {
+    if c_lines[i].deep < 0 { i = c_lines[i].next; continue }
+    let token = c_lines[i].token
+    if places && token > 0 && c_lines[i].text != "}" {
+      let p = place_of(token)
+      if p.file != file || p.line != line {
+        out += "#line {p.line} {c_quoted(c_file(p.file))}\n"
+        file = p.file; line = p.line
+      }
+    }
+    for k in 0..c_lines[i].deep { out += "  " }
+    out += "{c_lines[i].text}\n"
+    line += 1
+    i = c_lines[i].next
+  }
+  return out
+}
+
+// ---- texts as C writes them ----
+fn c_quoted(letters: text) -> text {
+  var out = "\""; var from = 0
+  for i in 0..letters.count {
+    let sign = c_escaped(letters, i)
+    if sign != "" {
+      out += "{letters[from..i]}{sign}"
+      from = i + 1
+    }
+  }
+  return "{out}{letters[from..letters.count]}\""
+}
+fn c_escaped(letters: text, i: int) -> text {          // what stands for byte i; "": itself
+  let b = letters[i]
+  if b == "\"" { return "\\\"" }
+  if b == "\\" { return "\\\\" }
+  if b == "\n" { return "\\n" }
+  if b == "?" && i > 0 && letters[i - 1] == "?" { return "\\?" }    // ??) is an old way to write ]
+  if b < " " || b == 127 { return "\\{div(b, 64)}{div(b, 8) % 8}{b % 8}" }              // always three digits
+  return ""
+}

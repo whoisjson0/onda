@@ -1,0 +1,94 @@
+// card.onda: what there is to call, for whoever writes a film: `onda explain storm` of a library, and
+// `onda explain engine` of Onda itself. Heads and comments come out of the files, so this is never old.
+use system
+
+fn explain_library(l: int) {
+  let lib = libraries[l]; let guide = "{lib.folder}GUIDE.md"; let title = first_line(guide)
+  let folder = lib.folder[0..lib.folder.count - 1]
+  say("{lib.name}: a library, {folder}{(lib.needs.count > 0 ? ", needs {join(lib.needs, " ")}" : "")}")
+  if title != "" { say("  {title}"); say("  how to use it: {guide}") }
+  if !is_used_by_film(l) { say("  {not_seen_yet(lib.name)}") }
+  for n in tops {
+    if library_of(n) != l || nodes[n].mark != .export { continue }
+    say("")
+    for line in card_of(n) { say(line) }
+  }
+}
+fn is_used_by_film(l: int) -> bool {
+  for n in tops {
+    let is_use = nodes[n].kind == .use_library && library_of(n) == 0
+    if is_use && library_called(name_of(nodes[n].word)) == l { return true }
+  }
+  return false
+}
+
+fn explain_engine() {
+  var from_here = false                           // the first lines of a file speak of the file
+  for line in lines_of(1) { if from_here { say(line) } else { from_here = line == "" } }
+  for n in tops {                                 // those of shapes.onda
+    if is_own(n) && nodes[n].mark == .export { for line in card_of(n) { say(line) } }
+  }
+  say("")
+  say("// ---- always there, also in programs that draw no film")
+  let all = [spelled[w].text for w in int(Word.int)..=int(Word.long)]
+    + [spelled[w].text for w in int(Word.min)..=int(Word.fma)]
+  say("{join(all, "() ")}()")
+}
+
+// The head as one writes it, with its comments: in Onda's own files they stand below it, in a library above.
+fn card_of(n: int) -> [text] {
+  let above = is_own(n) ? [] : lines_above(nodes[n].from)
+  return above + lines_in(head_of(n)) + (is_own(n) ? lines_below(head_end(n)) : [])
+}
+fn lines_in(a_text: text) -> [text] {
+  var all: [text] = []; var from = 0
+  for i in 0..a_text.count { if is_line_end(a_text[i]) { all += [a_text[from..i]]; from = i + 1 } }
+  return all + [a_text[from..a_text.count]]
+}
+fn head_of(n: int) -> text {                      // without its body, and the comment that ends its line
+  let from = nodes[n].from; let end = head_end(n); let file = files[tokens[from].file]
+  let behind = comment_in(line_of(tokens[end].file, place_of(end).line - 1), end)
+  return "{file.text[tokens[from].start..tokens[end].end]}{(behind != "" ? "  {behind}" : "")}"
+}
+fn comment_in(a_line: text, token: int) -> text { // behind this token and all that follow it in the line
+  var last = token; let line = place_of(token).line
+  while tokens[last + 1].shape != .line_end && tokens[last + 1].shape != .file_end
+        && place_of(last + 1).line == line { last += 1 }
+  let t = tokens[last]; let first = files[t.file].lines[line - 1]; var from = t.end - first
+  while from < a_line.count && is_space(a_line[from]) { from += 1 }
+  return from < a_line.count && is_comment(a_line[from..a_line.count]) ? a_line[from..a_line.count] : ""
+}
+fn head_end(n: int) -> int {                      // its last token
+  let d = nodes[n]
+  if !(d.kind in [.function, .material, .mood]) || d.b == 0 { return d.to }
+  let end = nodes[d.b].from - 1
+  return tokens[end].shape == .sign && tokens[end].word == int(Word.becomes) ? end - 1 : end
+}
+fn lines_of(f: int) -> [text] = [line_of(f, i) for i in 0..files[f].lines.count]
+fn line_of(f, i: int) -> text {                   // without its end
+  let lines = files[f].lines; let end = i + 1 < lines.count ? lines[i + 1] : files[f].text.count
+  return without_space(files[f].text[lines[i]..end])
+}
+fn without_space(a_text: text) -> text {          // at its end
+  var end = a_text.count
+  while end > 0 && (is_space(a_text[end - 1]) || is_line_end(a_text[end - 1])) { end -= 1 }
+  return a_text[0..end]
+}
+fn is_comment(a_line: text) -> bool = a_line.count >= 2 && a_line[0..2] == "//"
+fn lines_above(token: int) -> [text] {            // the comment that ends just above
+  let f = tokens[token].file; let line = place_of(token).line - 1; var first = line
+  while first > 0 && is_comment(line_of(f, first - 1)) { first -= 1 }
+  return [line_of(f, i) for i in first..line]
+}
+fn lines_below(token: int) -> [text] {
+  let f = tokens[token].file; let line = place_of(token).line; var end = line
+  while end < files[f].lines.count && is_comment(line_of(f, end)) { end += 1 }
+  return [line_of(f, i) for i in line..end]
+}
+fn first_line(path: text) -> text {               // of a page, without the # of its title
+  let content = read_whole(path) else { return "" }
+  var from = 0; var end = 0
+  while end < content.count && !is_line_end(content[end]) { end += 1 }
+  while from < end && content[from] in ["#", " "] { from += 1 }
+  return content[from..end]
+}

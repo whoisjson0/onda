@@ -1,0 +1,98 @@
+// known.onda: numbers that are known beforehand: the length of a fixed list, a place in a list, a shot's
+// seconds. Worked out with the same digits as the program itself would get.
+use system
+
+struct Known { known: bool = false; whole: long = 0; x: float = 0; is_whole: bool = true }
+var known_lets: [Value] = []                      // by the number of the declaration; type 0: not known
+var asked_lets: [bool] = []
+var tempo_digits = "120"                          // beats a minute, as the film writes it
+var asks_facts = false                            // has a number been worked out that needs tempo or rate?
+
+fn known(n: int) -> Known {                       // n is checked already
+  let v = known_value(n)
+  return Known(v.type > 0, v.whole, v.x, v.type != float_type)
+}
+fn known_whole(n: int) -> Known {
+  let k = known(n)
+  return k.is_whole ? k : Known()
+}
+fn as_float(k: Known) -> float = k.is_whole ? float(k.whole) : k.x
+
+fn known_value(n: int) -> Value {                 // type 0: only the running program knows it
+  let v = known_as_it_stands(n)
+  return v.type > 0 && v.type != float_type && nodes[n].wanted == float_type ? a_float(float(v.whole)) : v
+}
+fn known_as_it_stands(n: int) -> Value {
+  let d = nodes[n]
+  if !is_numeric(d.type) { return Value() }
+  if d.kind == .number { return number_of(n) }
+  if d.kind == .minus { let v = known_value(d.a); return v.type > 0 ? minus(v, d.type) : v }
+  if d.kind == .name && d.means == .top && decls[d.decl].kind == .top_let { return known_let(d.decl) }
+  if d.kind == .two { return known_two(n, known_value(d.a), known_value(d.b)) }
+  if d.kind == .call && d.means == .always { return known_call(n) }
+  if d.kind == .field && d.sign == .count {
+    let count = known_count(d.a)
+    return count >= 0 ? a_number(int_type, count) : Value()
+  }
+  return d.kind == .place ? known_place(d) : Value()
+}
+fn known_let(d: int) -> Value {
+  while known_lets.count <= d { known_lets += [Value()]; asked_lets += [false] }
+  if !asked_lets[d] && is_numeric(decls[d].type) {
+    asked_lets[d] = true                          // a let that needs itself is not known
+    known_lets[d] = known_value(nodes[decls[d].node].b)
+  }
+  return known_lets[d]
+}
+fn known_place(d: Node) -> Value {                // [3, 5, 8][1], also by the name of a let
+  let k = known_whole(d.b); var list = d.a
+  if nodes[list].kind == .name && nodes[list].means == .top && decls[nodes[list].decl].kind == .top_let {
+    list = nodes[decls[nodes[list].decl].node].b
+  }
+  if nodes[list].kind != .list || !k.known || k.whole < 0 || k.whole >= nodes[list].count { return Value() }
+  return known_value(kid(list, int(k.whole)))
+}
+fn known_two(n: int, a, b: Value) -> Value {
+  let sign = nodes[n].sign; let is_zero = b.type == float_type ? b.x == 0 : b.whole == 0
+  if a.type == 0 || b.type == 0 || sign in [.over_sign, .modulo] && is_zero { return Value() }
+  return together(n, sign, a, b, nodes[n].type)
+}
+fn known_call(n: int) -> Value {
+  let all = [known_value(argument(n, i)) for i in 0..nodes[n].count]; let to = nodes[n].type
+  let last = all.count - 1
+  for v in all { if v.type == 0 { return Value() } }                   // or it is no number
+  if all.count == 0 || nodes[n].sign == .div && all[1].whole == 0 { return Value() }
+  if is_small(to) && (all[0].whole < 0 || all[0].whole > most_of(to)) { return Value() }
+  return value_of_always(n, all[0], all[min(1, last)], all[min(2, last)], all[min(3, all.count)..all.count])
+}
+
+// How often a loop over from..to by step goes round. onda-run.h has the same (rounds_of_, whole_steps_). With
+// fractions what is left over counts only from a thousandth of a step on: so 0..1 by .1 is always ten.
+let more_than_an_int: long = 2147483648           // of fractions it is not said how many then
+fn rounds(from, to, by: Value, and_to: bool) -> long {
+  if by.type == float_type {
+    let way = (to.x - from.x) / by.x
+    let rest = min(.001 + (abs(from.x) + abs(to.x)) / abs(by.x) * 2e-7, .25)     // no float is quite right
+    let all = and_to ? floor(way + rest) : ceil(way - rest)            // at most 2147483647: no float is that
+    if !(way > 0 || way <= 0) { return 0 }
+    return all == 2147483647 ? more_than_an_int : long(max(all + (and_to ? 1 : 0), 0))
+  }
+  let way = by.whole > 0 ? to.whole - from.whole : from.whole - to.whole
+  let size = abs(by.whole)
+  if and_to { return way < 0 ? 0 : div(way, size) + 1 }
+  return way <= 0 ? 0 : div(way + size - 1, size)
+}
+
+// The value of a .number as the program shall have it: 8s, 50ms, 4beats, 46°, 2.5. The second half writes
+// this one.
+fn number_value(n: int) -> float = worth(words[nodes[n].word], nodes[n].sign)
+fn worth(digits: text, unit: Word) -> float {
+  if unit == .degrees { return from_degrees(digits) }
+  if unit == .milliseconds { return number_times(digits, 1, "1000") }
+  if unit == .modulo { return number_times(digits, 1, "100") }         // 10% of the shot
+  asks_facts = asks_facts || unit in [.beat, .beats, .bar, .bars, .frame, .frames]
+  if unit == .beat || unit == .beats { return number_times(digits, 60, tempo_digits) }
+  if unit == .bar || unit == .bars { return number_times(digits, 240, tempo_digits) }
+  if unit == .frame || unit == .frames { return number_times(digits, 1, "{film.rate}") }
+  return is_hex_number(digits) ? float(whole_from(digits)) : number_from(digits)
+}

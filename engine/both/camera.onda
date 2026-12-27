@@ -1,0 +1,107 @@
+// camera.onda: what the camera sees, how wide strokes are for it, and the film's path.
+use system
+
+let plan_cams = 13                                // PLAN_CAMS
+
+// Which way is up in the picture: y, or when looking along y, what stands to the camera like z.
+fn up_for(way: vec3) -> vec3 = hypot(way.x, way.z) > 1e-3 ? (0, 1, 0) : (0, 0, way.y > 0 ? -1 : 1)
+
+// The rest of camera(), which has looked at the numbers. half: of the angle of view, in radians.
+export fn camera_at(f: Frame, from, to: vec3, half, roll, shake: float) -> Cam {
+  var jolt = (0, 0, 0)
+  if shake > 0 && is_planned(f) {                   // the plan is made with a steady camera
+    let a = f.t * 24; let i = floor(a); let k = a - i
+    jolt.x = lerp(rnd(i, 0, 130), rnd(i + 1, 0, 130), k) - .5
+    jolt.y = lerp(rnd(i, 1, 130), rnd(i + 1, 1, 130), k) - .5
+    jolt.z = lerp(rnd(i, 2, 130), rnd(i + 1, 2, 130), k) - .5
+    jolt = jolt * shake
+  }
+  var ahead = norm(to - from); let up = up_for(ahead); var right = norm(cross(up, ahead))
+  ahead = norm(ahead + (right * (jolt.x * .05) + cross(ahead, right) * (jolt.y * .05)))
+  right = norm(cross(up, ahead))
+  let above = cross(ahead, right); let turn = roll + jolt.z * .04
+  return Cam(o: from, F: ahead, R: right * cos(turn) + above * -sin(turn),
+             U: above * cos(turn) + right * sin(turn), f: div(canvas.h, 2) / tan(half),
+             cx: div(canvas.w, 2), cy: div(canvas.h, 2))
+}
+export fn to_camera(f: Frame, p: vec3) -> vec3 {
+  let d = p - f.cam.o
+  return (dot(d, f.cam.R), dot(d, f.cam.U), dot(d, f.cam.F))
+}
+// Does a camera see a ball at p?
+export fn in_view(c: Cam, p: vec3, r: float) -> bool {
+  let d = p - c.o
+  let q = (dot(d, c.R), dot(d, c.U), dot(d, c.F))
+  if q.z < -r { return false }
+  let tx = c.cx / c.f; let ty = c.cy / c.f; var rx = r * 1.5; var ry = rx
+  if film.early == 0 {                            // the wider the view, the more its edges slant
+    rx = r * max(1.5, sqrt(1 + tx * tx))
+    ry = r * max(1.5, sqrt(1 + ty * ty))
+  }
+  return abs(q.x) < q.z * tx + rx && abs(q.y) < q.z * ty + ry
+}
+export fn seen(f: Frame, p: vec3, r: float) -> int = f.scene.see_all != 0 || in_view(f.cam, p, r) ? 1 : 0
+
+// ---- the closest the camera comes, over the whole shot ----
+// Strokes, mesh and detail are sized from these once per shot, so they never re-form while the
+// camera moves. The plan's cameras are joined by straight lines.
+
+fn distance_squared(plan: Plan, i: int, p: vec3) -> float { // to camera i and the way to the next
+  var q = p - plan.cam[i].o
+  if i < plan_cams - 1 {
+    let step = plan.cam[i + 1].o - plan.cam[i].o
+    let l = dot(step, step); let u = l > 1e-4 ? clamp(dot(q, step) / l, 0, 1) : 0.0
+    q = q - step * u
+  }
+  return dot(q, q)
+}
+export fn stroke_size(f: Frame, p: vec3) -> float {
+  var least = 1e9
+  if is_planned(f) {
+    for i in 0..plan_cams {
+      let d = sqrt(distance_squared(f.plan, i, p)) / f.plan.cam[i].f
+      if d < least { least = d }
+    }
+  }
+  return max(1e-4, least * canvas.unit)
+}
+// Which of the cameras can be the closest to any point in a ball round this one? No distance
+// changes by more than one moves oneself.
+fn find_nearest(plan: Plan, p: vec3, var n: Nearest) {
+  var far: [float; 13] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  var least = 1e18; var most = 1e18
+  for i in 0..plan_cams {
+    far[i] = sqrt(distance_squared(plan, i, p))
+    least = min(least, far[i])
+  }
+  n.middle = p
+  n.reach = least * .1
+  for i in 0..plan_cams { most = min(most, (far[i] + n.reach) / plan.cam[i].f) }
+  n.count = 0
+  for i in 0..plan_cams {
+    if (far[i] - n.reach) / plan.cam[i].f <= most * 1.001 {
+      n.cam[n.count] = i
+      n.count += 1
+    }
+  }
+}
+export fn stroke_size_kept(f: Frame, p: vec3, var n: Nearest) -> float {
+  if !is_planned(f) { return stroke_size(f, p) }
+  let off = p - n.middle
+  if n.count == 0 || !(dot(off, off) < n.reach * n.reach * .99) { find_nearest(f.plan, p, &n) }
+  var least = 1e9
+  for k in 0..n.count {
+    let i = n.cam[k]
+    let d = sqrt(distance_squared(f.plan, i, p)) / f.plan.cam[i].f
+    if d < least { least = d }
+  }
+  return max(1e-4, least * canvas.unit)
+}
+
+// ---- the path ---- (language/own/onda-film.h has twins of both)
+export fn path_dir(z: float) -> vec3 =
+  norm(((path_x(z + 4) - path_x(z - 4)) / 8, (path_y(z + 4) - path_y(z - 4)) / 8, 1))
+export fn path_at(z, side, up: float) -> vec3 {
+  let t = path_dir(z); let r = norm((t.z, 0, -t.x))
+  return (path_x(z) + r.x * side, path_y(z) + up, z + r.z * side)
+}

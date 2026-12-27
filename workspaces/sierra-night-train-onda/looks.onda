@@ -1,0 +1,131 @@
+// The colours of the night, of sunrise and of the morning, and how surfaces are painted.
+ink snow, rock, sage, scrub, ballast, concrete, needles, steel, spray, river, leaves
+
+look night {
+  snow     .74 .84   1 | .43 .54 .98 | .22 .24 .74      // lit | half | shade
+  rock     .46 .38 .88 | .29 .20 .64 | .13 .10 .40
+  sage     .14 .50 .66 | .12 .30 .56 | .09 .13 .38
+  scrub    .10 .38 .52 | .09 .22 .44 | .07 .10 .30
+  ballast  .40 .36 .70 | .26 .21 .52 | .13 .11 .34
+  concrete .62 .64 .98 | .38 .36 .78 | .20 .16 .50
+  needles  .07 .40 .46 | .06 .23 .38 | .05 .08 .26
+  steel    .70 .76   1 | .40 .42 .82 | .17 .15 .44
+  spray    .80 .88   1 | .50 .58   1 | .28 .28 .80
+  river    .30 .80   1 | .16 .52 .90 | .10 .26 .70
+  leaves   .18 .60 .66 | .13 .36 .58 | .09 .14 .40
+  // sky: from the horizon up to the zenith
+  sky      .86 .32 .68 | .60 .26 .76 | .40 .22 .76 | .26 .20 .70 |
+           .16 .16 .60 | .10 .11 .46 | .07 .07 .34
+  sun .93 .95 1; haze .40 .26 .74; under .80 .10 .52
+  lit .80 .88 1.08 | .52 .55 .96 | .32 .29 .70          // tints what a paint mixes itself
+}
+look sunrise {
+  snow       1 .80 .66 |   1 .52 .58 | .44 .42 .98
+  rock       1 .47 .13 | .90 .22 .30 | .36 .17 .62
+  sage       1 .70 .10 | .92 .38 .24 | .38 .22 .60
+  scrub    .70 .52 .14 | .45 .28 .36 | .22 .15 .46
+  ballast    1 .66 .50 | .70 .40 .58 | .33 .22 .56
+  concrete   1 .84 .62 | .90 .55 .62 | .42 .30 .74
+  needles  .34 .62 .24 | .08 .40 .40 | .10 .15 .44
+  steel      1 .86 .66 | .80 .48 .62 | .30 .18 .52
+  spray      1 .93 .82 |   1 .66 .64 | .56 .50   1
+  river      1 .76 .50 | .50 .62 .96 | .24 .30 .80
+  leaves     1 .62 .12 | .72 .34 .30 | .30 .18 .52
+  sky        1 .74 .30 |   1 .55 .28 |   1 .42 .44 | .96 .40 .66 |
+           .72 .40 .84 | .48 .38 .90 | .30 .32 .84
+  sun 1 1 .93; haze 1 .56 .52; under 1 .16 .40
+  lit 1.03 .90 .80 | .92 .64 .76 | .52 .40 .84
+}
+look gold {
+  snow       1 .99 .93 | .80 .88   1 | .42 .56   1
+  rock       1 .62 .22 | .94 .36 .26 | .46 .24 .70
+  sage       1 .84 .10 |   1 .60 .08 | .62 .32 .52
+  scrub    .90 .72 .14 | .58 .62 .20 | .28 .30 .52
+  ballast  .98 .80 .62 | .72 .55 .70 | .40 .30 .66
+  concrete   1 .95 .80 | .82 .76 .92 | .48 .42 .84
+  needles  .40 .76 .20 | .04 .54 .42 | .06 .24 .50
+  steel      1 .96 .86 | .75 .70 .88 | .34 .26 .62
+  spray      1   1 .95 | .82 .90   1 | .55 .64   1
+  river    .60 .96   1 | .10 .74 .94 | .06 .44 .86
+  leaves     1 .76 .06 | .90 .48 .10 | .50 .24 .46
+  sky        1 .90 .42 |   1 .74 .34 | .98 .86 .66 | .52 .90 .90 |
+           .18 .78 .95 | .06 .60 .95 | .06 .40 .88
+  sun 1 1 .93; haze .72 .84 .98; under 1 .40 .16
+  lit 1 1 .96 | .84 .87 1 | .52 .54 .92
+}
+
+// ---- the light ----
+let moonlight = norm((.50, .56, -.42))            // directions to it
+let dawn = norm((.90, .20, -.22))
+let morning_sun = norm((.86, .30, .38))
+
+mood hour(h: float) {                             // 0: night, 1: sunrise, 2: gold morning
+  look = h < 1 ? mix(night, sunrise, h) : mix(sunrise, gold, h - 1)
+  darkness = 1 - smooth(.3, .95, h)
+  let is_dark = darkness >= .5
+  let is_high = h > 1.5                           // the sun has left the horizon
+  clouds = true
+  cloud_light = is_dark ? rgb(.44, .36, .88) : is_high ? rgb(1, .98, .92) : rgb(1, .72, .62)
+  cloud_dark = is_dark ? rgb(.32, .26, .80) : is_high ? rgb(.80, .90, 1) : rgb(1, .50, .60)
+  stars = clamp((darkness - .35) * 4, 0, 1)
+  sun_colour = is_dark ? rgb(.93, .95, 1) : rgb(1, 1, .93)
+  rings = is_dark
+    ? [Ring(.12, rgb(.62, .66, 1), .75), Ring(.22, rgb(.45, .45, .95), .45)]
+    : [Ring(.10, rgb(1, .97, .62)), Ring(.20, rgb(1, .86, .25)), Ring(.34, rgb(1, .70, .14)),
+      Ring(.46, is_high ? rgb(1, .86, .46) : rgb(1, .50, .30))]
+  opening = [rgb(1, .99, .90), rgb(1, .90, .46)]
+}
+mood by_moon(h: float) { use hour(h); sun = moonlight }
+mood by_dawn(h: float) { use hour(h); sun = dawn }
+mood by_gold(h: float) { use hour(h); sun = morning_sun }
+
+// ---- the materials. Their numbers are the seeds of their strokes; 9 is not used ----
+material Ground 1 {
+  ink = snow; traits = [.soft]; gap = 0; model = rgb(.12, .50, .60)
+  plain = snow_passed(spot.p.x, spot.p.z); paint = ground_paint()
+}
+material Train 2 {
+  traits = [.nearsize, .rides, .casts, .local, .steady, .hazenow, .nocrease, .unsmeared]
+  along = (0, 0, 1); across = (.45, 1, 0); nib = 13; length = 16; gap = .25; model = rgb(.95, .25, .12)
+  let coat = train_coat()
+  glow = coat.shines; paint = coat.shines ? coat.c : coat.c * lit[spot.tone]
+}
+material Concrete 3 { ink = concrete }
+material Steel 4 { paint = mix(steel[spot.tone], rgb(1, .30, .20) * lit[spot.tone], .55) }     // red primer
+material Snowcap 5 {
+  traits = [.soft, .local, .nearsize, .rides, .nocrease]
+  along = (.8, .2, .55); across = (-.25, 1, .4); nib = 20; length = 4; outline = .90; haze = .5
+  model = rgb(.72, .66, .95)
+  paint = spray[spot.p.y < sunline ? darker(tone_of_snow(-.12)) : tone_of_snow(-.12)]
+}
+material Tree 6 { ink = needles; traits = [.soft] }
+material Bush 7 {
+  traits = [.soft]
+  paint = rnd(spot.id, 2, 1) > .6 ? mix(leaves[spot.tone], sage[spot.tone], .8) : leaves[spot.tone]
+}
+material Rock 8 {
+  traits = [.soft, .local, .facets]
+  paint = spot.n.y > .8 && spot.p.z > 4100 ? snow[spot.tone] : rock[spot.tone]
+}
+material Lining 10 {                              // of the tunnel
+  traits = [.nocrease, .ownlight]; glow = true
+  paint = rnd(spot.id, 5, 1) > .6 ? rgb(.30, .14, .62)
+    : spot.tone == .shade ? rgb(.24, .12, .54) : rgb(.42, .16, .66)
+}
+material Dark 11 { traits = [.nearsize]; paint = rgb(.10, .06, .26) }
+material Rail 12 { traits = [.noedge, .gleams]; paint = steel[spot.n.y > .5 ? .lit : .shade] }
+material Wheel 13 {
+  traits = [.nearsize]; paint = spot.tone == .shade ? rgb(.34, .32, .68) : rgb(.62, .64, .92)
+}
+material Lamp 14 {                                // in the tunnel. Close by, it dazzles less
+  traits = [.ownlight, .steady, .noedge, .nocrease]; glow = true
+  paint = mix(rgb(.52, .20, .70), rgb(1, .80, .16), smooth(9, 34, spot.dist))
+}
+material Sleeper 15 { paint = concrete[spot.tone == .lit ? .half : spot.tone] }
+material Slab 16 {                                // blocks of snow, darker at their sides
+  traits = [.nearsize, .rides]; gap = 0
+  paint = spot.n.y < .35 ? mix(snow[spot.tone], spray.shade, .6) : snow[spot.tone]
+}
+
+fn tone_of_snow(half_from: float) -> Tone =       // it is lit from flatter light than the rest
+  spot.light > .30 ? .lit : spot.light > half_from ? .half : .shade

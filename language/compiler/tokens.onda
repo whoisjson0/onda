@@ -1,0 +1,350 @@
+// tokens.onda: a text becomes tokens.
+//
+// A line end is a token only where a statement can end: not inside ( ) and [ ], not after an operator, and
+// not when the next line begins with one.
+use system
+
+var reading = 0                                   // the file, in files
+var here = 0                                      // the byte that comes next
+var word_numbers: [text: int] = [:]
+
+fn word_number(name: text) -> int {               // of a text in words; a new one is added
+  if word_numbers.count == 0 { for w, i in words { if !(w in word_numbers) { word_numbers[w] = i } } }
+  let known = word_numbers[name] else {
+    words += [name]; word_numbers[name] = words.count - 1
+    return words.count - 1
+  }
+  return known
+}
+
+// ---- a file ----
+fn add_file(name, content: text, own: bool, library: int) {
+  var lines = [0]
+  for i in 0..content.count {
+    let next: byte = i + 1 < content.count ? content[i + 1] : 0
+    if content[i] == "\n" || content[i] == line_return && next != "\n" { lines += [i + 1] }
+  }
+  files += [File(name, content, lines, own, library)]
+}
+fn first_bad_byte(t: text) -> int {               // that belongs to no letter in UTF-8; -1: there is none
+  var i = 0
+  while i < t.count {
+    let c = int(t[i])
+    let more = c < 0x80 ? 0 : c in 0xC2..=0xDF ? 1 : c in 0xE0..=0xEF ? 2 : c in 0xF0..=0xF4 ? 3 : t.count
+    if i + more >= t.count { return i }
+    for k in 1..=more { if !inside_a_letter(t[i + k]) { return i } }
+    i += more + 1
+  }
+  return -1
+}
+fn scan_file(file: int) {
+  reading = file; here = 0; looked_to = 0; went_on = 0
+  forget_brackets()
+  while here < size() { scan_token() }
+  begin_afresh()
+  let last = unclear.count - 1
+  if last >= 0 && unclear[last].last == tokens.count - 1 { unclear[last].last += 2 }
+  add_token(.line_end, here)
+  add_token(.file_end, here)
+}
+// ---- bytes ----
+let line_return: byte = 13                        // it ends a line, as "\n" does, alone or before that one
+
+fn size() -> int = files[reading].text.count
+fn byte_at(i: int) -> byte = i < size() ? files[reading].text[i] : 0
+fn part_of_file(from, to: int) -> text = files[reading].text[from..to]
+fn is_digit(c: byte) -> bool = c in "0"..="9"
+fn is_letter(c: byte) -> bool = c in "A"..="Z" || c in "a"..="z" || c == "_"
+fn is_hex_digit(c: byte) -> bool = is_digit(c) || c in "A"..="F" || c in "a"..="f"
+fn is_space(c: byte) -> bool = c == " " || c == "\t"
+fn is_line_end(c: byte) -> bool = c == "\n" || c == line_return
+fn after_line_end(i: int) -> int = i + (byte_at(i) == line_return && byte_at(i + 1) == "\n" ? 2 : 1)
+fn after_spaces(from: int) -> int {
+  var i = from
+  while is_space(byte_at(i)) { i += 1 }
+  return i
+}
+fn stands_at(i: int, what: text) -> bool {
+  for k in 0..what.count { if byte_at(i + k) != what[k] { return false } }
+  return true
+}
+fn end_of_name(from: int) -> int {                // of the letters and digits that begin there
+  var i = from
+  while is_letter(byte_at(i)) || is_digit(byte_at(i)) { i += 1 }
+  return i
+}
+fn end_of_digits(from: int) -> int {
+  var i = from
+  while is_digit(byte_at(i)) { i += 1 }
+  return i
+}
+fn end_of_letter(from: int) -> int {              // letters like ö take several bytes
+  var i = from + 1
+  while i < size() && inside_a_letter(files[reading].text[i]) { i += 1 }
+  return i
+}
+
+// ---- tokens ----
+fn add_token(shape: Shape, start: int, word: int = 0, unit: Word = .no_word) {
+  tokens += [Token(shape, word, unit, reading, start, here)]
+}
+var told_near = 0                                 // the token before which the last of these was told
+fn told(start: int, what: text) {                 // about what was just passed
+  tell(reading, start, here, what)
+  told_near = tokens.count
+}
+fn scan_token() {
+  let c = byte_at(here); let start = here
+  if is_line_end(c) {
+    here = after_line_end(here)
+    end_line(start)
+    return
+  }
+  if is_space(c) { here += 1; return }
+  if stands_at(here, "//") { here = end_of_line(reading, here); return }
+  if stands_at(here, "/*") { skip_comment(); return }
+  look_for_missing(c)
+  if c == "\"" { scan_text() }
+  else if c in ["'", "`"] { scan_quoted_wrong(c) }
+  else if c == "#" { scan_hex() }
+  else if is_digit(c) || c == "." && is_digit(byte_at(here + 1)) { scan_number() }
+  else if is_letter(c) { scan_name() }
+  else { scan_sign() }
+}
+fn scan_name() {
+  let start = here
+  here = end_of_name(here)
+  if is_sign_before_text(start) {
+    told(start, "nothing stands before the \" of a text: \{ } takes values in every one")
+    return
+  }
+  add_token(.name, start, word_number(part_of_file(start, here)))
+}
+fn skip_comment() {
+  let start = here
+  here += 2
+  told(start, "comments begin with // and go to the end of the line")
+  while here < size() && !stands_at(here, "*/") { here += 1 }
+  here = min(here + 2, size())
+}
+
+// ---- line ends ----
+fn end_line(start: int) {
+  while ends_brackets && is_round_open() && open[depth - 1].line == line_from { close_silently(depth - 1) }
+  ends_brackets = false
+  begin_line()
+  if is_round_open() || !may_end_here() || next_line_goes_on() { return }
+  tokens += [Token(.line_end, file: reading, start: start, end: start)]
+  if !is_curly_trouble { be_clear() }
+}
+fn may_end_here() -> bool {                       // after the last token
+  let last = tokens[tokens.count - 1]; let w = as_word(last.word)
+  if last.file != reading || last.shape == .line_end { return false }
+  if last.shape == .sign { return w in [.close_round, .close_square, .close_curly, .ask] || is_percent() }
+  return !(last.shape == .name && w in [.in_, .at_])
+}
+fn is_percent() -> bool {                         // is the last token the % of 80%, right behind its number?
+  let last = tokens[tokens.count - 1]; let before = tokens[max(tokens.count - 2, 0)]
+  return last.shape == .sign && as_word(last.word) == .modulo && before.shape == .number
+    && before.unit == .no_word && before.end == last.start
+}
+var looked_to = 0                                 // up to here there is nothing but line ends and comments,
+var looked_goes_on = false                        // and does what stands there go on with the line before?
+fn next_line_goes_on() -> bool {
+  if here > looked_to { looked_to = next_thing(here); looked_goes_on = goes_on_with(looked_to) }
+  return looked_goes_on
+}
+fn next_thing(from: int) -> int {                 // the byte where it begins
+  var i = from
+  while i < size() {
+    let c = byte_at(i)
+    if is_space(c) || is_line_end(c) { i += 1 }
+    else if stands_at(i, "//") { i = end_of_line(reading, i) }
+    else { break }
+  }
+  return i
+}
+fn goes_on_with(i: int) -> bool {
+  let c = byte_at(i)
+  if is_digit(c) || c == "." && is_digit(byte_at(i + 1)) { return false }
+  if is_letter(c) { return spelled[int(as_word(word_number(part_of_file(i, end_of_name(i)))))].goes_on }
+  return spelled[int(sign_at(i))].goes_on
+}
+
+// ---- signs ----
+fn sign_at(i: int) -> Word {                      // the longest one that stands there
+  var found = Word.no_word; var length = 0
+  for s in spelled {
+    if s.sort == .sign && s.text.count > length && stands_at(i, s.text) {
+      found = s.word; length = s.text.count
+    }
+  }
+  return found
+}
+fn scan_sign() {
+  let start = here; let sign = sign_at(here)
+  if sign == .no_word { scan_unknown(); return }
+  if sign == .up_to && byte_at(here + spelled_as(sign).count) == "." {
+    here += spelled_as(sign).count + 1
+    told(start, "a range is written a{spelled_as(.up_to)}b, or a{spelled_as(.up_to_and)}b with its end")
+    add_token(.wrong, start)
+    return
+  }
+  if is_doubled(sign) {
+    here += 2
+    if !is_round_open() || !is_loop_of_c() {
+      told(start, "there is no {part_of_file(start, here)}: write += 1 or -= 1")
+    }
+    add_token(.wrong, start)
+    return
+  }
+  here += spelled_as(sign).count
+  if sign in [.close_round, .close_square, .close_curly] { close_bracket(sign, start); return }
+  add_token(sign == .semicolon ? .line_end : .sign, start, int(sign))
+  if sign in [.open_round, .open_square, .open_curly] { open_bracket(tokens.count - 1) }
+  if sign == .semicolon && !is_round_open() && !is_curly_trouble { be_clear() }
+}
+fn is_doubled(sign: Word) -> bool {               // i++, and i-- after a name; 5 - -3 is something else
+  if sign == .plus || sign == .adds { return stands_at(here, "++") }
+  return sign == .minus && stands_at(here, "--") && last_token().shape == .name
+}
+struct Twin { theirs, ours: text }                // signs that look like ours
+let twins = [
+  Twin("“ ” „ « » ‘ ’", "\""), Twin("− – —", spelled_as(.minus)),
+  Twin("×", spelled_as(.times)), Twin("÷", spelled_as(.over_sign)), Twin("…", spelled_as(.up_to)),
+  Twin("≤", spelled_as(.at_most)), Twin("≥", spelled_as(.at_least)), Twin("≠", spelled_as(.other))]
+fn scan_unknown() {
+  let start = here; let c = byte_at(here)
+  here = end_of_letter(here)
+  let sign = part_of_file(start, here); let number = number_of_letter(start); var hint = ""
+  if looks_empty(number) {
+    told(start,
+      "here stands the sign U+{in_hex(number)}, which looks like a space and is none: write a space")
+    return
+  }
+  for t in twins { if has_word([t.theirs], sign) { hint = ": write {t.ours}" } }
+  let end = after_spaces(here)
+  if c == "\\" && is_line_end(byte_at(end)) {
+    told(start, "a line goes on by itself next to an operator, after a comma and in ( ): take the \\ away")
+    here = after_line_end(end)
+    return
+  }
+  told(start, "the {(c < " " || c == 127 ? "byte {c}" : "sign {sign}")} means nothing here{hint}")
+  add_token(.wrong, start)
+}
+fn number_of_letter(i: int) -> int {              // as Unicode counts them; `here` is after it
+  var n = byte_at(i) & (here - i == 1 ? 127 : here - i == 2 ? 31 : here - i == 3 ? 15 : 7)
+  for k in i + 1..here { n = n << 6 | byte_at(k) & 63 }
+  return n
+}
+fn looks_empty(n: int) -> bool =                  // spaces of other widths, and signs without any
+  n in [0xA0, 0xAD, 0x3000, 0xFEFF] || n in 0x2000..=0x200F || n in 0x2028..=0x202F || n in 0x205F..=0x206F
+fn in_hex(n: int) -> text {                       // four digits
+  let digits = "0123456789ABCDEF"; var out = ""
+  for k in 0..4 { let d = n >> (12 - 4 * k) & 15; out += digits[d..d + 1] }
+  return out
+}
+
+// ---- numbers ----
+fn scan_number() {
+  let start = here
+  if stands_at(here, "0x") && is_hex_digit(byte_at(here + 2)) {
+    here += 2
+    while is_hex_digit(byte_at(here)) { here += 1 }
+  } else {
+    here = end_of_digits(here)
+    if byte_at(here) == "." && is_digit(byte_at(here + 1)) { here = end_of_digits(here + 1) }
+    scan_exponent()
+  }
+  let digits = word_number(part_of_file(start, here)); let unit = unit_here()
+  if unit != .no_word { here += spelled_as(unit).count }
+  else if is_letter(byte_at(here)) { scan_wrong_unit(start, digits); return }
+  add_token(.number, start, digits, unit)
+  if unit == .no_word && byte_at(here) == "." && byte_at(here + 1) != "." && !has_point(words[digits]) {
+    let is_f = byte_at(here + 1) == "f" && end_of_name(here + 1) == here + 2               // 1.f
+    here += is_f ? 2 : 1
+    if is_f || !is_letter(byte_at(here)) {
+      told(start, "a number does not end with a point: write {words[digits]}.0")
+      return
+    }
+    told(start,
+      "a range is written {words[digits]}{spelled_as(.up_to)}{part_of_file(here, end_of_name(here))}")
+    add_token(.sign, here - 1, int(Word.up_to))
+  }
+}
+fn scan_exponent() {                              // e-6
+  let from = here + (byte_at(here + 1) in ["+", "-"] ? 2 : 1)
+  if byte_at(here) == "e" && is_digit(byte_at(from)) { here = end_of_digits(from) }
+}
+fn has_point(digits: text) -> bool {
+  for i in 0..digits.count { if digits[i] == "." { return true } }
+  return false
+}
+fn unit_here() -> Word {
+  for s in spelled {
+    if s.sort == .unit && stands_at(here, s.text) && end_of_name(here + s.text.count) == here + s.text.count {
+      return s.word
+    }
+  }
+  return .no_word
+}
+fn scan_wrong_unit(start, digits: int) {
+  let from = here; here = end_of_name(here)
+  let unit = part_of_file(from, here); let n = words[digits]
+  let is_degrees = unit in ["deg", "degrees"]
+  if wants_name() {
+    told(start, "a name begins with a letter, and {n}{unit} with a digit")
+    add_token(.wrong, start, digits)
+    return
+  }
+  if unit in ["m", "km", "cm", "mm"] {
+    told(start, "lengths are plain numbers, in metres: write {in_metres(n, unit)} for {n}{unit}")
+  } else if byte_at(from) == "_" {
+    told(start, "a number is written without _")
+  } else if unit == "f" {
+    told(start, "numbers have no f: write {n}")
+  } else if is_degrees {
+    told(start, "degrees are written with the sign: {n}{spelled_as(.degrees)}")
+  } else {
+    told(start, "{n}{unit}: there is no unit {unit}. There are {all_units()}; \
+      everything else is a plain number. For times write {n} {spelled_as(.times)} {unit}")
+  }
+  add_token(.number, start, digits, is_degrees ? .degrees : .no_word)
+}
+fn wants_name() -> bool {                         // let 2nd = ...
+  let last = tokens[tokens.count - 1]
+  return last.file == reading && last.shape == .name && as_word(last.word) in [.let_, .var_, .fn_, .thing_,
+    .for_, .ink, .look, .material, .dial, .mood, .pass, .enum_, .struct_]
+}
+fn in_metres(n, unit: text) -> text {
+  let x = number_from(n)
+  return "{(unit == "km" ? x * 1000 : unit == "cm" ? x / 100 : unit == "mm" ? x / 1000 : x)}"
+}
+fn all_units() -> text =
+  "{spelled_as(.seconds)} {spelled_as(.milliseconds)} {spelled_as(.beats)} {spelled_as(.bars)} \
+    {spelled_as(.frames)} and {spelled_as(.degrees)}"
+
+// ---- colours ----
+fn scan_hex() {                                   // #FFCC66
+  let start = here
+  if stands_at(here, "#include") || stands_at(here, "#define") {
+    here = end_of_line(reading, here)
+    told(start, "there are no # lines. \
+      All files of a folder see each other; a constant is `{spelled_as(.let_)} NAME = value`")
+    add_token(.wrong, start)
+    return
+  }
+  here = end_of_name(here + 1)
+  if here == start + 1 || left == start - line_from && !all_hex(start + 1, here) {         // # a comment
+    here = end_of_line(reading, here)
+    told(start, "comments begin with // and go to the end of the line")
+    return
+  }
+  let good = here == start + 7 && all_hex(start + 1, here)
+  if !good { told(start, "a colour after # has six signs: #ADCC52") }
+  add_token(.hex, start, word_number(good ? part_of_file(start + 1, here) : "000000"))
+}
+fn all_hex(from, to: int) -> bool {
+  for i in from..to { if !is_hex_digit(byte_at(i)) { return false } }
+  return true
+}

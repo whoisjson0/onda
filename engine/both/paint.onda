@@ -1,0 +1,25 @@
+// paint.onda: the colour of one stroke on a surface or of one mark: the film's paint or the ink of its kind,
+// then light and haze.
+use system
+
+// The film's word for what the ground is here, checked: a row of ink.
+export fn ground_kind(f: Frame, p, n: vec3) -> int {
+  let kind = has_kinds() ? film_kind(p, n) : materials[GROUND].ink
+  if kind < 0 || kind >= ONDA_INKS { return wrong_kind(f, NO_INK) }
+  return has_lie(kind) ? kind : wrong_kind(f, NO_LIE)
+}
+// away: how far off the haze takes this spot to be.
+export fn paint(f: Frame, var s: Spot, away: float) -> vec3 {
+  let m = materials[s.mat & 255]
+  s.tone = (m.flags & OWNLIGHT) != 0 && film.early == 0
+    ? 0 : tone_of(f, s.nl, s.shadow != 0, s.p.y - sunline_strays(f, s.p), s.jn)
+  s.glow = 0
+  s.plain = 0
+  s.fade = 0
+  s.haze = haze_share(f, m, away)
+  var c = (0, 0, 0)
+  if has_paint(m) { c = film_paint(f, &s) }
+  else { c = f.ink[(s.mat == GROUND ? ground_kind(f, s.p, s.n) : m.ink) & 31][s.tone] }
+  c = film_light(f, s, c)
+  return s.haze > 0 && s.glow == 0 ? mix(c, f.haze, s.haze) : c
+}

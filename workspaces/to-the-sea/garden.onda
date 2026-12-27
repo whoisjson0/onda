@@ -1,0 +1,260 @@
+// garden.onda: what grows, stands and lives round the mill: reeds, lilies, ducks, willows, the garden, the yard's things and animals,
+// the south bank with its apple trees, barn, haystack and cart, the poplar row; chapel, ruin and bench of the valley.
+
+fn flat_(v: vec3) -> vec3 = (v.x, 0, v.z)
+// ---- plants
+material Reed 170 { haze = .999; ink = leaf; traits = [.soft, .lifts, .local, .noedge, .nocrease]; gap = 0; nib = 5; length = 8; paint = reed_colour() }
+fn reed_colour() -> colour {                      // dark at the foot, light through the blade above
+  let k = spot.local.x; let kind = spot.id & 3; let thrown = spot.shadow && near_map(spot.p); let l = .12 + k + .35 * spot.luck - (thrown ? .35 : 0) + .2 * (rnd(spot.id, 1, 330) - .5)
+  let warm = kind == 1 ? mix(leaf.lit, crop.lit, .45) : kind == 2 ? mix(leaf.half, sky[4], .25) : leaf.lit
+  return l > .62 ? warm : l > .30 ? mix(leaf.half, warm, .25) : l > .05 ? mix(leaf.half, fir.half, .45) : mix(fir.half, water.shade, .35)
+}
+thing blade(p: vec3, h: float, lean: vec3, wide: float, part: Part) {  // a leaf that stands and bends over, seen from both sides
+  let d = norm((lean.z + .001, 0, -lean.x)) * wide; let m = p + lean * .32 + (0, h * .58, 0); let e = p + lean + (0, h, 0); let n = norm((0, .5, 0) + norm(cross(d, m - p)))
+  tri(p - d, p + d, m + d * .8, n, n, n, (0, 0, 0), (0, 0, 0), (.55, 0, 0), part); tri(p - d, m + d * .8, m - d * .8, n, n, n, (0, 0, 0), (.55, 0, 0), (.55, 0, 0), part); tri(m - d * .8, m + d * .8, e, n, n, n, (.55, 0, 0), (.55, 0, 0), (1, 0, 0), part)
+}
+thing tuft(p: vec3, h, wide: float, count, id, kind: int) {            // a bunch of blades. kind: 0 grass, 1 straw-tipped, 2 blue-green iris
+  for i in 0..count { let a = 137.5° * i + id; let r = wide * sqrt((i + .3) / count); let q = p + (r * cos(a), 0, r * sin(a)); let l = h * (.65 + .45 * rnd(id, i, 331)); blade(q, l, (cos(a) * l * .28 + .10 * l, 0, sin(a) * l * .28), .020 + .012 * h, Reed(id: (4 * (id * 7 + i) + kind) & 4095)) }
+}
+thing cattail(p: vec3, h: float, id: int) { let lean = (.10 * (rnd(id, 1, 332) - .5) * h, 0, .10 * (rnd(id, 2, 332) - .5) * h); let top = p + lean + (0, h, 0); slab((p + top) / 2, (.012, 0, 0), (top - p) / 2, (0, 0, .012), Reed(id: 4 * id & 4095)); revolve(top - (0, .10, 0), [(.012, 0), (.036, .03), (.036, .22), (.008, .26), (.006, .42)], Cat_tail(id: 1), sides: 6) }
+material Cat_tail 171 { haze = .999; ink = wood; traits = [.soft, .lifts, .casts]; gap = 0; nib = 4; paint = by_tone(wood, on_wall() - .1) }
+thing iris(p: vec3, h: float, id: int) { slab(p + (0, h / 2, 0), (.010, 0, 0), (0, h / 2, 0), (0, 0, .010), Reed(id: 4 * id + 2 & 4095)); for i in 0..3 { let a = 120° * i + id; lump(p + (.055 * cos(a), h + .01, .055 * sin(a)), .060, Bloom(3, id: 3000 + i), squash: .7, around: 6, down: 4) } lump(p + (0, h + .06, 0), .042, Bloom(3, id: 3000), squash: 1.5, around: 5, down: 4) }
+fn jetty_near(x, z: float) -> bool = x > -36.5 && x < -24 && abs(z - 1086) < 1.7
+// kept in a list, as the wind moves them. what: 0 reeds, 1 reeds and a cat-tail, 2 an iris, 3 grass
+struct Plant_ { p: vec3; h: float; id, count, kind, what: int }
+let plant_list: [Plant_] = [s for s in [plant_at(i) for i in 0..5200] if s.what >= 0]
+fn plant_at(i: int) -> Plant_ {
+  let none = Plant_((0, 0, 0), 0, i, 0, 0, -1); let x = -70 + 94 * rnd(i, 1, 333); let z = 1036 + 60 * rnd(i, 2, 333); let off = pond_off(x, z); if off < -1.5 || off > 2.6 || jetty_near(x, z) || before_lens(x, z) { return none }
+  let belt = noise(x / 6.5, z / 6.5, 334); let p = (x, max(height(x, z), 42) - .05, z); let far = hypot(x + 44, z - 1079)
+  if off < .35 { if belt < .50 { return none } return Plant_(p, (1.0 + .9 * rnd(i, 3, 333)) * (.6 + belt * .7) + max(river_y(z) - p.y, 0), i, far < 40 ? 7 : 5, i % 3 == 0 ? 1 : 0, i % 4 == 0 ? 1 : 0) }
+  if belt <= .34 { return none }
+  if i % 5 == 0 && off < 1.4 { return Plant_(p, .75 + .3 * rnd(i, 4, 333), i, 6, 2, 2) } return Plant_(p, .35 + .35 * rnd(i, 5, 333), i, 5, i % 4 == 0 ? 1 : 0, 3)
+}
+thing shore_plants() {                            // upright in the calm; the storm lays them flat, they beat
+  for s in plant_list { if !seen(s.p, 2.5) { continue } let k = wild_now * (.80 + .20 * sin(t * (7 + 3 * rnd(s.id, 6, 333)) + s.id)) * smooth(1.2, .8, flood(t)); let sway = k > 0 ? gale * k : wind_mill * .012
+    let wide = s.what == 3 ? .18 : s.what == 2 ? .16 : .22; let h = s.what == 2 ? .8 : s.h
+    for i in 0..s.count { let a = 137.5° * i + s.id; let r = wide * sqrt((i + .3) / s.count); let q = s.p + (r * cos(a), 0, r * sin(a)); let l = h * (.65 + .45 * rnd(s.id, i, 331)); blade(q, l * (1 - .66 * k), (cos(a) * l * .28 + .10 * l, 0, sin(a) * l * .28) * (1 - .6 * k) + sway * l, .020 + .012 * h, Reed(id: (4 * (s.id * 7 + i) + s.kind) & 4095)) }
+    if s.what == 1 { place (s.p, turn: 62° * k, axis: gale_axis) { cattail((0, 0, 0), s.h + .25, s.id) } } else if s.what == 2 { place (s.p, turn: 58° * k, axis: gale_axis) { iris((0, 0, 0), s.h, s.id) } } }
+}
+fn before_lens(x, z: float) -> bool = hypot(x + 44, z - 1079.5) < 4 || abs(x + 56) < 5 && z > 1090        // nothing before the lens
+// ---- lilies: nine great leaves near the jetty, one flower open; more in the still corner in the south
+struct Lily { x, z, r: float; flower: int }
+let lilies: [Lily] = [Lily(-39.9, 1081.1, .21, 0), Lily(-39.4, 1080.75, .17, 1), Lily(-38.9, 1081.05, .22, 0), Lily(-39.35, 1081.4, .15, 0), Lily(-38.4, 1080.6, .19, 0), Lily(-38.7, 1080.15, .16, 0), Lily(-40.35, 1081.55, .18, 0), Lily(-39.9, 1081.75, .14, 2), Lily(-38.0, 1080.95, .15, 0)]
+  + [far_lily(i) for i in 0..110]
+fn far_lily(i: int) -> Lily { let a = 137.5° * i; let r = .45 * sqrt(i + .4) * (i % 3 == 2 ? 1.7 : 1.2); let k = i % 4; return Lily([-57.0, -32.5, -61, -53.5][k] + r * cos(a), [1072.0, 1072.5, 1086, 1061][k] + r * sin(a), .16 + .12 * rnd(i, 1, 335), i % 9 == 4 ? 1 : 0) }
+material Pad 172 { haze = .999; ink = leaf; traits = [.lifts, .local, .noedge, .nocrease]; gap = 0; nib = 5; paint = pad_colour() }
+fn pad_colour() -> colour { let l = (spot.shadow && near_map(spot.p) ? -.2 : .6) + .4 * spot.luck + .3 * (rnd(spot.id, 1, 336) - .5); let rim = spot.local.x > .86; let vein = abs((spot.local.y / 45°) % 1 - .5) > .42; let c = l > .5 ? mix(leaf.lit, grass.lit, .4) : l > .1 ? leaf.half : mix(leaf.half, fir.shade, .5); return rim ? mix(c, earth.half, .4) : vein ? mix(c, crop.lit, .3) : c }
+thing lilies_now() {
+  let y0 = river_y(1080) + .012                  // the flood goes over them
+  for l, i in lilies { let p = (l.x + .02 * sin(t * .7 + i), y0 + .004 * sin(t * 1.3 + 2 * i), l.z + .02 * cos(t * .6 + i)); let turn = 77° * i; let up = (0, 1, 0)
+    for k in 0..9 { let a = turn + 36° * k; let b = a + 36°; tri(p, p + (l.r * cos(a), .006, l.r * sin(a)), p + (l.r * cos(b), .006, l.r * sin(b)), up, up, up, (0, a, 0), (1, a, 0), (1, b, 0), Pad(id: i)) }
+    if l.flower > 0 { let q = p + (l.r * .5, .03, -l.r * .6); let open = l.flower == 1 ? 1.0 : .30; for ring in 0..2 { for k in 0..7 { let a = 51.4° * k + 25° * ring; let r = (.13 - .04 * ring) * (.35 + .65 * open); let h = (.05 + .05 * ring) + .06 * (1 - open); let side = (-sin(a), 0, cos(a)) * (.030); let out = (cos(a), 0, sin(a)); let m = q + out * (r * .55) + (0, h * .45, 0)
+        tri(q, m + side, m - side, up, up, up, (0, 0, 0), (0, 0, 0), (0, 0, 0), Bloom(0, id: 3010 + ring)); tri(m + side, q + out * r + (0, h, 0), m - side, up, up, up, (0, 0, 0), (0, 0, 0), (0, 0, 0), Bloom(0, id: 3010 + ring)) } } lump(q + (0, .04, 0), .026, Bloom(1, id: 3012), around: 6, down: 4) } }
+}
+// ---- trees round the mill
+thing trunk_(p, top: vec3, r: float, id: int) { revolve(p, [(r * 1.5, -.3), (r, .5), (r * .82, len(top - p) * .6), (r * .55, len(top - p))], Bark_(id: id), axis: norm(top - p), sides: 8) }
+fn sway_of(p: vec3, more: float) -> vec3 { let d = len(wind_mill) > .05 ? norm(wind_mill) : (0, 0, 1); return d * (more * (.012 * (1 + 1.3 * wild_now) * len(wind_mill) + .02 * sin(t * 1.2 + .3 * p.x) * (1 + gust_now))) }
+thing willow(foot: vec3, tall, wide: float, id: int, bundles: int = 150) {                 // a stout trunk, a round top, strands that hang to the water and swing
+  let head = foot + (.1 * tall, tall * .52, -.05 * tall); trunk_(foot, head, tall * .055, id)
+  for i in 0..5 { let a = 72° * i + id; let e = head + (cos(a) * wide * .55, tall * .22, sin(a) * wide * .55); trunk_(head - (0, .3, 0), e, tall * .022, id + 1) }
+  for i in 0..13 { let a = 137.5° * i; let r = wide * .62 * sqrt(i / 13.0); let p = head + (r * cos(a), tall * (.30 - .16 * i / 13.0), r * sin(a)); lump(p + sway_of(p, 1.5) + gale * (.16 * wide * wild_now) + (0, -.04 * tall * wild_now + .08 * wild_now * sin(3 * t + i), 0), wide * .36, Silver(id: 1500 + id * 40 + i), rough: .5, seed: i + id, around: 9, down: 6) }
+  for i in 0..bundles { let a = 137.5° * i + 20° * rnd(i, id, 336); let r = wide * (.20 + .58 * rnd(i, id, 337)); let out = (cos(a), 0, sin(a)); let root = head + out * (r * (1 - .35 * wild_now)) + gale * (.42 * wide * wild_now * rnd(i, 5, 339)) + (0, tall * (.42 - .30 * r / wide), 0); let reach = wide * (.16 + .30 * rnd(i, 3, 339)); let fall_ = root.y - foot.y - .3; let longest = fall_ * (.55 + .45 * rnd(i, id, 338)); let s = sway_of(root, 5 + 4 * rnd(i, 1, 339))
+    for m in 0..6 { let b = a + 34° * (rnd(i, m, 343) - .5) * 2; let d = (cos(b), 0, sin(b)); twig(root + d * (.25 * rnd(m, i, 344)), d * (reach * (.6 + .6 * rnd(i, m, 345))), longest * (.40 + .60 * rnd(i, m, 346)), s, .058 + .040 * rnd(m, i, 347), id * 700 + 6 * i + m) } }
+}
+material Twig 176 { haze = .999; ink = leaf; traits = [.soft, .lifts, .casts, .local, .noedge, .nocrease]; gap = 0; nib = 5; length = 9; paint = twig_colour() }
+fn twig_colour() -> colour {                    // the sun comes through; between the outer strands one looks into the dark
+  let k = spot.local.x; let own = rnd(spot.id, 1, 347); let l = .30 + .55 * own + .34 * spot.luck + .25 * (1 - k) + .18 * (spot.light > 0 ? 1 : 0) - (spot.shadow && near_map(spot.p) ? .34 : 0)
+  if own > .80 - .35 * gust_now && spot.luck > .05 { return mix(foam.half, leaf.lit, .42) }
+  return l > .72 ? mix(leaf.lit, crop.lit, .18 * own) : l > .42 ? mix(leaf.half, leaf.lit, .35) : l > .16 ? mix(leaf.half, fir.half, .5) : mix(fir.half, fir.shade, .5)
+}
+// a hanging twig: it leaves the crown outwards, bends over and falls; the wind takes its end most
+thing twig(p, reach: vec3, long: float, sway: vec3, wide: float, id: int) {
+  let part = Twig(id: id & 4095); let n = 6; let out = norm(reach); let side = norm((out.z, 0, -out.x) + out * (rnd(id, 2, 348) - .5)); let f = norm(out + (0, .45, 0)); let slow = .10 * long * sin(t * (1.0 + .5 * rnd(id, 3, 348)) + id) * (.25 + gust_now)
+  let blow = clamp(wild_now * (.66 + .30 * storm_now) + .06 * sin(1.9 * t + id), 0, .96) * wild_now; let flick = (.917, 0, .40); var a = p; var wa = wide * .6; for i in 1..=n { let u = i / float(n); let e = p + reach * ((1 - pow(1 - u, 2.4)) * (1 - .75 * blow)) + sway * (u * u * (1 - blow)) + side * (slow * u * u * .5) + (0, (.22 * long * u - 1.22 * long * pow(u, 1.55)) * (1 - .84 * blow) + blow * .13 * long * u * sin(8.5 * t - 5 * u + id * .7), 0) + gale * (blow * 1.08 * long * pow(u, .95)) + flick * (blow * .10 * long * u * sin(6.1 * t - 4 * u + id)); let w = i == n ? 0.0 : wide * (1.0 - .85 * pow(u, 1.4)) * (i % 2 == 0 ? .75 : 1.1); let v = (i - 1) / float(n)
+    tri(a - side * wa, a + side * wa, e + side * w, f, f, f, (v, 0, 0), (v, 0, 0), (u, 0, 0), part); if i < n { tri(a - side * wa, e + side * w, e - side * w, f, f, f, (v, 0, 0), (u, 0, 0), (u, 0, 0), part) } a = e; wa = w }
+}
+thing apple_tree(x, z, tall: float, id: int) {
+  let foot = (x, height(x, z), z); let head = foot + (.15 * (rnd(id, 1, 340) - .5) * tall, tall * .42, 0); trunk_(foot, head, tall * .035, 20 + id)
+  for i in 0..9 { let a = 137.5° * i + id; let r = tall * .30 * sqrt(i / 9.0); let c = head + (r * cos(a), tall * (.36 - .22 * i / 9.0), r * sin(a)); let big = tall * (.17 + .05 * rnd(id, i, 341)); lump(c, big, Foliage(id: 2400 + 9 * id + i), squash: .85, rough: .5, seed: i + id, around: 8, down: 6); trunk_(head - (0, .2, 0), c, tall * .012, 40 + id)
+    for k in 0..4 { let b = 90° * k + 40° * i; let e = .55 * (rnd(i, k + id, 342) - .6); let d = norm((cos(b), e, sin(b))); lump(c + (d.x * big, d.y * big * .85, d.z * big) * .97, .075, Bloom(k % 3 == 0 ? 1 : 4, id: 3020 + (k % 3 == 0 ? 0 : 1)), around: 6, down: 5) } }
+}
+thing ladder(a, b, side: vec3, id: int) { for s in [-1, 1] { slab((a + b) / 2 + side * (s * (s > 0 ? 1.0 : 1.0)), side * .10, (b - a) / 2, norm(cross(side, b - a)) * .025, Board(grain: .y, id: id)) } let n = int(len(b - a) / .32); for i in 1..n { let p = mix(a, b, i / float(n)); slab(p, side, norm(b - a) * .018, norm(cross(side, b - a)) * .018, Board(id: id + 1)) } }
+thing basket(p: vec3, r: float, full: int, id: int) { revolve(p, [(r * .78, 0), (r, r * .9), (r, r * .9), (r * .9, r * .9), (r * .7, .2 * r)], Sack(id: id), sides: 10); for i in 0..full { let a = 137.5° * i; lump(p + (r * .6 * sqrt(i / 9.0) * cos(a), r * (.98 - .02 * i), r * .6 * sqrt(i / 9.0) * sin(a)), .075, Bloom(4, id: 3021), around: 6, down: 5) } }
+// a wheel of a cart: rim, spokes, hub; its axle along x
+thing cartwheel(p: vec3, r: float, roll: float, id: int) { place (p, turn: roll, axis: (1, 0, 0)) { for i in 0..12 { let a = 30° * i; let b = a + 30°; let m = (0, r * cos(a + 15°), r * sin(a + 15°)); slab(m, (.045, 0, 0), (0, r * (cos(b) - cos(a)) * .52, r * (sin(b) - sin(a)) * .52), norm(m) * .05, Beam_(id: id)) } for i in 0..5 { let a = 36° * i; slab((0, 0, 0), (.022, 0, 0), (0, cos(a), sin(a)) * (r * .97), (0, -sin(a), cos(a)) * .032, Beam_(id: id)) } revolve((-.12, 0, 0), [(.09, 0), (.11, .12), (.09, .24)], Beam_(id: id), sides: 7, axis: (1, 0, 0)) } }
+// a two-wheeled cart, its shafts along z. load: 0 empty, 1 hay
+thing cart_(p: vec3, yaw: float, tip, roll: float, load: int, id: int) {
+  place (p, turn: yaw) { cartwheel((-.95, .72, 0), .72, roll, id); cartwheel((.95, .72, 0), .72, roll, id)
+    place ((0, .80, 0), turn: tip, axis: (1, 0, 0)) { box((0, 0, 0), (.95, .05, .05), Beam_(id: id + 1)); box((0, .10, 0), (.74, .05, 1.35), Board(id: id + 2)); for s in [-1, 1] { box((.76 * s, .38, 0), (.03, .22, 1.35), Board(id: id + 3)); box((.55 * s, .06, 2.1), (.045, .045, 1.2), Beam_(id: id + 4)) } box((0, .38, -1.36), (.76, .22, .03), Board(grain: .x, id: id + 5))
+      if load == 1 { lump((0, 1.05, -.05), 1.15, Hay(id: 1200 + id), squash: .78, rough: .3, seed: id, around: 12, down: 8) } } }
+}
+thing ox(p: vec3, yaw, step: float, id: int) {    // seen from 60 m and more: one long body, neck and head low, legs that go
+  place (p, turn: yaw) { let part = Hide(id: id); revolve((0, 1.05, -.85), [(0, 0), (.32, .06), (.40, .5), (.38, 1.1), (.40, 1.5), (.22, 1.85), (.20, 2.15), (.16, 2.45), (0, 2.5)], part, sides: 9, axis: norm((0, .03, 1)))
+    for i in 0..4 { let a = 16° * sin(step + 90° * [0, 2, 1, 3][i]); let q = (i % 2 == 0 ? .22 : -.22, .9, i < 2 ? .62 : -.62); slab(q + (0, -.45 * cos(a), .45 * sin(a)), (.075, 0, 0), (0, .47 * cos(a), -.47 * sin(a)), (0, .09 * sin(a), .09 * cos(a)), part) } for s in [-1, 1] { slab((.24 * s, 1.36, 1.42), (.14, .07, 0), (0, .02, 0), (0, 0, .02), Quoin(id: 700)) } }
+}
+material Hide 173 { haze = .999; ink = earth; traits = [.soft, .lifts, .casts]; gap = 0; nib = 6; paint = hide_colour() }
+fn hide_colour() -> colour { let l = on_wall(); let k = spot.id & 7; let c = k == 0 ? mix(earth.half, wood.half, .5) : k == 1 ? mix(wall.half, crop.half, .3) : k == 2 ? foam.half : k == 3 ? mix(roof.half, earth.half, .5) : mix(rock.shade, wood.shade, .5); return l > .36 ? mix(c, wall.lit, .35) : l > .05 ? c : mix(c, water.shade, .5) }
+
+// ---- the garden, between path and channel
+fn garden_place(u, v: float) -> vec3 { let z = 1083.5 + v; let x = u - 5.5 - .16 * (z - 1088); return (x, height(x, z), z) }
+thing garden_still() {
+  for n in 0..6 { for i in 0..26 { let u = -8.6 + 17.2 * i / 25; if abs(u + 1.5) < .95 { continue } let p = garden_place(u, 1.6 * (n + .5) + .2 * (rnd(n, i, 350) - .5)); let k = 26 * n + i
+    if n == 0 || n == 3 { lump(p + (0, .16, 0), .25 + .06 * rnd(k, 1, 351), Foliage(id: 2500 + k), squash: .75, rough: .55, seed: k, around: 8, down: 5); if n == 0 { lump(p + (0, .26, 0), .14, Bloom(5, id: 3030), around: 7, down: 4) } }                 // cabbages
+    else if n == 1 || n == 5 { if i % 2 == 0 { let q = p + (0, 2.25, 0); for s in [-1, 1] { slab((p + q) / 2 + (0, 0, s * .22), (.018, 0, 0), (0, 1.14, -s * .24), (0, 0, .018), Beam_(grain: .y, id: 710)) } for m in 0..5 { lump(p + (.12 * sin(3.0 * m + k), .35 + .42 * m, .30 * (1 - m / 5.0) * (m % 2 == 0 ? 1 : -1)), .20, Foliage(id: 2700 + (5 * k + m) % 90), rough: .5, seed: m + k, around: 6, down: 4) } } }     // beans on their poles
+    else if n == 2 { tuft(p, .42, .16, 7, k + 6000, 2) }
+    else { tuft(p, .30, .22, 8, k + 6100, 0); if i % 3 == 0 { lump(p + (0, .30, 0), .06, Bloom(0, id: 3031), around: 5, down: 4) } } } }
+  // six hives on a bank, posts of the washing line, a scarecrow
+  for i in 0..6 { let x = 7.5 + 1.15 * i; let z = 1096.0 - .5 * i; let y = height(x, z); box((x, y + .32, z), (.42, .04, .32), Board(grain: .x, id: 770)); for s in [-1, 1] { box((x + .3 * s, y + .12, z), (.05, .22, .25), Beam_(id: 771)) } box((x, y + .60, z), (.28, .24, .24), Paint_([11, 1, 8, 12, 13, 14][i], id: 772 + i)); box((x, y + .87, z), (.34, .04, .30), Board(id: 780)); box((x, y + .44, z - .245), (.12, .02, .01), Dark_(id: 781)) }
+  for l, i in lines_ { for p in l { let y = height(p.x, p.z); slab((p.x, (p.y + y) / 2, p.z), (.05, 0, 0), (0, (p.y - y) / 2 + .12, 0), (0, 0, .05), Beam_(grain: .y, id: 785 + i)); box((p.x, p.y + .03, p.z), (.32, .03, .03), Beam_(grain: .x, id: 787)) } }
+  if true { let p = garden_place(4.2, 4.9); slab(p + (0, 1.0, 0), (.03, 0, 0), (0, 1.0, 0), (0, 0, .03), Beam_(id: 790)); box(p + (0, 1.45, 0), (.75, .03, .03), Beam_(grain: .x, id: 790)); revolve(p + (0, .85, 0), [(.36, 0), (.24, .5), (.20, .72), (0, .74)], Paint_(15, id: 791), sides: 9); for s in [-1, 1] { box(p + (.42 * s, 1.44, 0), (.28, .09, .08), Paint_(15, id: 791)) } lump(p + (0, 1.74, 0), .14, Sack(id: 792), around: 8, down: 6); revolve(p + (0, 1.80, 0), [(.30, 0), (.30, .02), (.15, .04), (.12, .20), (0, .22)], Hay(id: 1300), sides: 10) }
+  yard_still()
+  // apple trees and an elder on this side
+  for q, i in [(1.5, 1091.5), (7.0, 1087.5), (12.5, 1090.5), (17.5, 1086.0)] { apple_tree(q.x, q.y, 4.6 + .6 * i % 2, i) }
+}
+// the sunflowers and the fence: what the wind breaks here. A stalk bends, snaps half way up, and its head hangs on the fibres
+thing sunflowers() {
+  for i in 0..13 { let p = i < 8 ? garden_place(-8.7 + .62 * i, 9.9) : garden_place(6.0 + .62 * (i - 8), 9.9); if !seen(p, 4) { continue } let h = 1.7 + .7 * rnd(i, 1, 352); let s = t - 136.7 - 2.6 * rnd(i, 2, 352); let cut = h * (.38 + .25 * rnd(i, 3, 352)); let bend = 26° * wild_now * (1 + .25 * sin(5 * t + i)); let broken = s > 0 ? smooth(0, .30, s) * 98° + 11° * sin(6 * t + 2 * i) * storm_now : 0
+    place (p, turn: bend, axis: gale_axis) { slab((0, cut / 2, 0), (.018, 0, 0), (0, cut / 2, 0), (0, 0, .018), Reed(id: 4 * i)); for m in 0..2 { let a = 150° * m + i; lump((.16 * cos(a), .4 + .32 * m, .16 * sin(a)), .15, Foliage(id: 2800 + i), squash: .35, around: 6, down: 4) }
+      place ((0, cut, 0), turn: broken, axis: gale_axis) { let r = h - cut; slab((0, r / 2, 0), (.018, 0, 0), (0, r / 2, 0), (0, 0, .018), Reed(id: 4 * i)); for m in 2..4 { let a = 150° * m + i; let y = .4 + .32 * m - cut; if y > 0 { lump((.16 * cos(a), y, .16 * sin(a)), .15, Foliage(id: 2800 + i), squash: .35, around: 6, down: 4) } }
+        let d = norm((-.75, .35, -.55)); revolve((0, r, 0), [(0, 0), (.17, .02), (.19, .035), (.10, .05)], Bloom(3, id: 3032), axis: d, sides: 12); revolve((0, r, 0) + d * .045, [(.095, 0), (.08, .03), (0, .035)], Cat_tail(id: 2), axis: d, sides: 9) } } }
+}
+let fence_corners: [vec3; 4] = [garden_place(-10.2, 10.5), garden_place(-10.2, -.9), garden_place(10.2, -.9), garden_place(10.2, 10.5)]
+let fence_lean: [float] = { var all: [float] = []; var a = .0; var w = .15; for i in 0..200 { all += [a]; w += 6.5 * sin(a + .10) / 48; a += w / 48; if a > 1.40 { a = 1.40; w = w > .3 ? -.22 * w : 0 } } return all }
+thing fence() {                                   // posts, two rails, pales here and there gone; the storm lays it down length by length
+  for s in 0..3 { let a = fence_corners[s]; let b = fence_corners[s + 1]; let n = int(len(b - a) / .19); let way = norm(flat_(b - a)); let out = (-way.z, 0, way.x); let sign = dot(out, gale) > 0 ? 1.0 : -1.0
+    for part in 0..div(n + 10, 11) { let o = mix(a, b, part * 11 / float(n)); if !seen(o, 4) { continue } let key = 20 * s + part; let goes = 136.9 + .42 * part + 1.3 * s + .6 * rnd(key, 1, 356); let c = t - goes; let half_ = rnd(key, 2, 356) < .24; let shake = t > 136 ? .05 * storm_now * sin(19 * t + 3 * key) : 0; let lean = c > 0 ? mix(fence_lean, min(c * 48, 198.9)) * (half_ ? .32 : 1) + (half_ ? shake : 0) : shake
+      let foot = (o.x, height(o.x, o.z), o.z); place (foot, turn: -lean * sign, axis: way) { for i in part * 11..min(part * 11 + 11, n) { let p = mix(a, b, i / float(n)); let y = height(p.x, p.z); let k = 200 * s + i; if s == 0 && i > 38 && i < 46 { continue }
+        if i % 11 == 0 { slab((p.x, y + .5, p.z) - foot, way * .05, (0, .62, 0), out * .05, Beam_(grain: .y, id: 720 + i % 7)); let q = mix(a, b, min(i + 11, n) / float(n)); let yq = height(q.x, q.z); for h in [.30, .82] { slab(((p.x + q.x) / 2, (y + yq) / 2 + h, (p.z + q.z) / 2) - foot, ((q.x - p.x) / 2, (yq - y) / 2, (q.z - p.z) / 2), (0, .035, 0), out * .02, Board(id: 730 + i % 9)) } }
+        else if rnd(k, 1, 353) > .05 { let tilt = .03 * (rnd(k, 2, 353) - .5); slab((p.x, y + .52, p.z) + out * .035 - foot, way * .036, (0, .50 + .05 * rnd(k, 3, 353), 0) + way * tilt, out * .010, Board(grain: .y, id: 740 + k % 23)) } } } } }
+}
+thing yard_still() {
+  // the bench by the door, one leans on it a broom; a barrel under the spout, sacks, millstones that are worn out, wood for the winter
+  hbox((-2.3, .47, -5.05), (1.05, .035, .20), Board(grain: .x, id: 800)); hbox((-2.3, .85, -4.86), (1.05, .13, .025), Board(grain: .x, id: 801)); for x in [-3.2, -1.4] { hbox((x, .22, -5.05), (.05, .24, .18), Beam_(id: 802)); hbox((x, .68, -4.87), (.04, .28, .03), Beam_(id: 802)) }
+  hbeam((-.75, .0, -5.0), (-.62, 1.55, -4.6), .018, .018, Board(id: 803)); hbox((-.76, .12, -5.02), (.14, .13, .05), Sack(id: 60))
+  revolve(of_house((6.55, 0, -5.05)), [(.30, 0), (.37, .28), (.38, .48), (.31, .92), (.31, .92), (.28, .92), (.28, .84), (0, .84)], Board(grain: .y, id: 804), sides: 14); for y in [.18, .66] { revolve(of_house((6.55, y, -5.05)), [(.375, 0), (.378, .05)], Iron_(id: 20), sides: 14) } hbeam((6.62, 4.7, -4.64), (6.62, 1.15, -4.64), .045, .045, Iron_(id: 21)); hbeam((-7.3, 4.62, -5.18), (7.3, 4.55, -5.18), .06, .05, Iron_(id: 22)); hbeam((6.62, 4.55, -5.15), (6.62, 4.66, -4.64), .04, .04, Iron_(id: 21))
+  for i in 0..7 { let p = [(1.95, .28, -5.15), (2.45, .28, -5.0), (2.95, .28, -5.2), (2.2, .78, -5.05), (2.72, .78, -5.08), (2.45, 1.24, -5.02), (3.55, .28, -5.1)][i]; lump(of_house(p), .31, Sack(id: 40 + i), squash: i == 6 ? 1.1 : .86, rough: .22, seed: i, around: 11, down: 7); lump(of_house(p + (.16, .23, -.06)), .07, Sack(id: 50), around: 6, down: 4) }
+  for i in 0..2 { let c = of_house((-5.0 - .5 * i, .62 - .06 * i, -5.0 - .18 * i)); let ax = norm(house_z * -1 + (0, .30, 0)); revolve(c, [(.10, 0), (.66, 0), (.66, 0), (.66, .20), (.66, .20), (.10, .20), (.10, .20), (.10, 0)], Quoin(id: 710 + i), axis: ax, sides: 18) }
+  for r in 0..6 { for i in 0..13 - r % 2 { revolve(of_house((7.05, .12 + .185 * r, -3.6 + .21 * i + .10 * (r % 2))), [(0, 0), (.095, 0), (.095, 0), (.095, .62), (.095, .62), (0, .62)], r + i & 1 == 0 ? Beam_(id: 805 + (r * 3 + i) % 9) : Board(id: 805 + (r * 5 + i) % 9), axis: house_x, sides: 7) } } hbox((7.4, 1.38, -2.3), (.48, .03, 1.5), Board(id: 815))
+  ladder(of_house((4.75, 0, -5.9)), of_house((4.75, 3.05, -4.72)), house_x * .20, 820)
+  hbox((9.6, .38, -2.4), (.34, .36, .34), Beam_(id: 824)); hbeam((9.6, .74, -2.4), (9.95, 1.42, -2.2), .02, .02, Board(id: 825)); hbox((9.62, .82, -2.39), (.13, .05, .02), Iron_(id: 24))
+  cart_(of_house((10.5, 0, -5.4)), house_turn + 115°, 17°, 0, 0, 830)
+  if true { let o = of_house((2.9, .02, -8.0)); place (o, turn: 60°) { cartwheel((0, .24, .62), .24, 0, 840); box((0, .42, -.05), (.30, .03, .48), Board(id: 841)); for s in [-1, 1] { box((.31 * s, .56, -.05), (.02, .15, .48), Board(id: 842)); box((.24 * s, .37, -.35), (.025, .025, 1.0), Beam_(id: 843)); box((.24 * s, .18, -.38), (.025, .20, .025), Beam_(id: 844)) } lump((0, .62, .05), .30, Sack(id: 58), squash: .8, rough: .2, around: 9, down: 6) } }
+  // stairs over the channel, so that one comes from the door to the garden dry-shod
+  let s = flume_long + 7.5; let p = flume_at(s); let x = (-flume_way.z, 0, flume_way.x); for side in [-1, 1] { for k in 0..5 { let q = p + x * (side * (.80 + .30 * k)); let y = 48.02 - .40 * k; slab((q.x, y, q.z), flume_way * .48, (0, .03, 0), x * .17, Board(id: 850 + k)) } for e in [-.44, .44] { let a = p + x * (side * .68) + flume_way * e; let b = p + x * (side * 2.15) + flume_way * e; slab(((a.x + b.x) / 2, 47.10, (a.z + b.z) / 2), flat_(b - a) * .5 - (0, .95, 0), flume_way * .03, norm(cross(flume_way, flat_(b - a) - (0, 1.9, 0))) * .08, Beam_(id: 856)) } }
+  slab((p.x, 48.06, p.z), flume_way * .48, (0, .03, 0), x * .72, Board(id: 857)); for e in [-.46, .46] { for side in [-1, 1] { let q = p + x * (side * .7) + flume_way * e; slab((q.x, 48.5, q.z), (.025, 0, 0), (0, .46, 0), (0, 0, .025), Beam_(id: 858)) } let q = p + flume_way * e; slab((q.x, 48.95, q.z), x * .78, (0, .03, 0), flume_way * .03, Beam_(id: 859)) }
+  for i in 0..60 { let a = 360° * rnd(i, 1, 354); let q = (-8 + 18 * rnd(i, 2, 354), 0, -5.0 - .4 * rnd(i, 3, 354)); if abs(q.x - .7) < 1.4 || q.x > -3.6 && q.x < 4 && i % 2 == 0 { continue } let w = of_house(q); tuft((w.x, height(w.x, w.z), w.z), .30 + .25 * rnd(i, 4, 354), .14, 5, i + 6400, i % 2) }
+  for i in 0..9 { let o = of_house((-6.6 + 13.4 * i / 8 + (i == 4 ? -1.5 : 0), .1, -4.85)); if i in [2, 3, 5, 6] { continue } for m in 0..4 { lump(o + (0, .35 + .35 * m, 0) + house_x * (.12 * sin(m * 2.0 + i)), .13, Bloom(m % 2 == 0 ? 2 : 6, id: 3040 + m % 2), around: 6, down: 4); tuft(o, .9 + .2 * m, .12, 4, 6500 + 4 * i + m, 0) } }       // hollyhocks
+}
+// ---- the south bank: apple trees with ladder and baskets, barn, haystack, hay cart, sheaves, a wayside cross
+let barn_at = (-119.0, 0, 1099.0); let barn_turn = 24°
+thing south_bank() {
+  for q, i in [(-67.5, 1088), (-74, 1086.5), (-70.5, 1094), (-78, 1093.5), (-64.5, 1070), (-83, 1087), (-76, 1101)] { apple_tree(q.x, q.y, i == 4 ? 3.6 : 4.5 + .5 * (i % 3), 10 + i) }
+  if true { let y = height(-74, 1085); ladder((-73.2, y, 1084.2), (-73.8, y + 2.7, 1085.9), (.21, 0, .07), 860) } for i in 0..4 { let x = -71.8 + .75 * i; let z = 1085.0 - .4 * (i % 2); basket((x, height(x, z), z), .30, i == 2 ? 0 : 8, 70 + i) }
+  let y = height(barn_at.x, barn_at.z) - .1; place ((barn_at.x, y, barn_at.z), turn: barn_turn) {
+    box((0, .5, 0), (6.5, .55, 4.2), Quoin(id: 870)); box((0, 2.6, 0), (6.4, 1.7, 4.1), Beam_(id: 871)); for i in 0..32 { for s in [-1, 1] { box((-6.2 + .4 * i, 2.6, 4.12 * s), (.18, 1.7, .03), i * 7 % 5 == 0 ? Board(grain: .y, id: 872 + i % 5) : Beam_(grain: .y, id: 872 + i % 7)) } } for i in 0..20 { for s in [-1, 1] { let z = -3.9 + .41 * i; let h = 1.7 + (4.1 - abs(z)) * .42; box((6.43 * s, .9 + h, z), (.03, h, .19), i * 3 % 4 == 0 ? Board(grain: .y, id: 880 + i % 5) : Beam_(grain: .y, id: 880 + i % 7)) } }
+    box((-.5, 2.2, -4.17), (1.7, 1.75, .04), Dark_(id: 890)); for s in [-1, 1] { box((-.5 + s * 2.55, 2.15, -4.24), (.84, 1.7, .04), Board(grain: .y, id: 891 + s)); slab((-.5 + s * 2.55, 2.15, -4.30), (.80, s * 1.55, 0), (0, .09, 0), (0, 0, .02), Beam_(id: 894)) } lump((-1.0, 1.7, -3.8), 1.1, Hay(id: 1301), squash: .8, rough: .3, around: 9)
+    for r in 0..11 { let a = r / 11.0; let b = a + .108; for s in [-1, 1] { for k in 0..18 { let u = -7.0 + 14.0 * (k + .5 * (r % 2)) / 18; let e = min(u + .74, 7.0); let sg = .16 * (1 - u * u / 49); let up = norm((0, 1, .84 * s)); quad((u, 7.95 - 3.9 * a - sg, 4.7 * a * s), (e, 7.95 - 3.9 * a - sg, 4.7 * a * s), (e, 7.99 - 3.9 * b - sg, 4.7 * b * s), (u, 7.99 - 3.9 * b - sg, 4.7 * b * s), up, Tile_(id: 5000 + 40 * r + k)) } } } box((0, 7.85, 0), (7.0, .10, .14), Beam_(grain: .x, id: 895)) }
+  if true { let x = -104.0; let z = 1090.0; let h = height(x, z); slab((x, h + 3.5, z), (.05, 0, 0), (0, 2.6, 0), (0, 0, .05), Beam_(id: 896)); ladder((x - 2.9, h, z - 1.6), (x - 1.3, h + 3.6, z - .7), (.12, 0, -.20), 864) }
+  cart_((-99.0, height(-99, 1096), 1096), 60°, 0, 0, 1, 900)
+  if true { let x = -92.0; let z = 1074.0; let h = height(x, z); box((x, h + .25, z), (.35, .35, .35), Quoin(id: 715)); box((x, h + 1.7, z), (.07, 1.5, .07), Beam_(grain: .y, id: 897)); box((x, h + 2.5, z), (.48, .06, .06), Beam_(grain: .x, id: 897)); for s in [-1, 1] { slab((x + .33 * s, h + 3.18, z), (.36, -.24 * s, 0), (0, .03, 0), (0, 0, .24), Board(id: 898)) } }
+  // where the channel begins: a spring caught in a small house of stone, on its own knoll
+  let far = flume_at(flume_all); let g = height(far.x, far.z); let e = far + flume_way * 1.6; lump((e.x + 1, g - .6, e.z), 4.6, Rock_(id: 722), squash: .55, rough: .35, seed: 11, around: 14, down: 8); place ((e.x, g, e.z), turn: atan2(flume_way.x, flume_way.z)) { box((0, 1.5, .4), (1.5, 1.9, 1.6), Mason(id: 120)); for s in [-1, 1] { quad((1.8 * s, 3.3, -1.6), (1.8 * s, 3.3, 2.3), (0, 4.6, 2.3), (0, 4.6, -1.6), norm((1.3 * s, 1.8, 0)), Tile_(id: 27)); tri((-1.5, 3.4, .4 + 1.6 * s), (1.5, 3.4, .4 + 1.6 * s), (0, 4.45, .4 + 1.6 * s), (0, 0, s), (0, 0, s), (0, 0, s), (0, 0, 0), (1, 0, 0), (0, 1, 0), Mason(id: 121)) } }
+  chapel(); ruin(); river_bench()
+}
+// ---- of the valley before: a chapel on a rock near the fall, a ruin on its spur, a bench by the river
+let chapel_at = (62.0, 0, 452.0)
+thing chapel() {
+  let y = height(chapel_at.x, chapel_at.z); lump((chapel_at.x, y + .6, chapel_at.z), 6.8, Rock_(id: 720), squash: .52, rough: .5, seed: 5, around: 14, down: 9); lump((chapel_at.x + 5, y + .2, chapel_at.z - 3), 3.4, Rock_(id: 721), squash: .6, rough: .5, seed: 8, around: 10, down: 7)
+  place ((chapel_at.x, y + 3.9, chapel_at.z), turn: 32°) { box((0, .2, 0), (3.2, .9, 2.1), Mason(id: 95)); box((0, 1.8, 0), (2.9, 1.7, 1.8), Lime(id: 96)); for s in [-1, 1] { quad((-3.2, 3.35, 2.15 * s), (3.2, 3.35, 2.15 * s), (3.2, 5.5, 0), (-3.2, 5.5, 0), norm((0, 2.15, 2.15 * s)), Tile_(id: 25)); tri((2.9 * s, 3.4, -1.8), (2.9 * s, 3.4, 1.8), (2.9 * s, 5.2, 0), (s, 0, 0), (s, 0, 0), (s, 0, 0), (0, 0, 0), (1, 0, 0), (0, 1, 0), Lime(id: 97)) }
+    box((-2.1, 5.9, 0), (.55, 1.1, .55), Lime(id: 98)); box((-2.1, 6.1, -.56), (.22, .42, .02), Dark_(id: 99)); revolve((-2.1, 6.95, 0), [(.95, 0), (0, 1.7)], Tile_(id: 26), sides: 4); box((-2.1, 8.95, 0), (.03, .42, .03), Iron_(id: 30)); box((-2.1, 9.08, 0), (.20, .03, .03), Iron_(id: 30)); box((-2.92, 1.35, 0), (.03, 1.05, .5), Dark_(id: 100)); for x in [-1.2, .8] { box((x, 2.2, -1.82), (.24, .62, .03), Glass(1000, 1.0, id: 60)) } }
+}
+material Rock_ 174 { haze = .999; ink = rock; traits = [.soft, .lifts, .facets, .casts]; gap = 0; nib = 7; paint = spot.n.y > .72 + .2 * spot.luck ? mix(by_tone(grass, on_wall()), by_tone(leaf, on_wall()), .4) : spot.light + .3 * spot.luck > .05 ? mix(rock.half, wall.half, .4) : mix(rock.shade, rock.half, .35 + .4 * spot.luck) }
+let ruin_at = (-764.0, 0, 1130.0)
+thing ruin() {                                    // a keep without a roof, a broken ring of wall
+  let y = height(ruin_at.x, ruin_at.z); revolve((ruin_at.x, y - 3, ruin_at.z), [(7.2, 0), (6.4, 15), (6.4, 15), (5.2, 15), (5.2, 9)], Mason(id: 101), sides: 12); for i in 0..5 { let a = 72° * i; let h = [3.0, 5.5, 1.5, 4.0, .8][i]; box((ruin_at.x + 5.8 * cos(a), y + 12 + h / 2, ruin_at.z + 5.8 * sin(a)), (1.6, h / 2 + .4, 1.6), Mason(id: 102 + i)) }
+  for i in 0..13 { let a = 360° * i / 15 + 20°; let h = 2 + 5 * rnd(i, 1, 356); let q = (ruin_at.x + 22 * cos(a), 0, ruin_at.z + 17 * sin(a)); let g = height(q.x, q.z); slab((q.x, g + h / 2 - 1.5, q.z), (-sin(a), 0, cos(a)) * 4.4, (0, h / 2 + 1.5, 0), (cos(a), 0, sin(a)) * .9, Mason(id: 110 + i)) } for i in 0..7 { let a = 51° * i; lump((ruin_at.x + 10 * cos(a), height(ruin_at.x + 10 * cos(a), ruin_at.z + 10 * sin(a)) + 1.2, ruin_at.z + 10 * sin(a)), 2.0 + rnd(i, 2, 356), Foliage(id: 2900 + i), rough: .5, seed: i) }
+}
+thing river_bench() { let x = -26.5; let z = 1057.0; let y = height(x, z); box((x, y + .47, z), (.22, .04, .9), Board(id: 910)); box((x + .24, y + .82, z), (.03, .16, .9), Board(id: 911)); for s in [-1, 1] { box((x + .04, y + .35, z + .7 * s), (.18, .42, .05), Beam_(id: 912)) } }
+
+// ---- what moves there
+let sack_goes = 138.7; let hoist_top = of_house((.7, 7.20, -6.2))
+fn hoist_swings(s: float) -> vec3 { let w = storm(s) * smooth(135.9, 137.2, s); let a = 2.2° * sin(s * 1.35) + 1.0° * sin(s * .9 + 1) + 14° * w * sin(s * 2.3); let b = (s > sack_goes ? 78° : 58°) * w * (.86 + .14 * sin(s * 3.7)); return norm(house_x * sin(a) * cos(b) + gale * sin(b) - (0, cos(a) * cos(b), 0)) }
+let sack_fly = fly_make(hoist_top + hoist_swings(sack_goes) * 2.38, gale * 5 + (0, 1.5, 0), gale * 12, sack_goes, 1.6, 200°, 77)
+thing hoist() {                                   // the rope of the sack hoist, a sack on its hook: it swings a little, in the storm a lot, until it is torn off
+  let d = hoist_swings(t); let low = hoist_top + d * 2.0; line(hoist_top, low, .035, crop.shade, Pen(min: 1)); let a = t - sack_goes
+  if a < 0 { place (low + d * .38) { lump((0, 0, 0), .32, Sack(id: 63), squash: 1.25, rough: .2, around: 10, down: 7) } }
+  else if a < sack_fly.long + 14 { let b = min(a, sack_fly.long); let p = fly_free(sack_fly, b); place (p + (0, .22, 0), turn: 200° * b, axis: gale_axis) { lump((0, 0, 0), .32, Sack(id: 63), squash: 1.25 - .5 * smooth(0, .2, a - sack_fly.long), rough: .2, around: 10, down: 7) } if sack_fly.wet == 1 { small_splash(sack_fly.end, a - sack_fly.long, 1.5, 1500) } }
+  revolve(hoist_top - house_z * .04, [(0, 0), (.13, 0), (.13, .06), (0, .06)], Iron_(id: 31), axis: house_z, sides: 10)
+}
+let willow_foot = (-19.6, 45.4, 1083.0)
+let dove_leaves: [float; 7] = [106.2, 101.2, 106.9, 101.65, 106.5, 107.3, 106.0]
+fn dove_flies(i: int, s: float) -> vec3 {          // from its place: up with quick beats, a bend, then straight on over the valley at 11 m/s
+  let turn = i in [1, 3] ? 1.0 : -.7; let a = (i in [1, 3] ? -20° : 200°) + 12° * i + turn * 95° * (1 - exp(-s / 2.4)); let go = 11 * (s - 2.0 * (1 - exp(-s / 2.0)))
+  return house_x * (go * cos(a)) + house_z * (go * sin(a)) + (0, 15 * (1 - exp(-s / 4.5)), 0)
+}
+thing doves_now() {                               // seven on the ridge; two go up when the leaf falls, the others before the wind
+  for i in 0..7 { let u = -5.6 + [0.0, .55, 1.7, 2.1, 5.9, 6.4, 8.6][i]; let p = roof_at(u, 0, -1, .19) + (0, .06, 0); let s = t - dove_leaves[i]
+    if s < 0 { let look_ = 40° * wander(t * .5 + i, 360) + (i % 2 == 0 ? 0 : 180°); let f = house_x * cos(look_) + house_z * sin(look_); let up = .02 * max(sin(t * 2.2 + i), 0)
+      lump(p + (0, .10, 0), .115, Hide(id: i == 3 ? 2 : 4), squash: .95, around: 8, down: 6); lump(p - f * .10 + (0, .09, 0), .075, Hide(id: 4), squash: .8, around: 6, down: 4); lump(p + f * .10 + (0, .23 + up, 0), .055, Hide(id: i == 3 ? 2 : 4), around: 6, down: 5); line(p - f * .13 + (0, .08, 0), p - f * .30 + (0, .04, 0), .06, rock.shade, Pen(min: .8)) }
+    else if s < 32 { let v = dove_flies(i, s + .1) - dove_flies(i, s); bird(p + dove_flies(i, s), v + (0, .001, 0), beat_of(i + 100, 5.5, .08), .60, 5, (i in [1, 3] ? .35 : -.3) * exp(-s / 2.5)) } }
+}
+// sheaves in stooks of five on the south bank; the gust throws them over and rolls them down the wind. The haystack loses its top
+struct Sheaf { p: vec3; lean: float; i: int; from, far: float }
+let sheaf_all: [Sheaf] = [s for s in [sheaf(i) for i in 0..190] if s.far > 0]
+fn sheaf(i: int) -> Sheaf { let k = div(i, 5); let row = k % 6; let x = -140 + 13 * div(k, 6); let z = 1112 + 9 * row; let q = (x + 1.1 * (i % 5 - 2), z + .7 * rnd(i, 1, 355)); let pl = plot_at(q.x, q.y); let out = pl.edge < 3 || pl.end < 3 || pl.crop in [1, 5, 6, 7, 8] || hypot(q.x - barn_at.x, q.y - barn_at.z) < 12
+  return Sheaf((q.x, height(q.x, q.y), q.y), .18 * (2 - i % 5) / 2.0, i, gust_at_mill + (1100 - z) / gust_speed + .15 + .8 * rnd(i, 2, 355), out ? 0 : 7 + 15 * rnd(i, 3, 355)) }
+thing sheaves() {
+  for s in sheaf_all { if !seen(s.p, 24) { continue } let a = max(t - s.from, 0); let k = smooth(0, .55, a); let go = s.far * smooth(.1, 4.6, a); let z = s.p.z - go; let x = s.p.x + .06 * go * (s.i % 5 - 2); let hop = .30 * abs(sin(go * 1.1 + s.i)) * smooth(0, 1, a) * smooth(4.6, 3, a); let h = height(x, z) + .34 * k + hop
+    place ((x, h, z)) { place (turn: -go / .34 * k, axis: (1, 0, 0)) { let way = norm(mix((s.lean, 1, .12), (1, .12, 0), k)); revolve(way * (-.56 * k), [(.36, 0), (.17, .62), (.17, .62), (.38, 1.12), (0, 1.05)], Hay(id: 1310 + s.i), sides: 7, axis: way) } } }
+}
+thing hay_blows() {
+  let x = -104.0; let z = 1090.0; let h = height(x, z); let k = smooth(136.2, 143, t); revolve((x, h, z - .4 * k), [(2.0, 0), (2.5, 1.3), (2.35 - .3 * k, 2.4 - .5 * k), (1.2 + .2 * k, 4.0 - 1.4 * k), (.25 + .4 * k, 4.9 - 2.0 * k), (0, 5.0 - 2.0 * k)], Hay(id: 1302), sides: 16)
+  if t < 136 || t > 147 { return } let on = storm_now * smooth(147, 141, t)
+  for i in 0..90 { let life = 1.6 + .8 * rnd(i, 1, 451); let u = t / life + rnd(i, 2, 451); let n = int(floor(u)); let a = (u - n) * life; if t - a < 136.1 || rnd(i, n, 452) > on { continue } let from = i % 3 == 0 ? (-99.0, height(-99, 1096) + 1.9, 1096) : (x, h + 2.4 + 2 * rnd(i, n, 453), z)
+    let p = from + ((1.2 + 1.8 * a) * 2 * (rnd(i, n, 454) - .5), .9 * a + .6 * sin(4 * a + i) * a, -20 * (a - .3 * (1 - exp(-a / .3)))); if p.y < surface_at(p.x, p.z, t) + .05 { continue } line(p, p + (.25 * sin(9 * a + i), .22 * cos(8 * a + i), -.55), .13, i % 2 == 0 ? crop.lit : crop.half, Pen(min: .9, taper: true)) }
+}
+thing yard_life() {
+  willow(willow_foot, 9.6, 4.6, 1); willow((4, height(4, 1071), 1071), 8.0, 3.8, 2); willow((-23, height(-23, 1052), 1052), 7.2, 3.4, 3); willow((-66, height(-66, 1099), 1099), 7.0, 3.2, 4); poplar_row()
+  if t < 129 { hens() } if t < 117 { cat(); trout() } if t < 141 { ducks() } sheaves(); hay_blows()
+  lilies_now(); carts(); weathercock(); shore_plants(); sunflowers(); fence()
+}
+thing hens() {                                    // each goes a few steps, stands, pecks
+  for i in 0..7 { let u = t / 2.6 + .37 * i; let n = int(floor(u)); let k = smooth(.55, .9, u - n); let a = (rnd(i, n, 361), rnd(i, n, 362)); let b = (rnd(i, n + 1, 361), rnd(i, n + 1, 362)); let q = mix(a, b, k); let run = smooth(121.5 + .45 * i, 125 + .5 * i, t); let p = mix(of_house((-4.5 + 1.25 * i + 1.4 * q.x, 0, -6.6 - 2.2 * q.y - .3 * (i % 3))), of_house((.7, 0, -2.6)), run); if run > .99 { continue } let c = (p.x, height(p.x, p.z), p.z); let d = b - a; let f = norm(house_x * d.x * 1.4 - house_z * (d.y * 2.2) + (.001, 0, 0))
+    let peck = u - n < .55 ? smooth(.2, 1, sin(t * 7 + 2 * i)) : .1; let white = i % 3 == 0 ? 2 : i % 3 == 1 ? 3 : 0
+    lump(c + (0, .24, 0), .15, Hide(id: white), squash: .9, around: 8, down: 6); lump(c - f * .15 + (0, .33, 0), .085, Hide(id: white), squash: 1.1, around: 6, down: 5); let head = c + f * (.17 + .08 * peck) + (0, mix(.45, .10, peck), 0); lump(head, .055, Hide(id: white), around: 6, down: 4); line(c + f * .08 + (0, .30, 0), head, .075, white == 2 ? foam.half : white == 3 ? mix(roof.half, earth.half, .5) : earth.half, Pen(min: .8)); line(head + (0, .05, 0), head + (0, .09, 0), .04, roof.lit, Pen(min: .8)); line(head + f * .04, head + f * .09 - (0, .01, 0), .025, crop.lit, Pen(min: .7)); for s in [-.04, .04] { line(c + house_x * s + (0, .13, 0), c + house_x * s, .015, crop.half, Pen(min: .6)) } }
+}
+thing cat() {                                     // it lies on the bench in the sun; only its tail lives
+  let c = of_house((-1.75, .50, -5.05)); revolve(c + (0, .09, 0) - house_x * .20, [(0, 0), (.085, .05), (.10, .20), (.085, .36), (.05, .43)], Hide(id: 3), axis: house_x, sides: 9); let head = c + house_x * .28 + (0, .16, 0) - house_z * .02; lump(head, .068, Hide(id: 3), around: 8, down: 6); for s in [-1, 1] { let e = head + house_z * (s * .038) + (0, .05, 0); tri(e - house_z * .025, e + house_z * .025, e + (0, .055, 0), house_x, house_x, house_x, (0, 0, 0), (0, 0, 0), (0, 0, 0), Hide(id: 3)) }
+  let w = smooth(.2, .9, sin(t * 1.9)) * .07; cord([c - house_x * .18 + (0, .07, 0), c - house_x * .27 + (0, .02, 0) - house_z * .10, c - house_x * .24 - house_z * .20 - (0, .10, 0), c - house_x * (.24 + w) - house_z * .21 - (0, .24, 0)], .017, Hide(id: 3), 5)
+}
+// four ducks: one leads, the others keep behind; the V of their wake is in the water's colour (ring_slope in pond.onda)
+fn duck_at(i: int, s: float) -> vec3 { let a = -.055 * (s - .9 * i) - .4; let r = (i == 0 ? 0 : (i % 2 == 0 ? .5 : -.45)) ; return mix((-35.2 + (7.0 + r) * cos(a), 0, 1092.2 + (2.9 + r) * sin(a)), (-27.4 - .5 * i, 0, 1086 + .3 * (i % 2)), smooth(118 + i, 134 + .6 * i, s)) }
+let ducks_now: [vec4; 4] = [duck_now(i) for i in 0..4]
+fn duck_now(i: int) -> vec4 { let p = duck_at(i, t); let v = norm(duck_at(i, t + .2) - p); return (p.x, p.z, v.x, v.z) }
+thing ducks() {
+  let y = water_level(1085); for i in 0..4 { let q = ducks_now[i]; let f = (q.z, 0, q.w); let c = (q.x, y + .015 * sin(t * 3 + i), q.y); let s = i == 0 ? 1.0 : .85
+    revolve(c - f * (.24 * s) + (0, .06, 0), [(0, 0), (.07 * s, .05 * s), (.115 * s, .18 * s), (.105 * s, .34 * s), (.04 * s, .46 * s), (0, .47 * s)], Hide(id: i == 0 ? 1 : 0), axis: norm(f + (0, .10, 0)), sides: 9); line(c - f * (.20 * s) + (0, .11, 0), c - f * (.36 * s) + (0, .17, 0), .05, wood.shade, Pen(min: .7)); let neck = c + f * (.17 * s) + (0, .10, 0); let head = c + f * (.23 * s) + (0, .27 * s, 0); line(neck, head, .065 * s, i == 0 ? foam.lit : earth.half, Pen(min: .8)); lump(head, .058 * s, i == 0 ? Bloom(7, id: 3050) : Hide(id: 0), around: 8, down: 6); line(head + f * .04, head + f * .115 - (0, .012, 0), .035, crop.lit, Pen(min: .8)) }
+}
+let trout_from = (-30.3, 0, 1083.7); let trout_to = (-32.0, 0, 1082.7)
+fn trout_at(s: float) -> vec3 { let k = s / .78; let p = mix(trout_from, trout_to, k); return (p.x, water_level(1084) - .10 + 4 * .86 * k * (1 - k), p.z) }
+thing trout() {
+  let s = t - trout_leaps; if s < -.06 || s > .84 { if s > -.1 && s < 1.6 { splash(trout_to, s - .76) ; splash(trout_from, s - .02) } return }
+  let p = trout_at(s); let v = norm(trout_at(s + .03) - trout_at(s - .03)); let bend = .06 * sin(s * 26); let r = norm(cross((0, 1, 0), v))
+  revolve(p - v * .28 + r * bend, [(0, 0), (.030, .03), (.070, .20), (.086, .35), (.062, .50), (0, .60)], Fish(id: 1), axis: norm(v - r * (bend * 1.5)), sides: 8); let tail = p - v * .27 + r * bend; let up = cross(v, r); for q in [-1, 1] { tri(tail, tail - v * .14 + up * (.105 * q), tail - v * .08, r, r, r, (0, 0, 0), (0, 0, 0), (0, 0, 0), Fish(id: 1)) } tri(p + up * .07, p - v * .09 + up * .15, p - v * .12 + up * .06, r, r, r, (0, 0, 0), (0, 0, 0), (0, 0, 0), Fish(id: 1)); splash(trout_from, s - .02); splash(trout_to, s - .76)
+  for i in 0..9 { let a = s - .10 * rnd(i, 1, 363); if a > .05 { let b = .05 + .05 * i; if s > b { let q = trout_at(b); let c = s - b; let e = q + (.5 * (rnd(i, 2, 363) - .5) * c, -4.9 * c * c, .5 * (rnd(i, 3, 363) - .5) * c); if e.y > water_level(1084) { line(e, e + (0, .03, 0), .022, foam.lit, Pen(min: 1.1)) } } } }
+}
+material Fish 175 { haze = .999; ink = rock; traits = [.soft, .lifts, .casts]; gap = 0; nib = 4; paint = spot.n.y > .25 ? mix(fir.half, earth.half, .45) : spot.n.y > -.25 ? mix(foam.half, crop.lit, .35 + .4 * spot.luck) : foam.lit }
+thing splash(at_: vec3, s: float) { if s < 0 || s > .9 { return } let y = water_level(1084); for i in 0..34 { let a = 360° * rnd(i, 1, 364); let v = .5 + .9 * rnd(i, 2, 364); let up = 1.4 + 2.3 * rnd(i, 3, 364); let q = (at_.x + v * s * cos(a), y + up * s - 4.9 * s * s, at_.z + v * s * sin(a)); if q.y > y { line(q, q - (v * cos(a), up - 9.8 * s, v * sin(a)) * .03, .026, foam.lit, Pen(min: 1.2, taper: true)) } } }
+thing poplar_row() {                              // fourteen of them, silver when the wind turns the leaves
+  for i in 1..15 { let x = -95 - 3 * sin(i * 1.3); let z = 1120.0 + 15 * i; let foot = (x, height(x, z), z); let tall = 15 + 4.5 * rnd(i, 1, 91); if !seen(foot + (0, tall / 2, 0), tall * .6) { continue }
+    trunk_(foot, foot + (0, tall * .5, 0), tall * .018, 60 + i); let near = len(foot - cam.o) < 170; let n = near ? 15 : 8
+    for m in 0..n { let k = .14 + .82 * (m + .5) / n; let body = sin(180° * pow((k - .10) / .92, .6)); let p = foot + (0, tall * k, 0); let a = 137.5° * m; let r = body * tall * .035; lump(p + (r * cos(a), 0, r * sin(a)) + sway_of(p, 6 * k * k), tall * (.026 + .056 * body), Silver(id: 1800 + 15 * i + m), squash: 2.0, rough: .5, seed: m + i, around: near ? 8 : 6, down: near ? 7 : 5) } }
+}
+fn cart_way(i: int, s: float) -> vec3 { let k = s - 116; let p = [(-128 + 1.1 * k, 0, 1134.5), (-68.5, 0, 1163.5 + 1.05 * k), (-170 + 1.0 * k, 0, 1168 + .45 * k)][i]; return (p.x, height(p.x, p.z), p.z) }
+thing carts() {                                   // three loads of corn on their way home, an ox before each
+  for i in 0..3 { let p = cart_way(i, t); let d = cart_way(i, t + .5) - p; let yaw = atan2(d.x, d.z); let go = 1.15 * t; if !seen(p, 6) { continue } cart_(p, yaw, 0, go / .72 * 57.3°, 1, 910 + 8 * i); let f = norm(flat_(d)); let q = p + f * 3.4; ox((q.x, height(q.x, q.z), q.z), yaw, 100° * go + 60° * i, i % 2) }
+}
+thing weathercock() {                             // on the barn: it points into the wind
+  let y = height(barn_at.x, barn_at.z) + 7.9; let c = barn_at + (0, y, 0) + (cos(barn_turn), 0, -sin(barn_turn)) * 5.6; slab(c + (0, .55, 0), (.03, 0, 0), (0, .6, 0), (0, 0, .03), Iron_(id: 40)); let v = keys(t, wind_from); let a = 8° * wander(t * .4, 365) + (len(v) > .05 ? atan2(-v.x, -v.z) : 0)
+  place (c + (0, 1.15, 0), turn: a) { box((0, 0, 0), (.015, .02, .62), Iron_(id: 41)); tri((0, -.12, .62), (0, .12, .62), (0, 0, .92), (1, 0, 0), (1, 0, 0), (1, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, 0), Iron_(id: 41)); box((0, .30, 0), (.015, .17, .20), Iron_(id: 41)); tri((0, .30, -.15), (0, .72, -.50), (0, .20, -.45), (1, 0, 0), (1, 0, 0), (1, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, 0), Iron_(id: 41)); box((0, .55, .20), (.015, .11, .08), Iron_(id: 41)) }
+}

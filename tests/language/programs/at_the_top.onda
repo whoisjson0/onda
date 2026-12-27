@@ -1,0 +1,70 @@
+// at_the_top.onda: lets and vars of the top that need C, so they get their values when the program begins:
+// all in one function of the C text. Each asks a function of its own.
+use system
+extern fn call_back(k: int) -> int                    // hands back k, and the compiler does not know that
+struct Bird { name: text; eggs: [int] = [] }
+fn some(k: int) -> [int] = [call_back(k), k]
+fn more(k: int) -> [int] = [call_back(k + 1), k, k]
+fn lots(k: int) -> [int] = [call_back(k); 3]
+fn half(k: int) -> float { let all = lots(k); return all[0] + all.count * .5 }
+fn named(k: int) -> text = "bird {call_back(k)}"
+fn laid(k: int) -> [int] = [call_back(k), 7]
+fn aged(k: int) -> int { let all = [call_back(k), 1]; return all[0] + all[1] }
+fn first_over(all: [int], least: int) -> int? {
+  for x in all { if x > least { return x } }
+  return none("none over {least}")
+}
+
+let first = {
+  var all: [int] = []
+  for i in 0..3 { all += some(i) }
+  return all
+}
+let second = {
+  var all: [int] = []
+  for i in 0..3 { if i == 2 { return all }; all += more(i) }
+  return all
+}
+let third = [i + some(i)[0] for i in 0..3]
+let fourth = [i * more(i)[1] * .5 for i in 0..3]
+let fifth = ["{i}{half(i)}" for i in 0..3]
+let sixth = {
+  for x in last { if x > 1 { return "{half(x)}" } }     // a let that stands further down
+  return "none"
+}
+let seventh = aged(1) > 0 ? some(4) : more(4)
+let eighth = some(5)[0] + more(5).count
+let ninth = {
+  let x = first_over(lots(8), 7) else { return -1 }
+  return x
+}
+let last = [k + aged(k) for k in 0..3]
+let ages = {
+  var all: [text: int] = [:]
+  for k in 0..2 { all[named(k)] = aged(k) }
+  return all
+}
+var flock = [Bird(named(k), laid(k)) for k in 0..2]
+var row = [1, call_back(2), 3]
+var note = "{named(3)}, {named(4)}"
+
+fn shown(all: [int]) -> text = join(["{x}" for x in all], " ")
+// = 0 0 1 1 2 2 | 1 0 0 2 1 1 | 0 2 4
+export fn blocks_and_lists() { print("{shown(first)} | {shown(second)} | {shown(third)}") }
+// = 0 0.5 2 | 01.5 12.5 23.5 | 4.5
+export fn fractions_and_texts() {
+  print("{join(["{x}" for x in fourth], " ")} | {join(fifth, " ")} | {sixth}")
+}
+// = 4 4 | 8 | 8 | 1 3 5
+export fn choices_and_numbers() { print("{shown(seventh)} | {eighth} | {ninth} | {shown(last)}") }
+// = bird 0: 1, bird 1: 2
+export fn a_table() {
+  var all: [text] = []
+  for age, name in ages { all += ["{name}: {age}"] }
+  print(join(all, ", "))
+}
+// = bird 1 1 7 0 | 1 2 3 4 | bird 3, bird 4!
+export fn vars() {
+  flock[1].eggs += [0]; row += [4]; note += "!"
+  print("{flock[1].name} {shown(flock[1].eggs)} | {shown(row)} | {note}")
+}

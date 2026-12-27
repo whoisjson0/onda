@@ -1,0 +1,108 @@
+// A hut on a hill: one shot, eight seconds. Change anything, then look: onda still 0:03
+film "@TITLE@" { powder_ink = smoke; haze_range = Haze(near: 150, far: 1700, most: .8) }
+ink grass, heath, trail, leaf, stone, wall, smoke
+look day {
+  grass  .68 .80 .32 | .30 .62 .38 | .12 .32 .50    // lit | half | shade
+  heath  .98 .70 .34 | .70 .48 .46 | .28 .26 .56
+  trail    1 .86 .62 | .84 .62 .60 | .44 .36 .66
+  leaf   .36 .70 .28 | .08 .50 .42 | .08 .20 .46
+  stone    1 .80 .62 | .72 .54 .68 | .38 .30 .62
+  wall     1 .46 .28 | .82 .26 .34 | .42 .16 .50
+  smoke    1   1 .95 | .86 .88   1 | .58 .62 .96
+  sky      1 .90 .62 |   1 .82 .60 | .92 .86 .78 | .62 .84 .92 |    // horizon to zenith
+         .34 .72 .94 | .18 .56 .92 | .10 .42 .86
+  sun      1 .97 .80; haze .60 .74 .97; under 1 .46 .24
+}
+
+// ---- the land ----
+fn trail_x(z: float) -> float = -1.2 + 7 * sin((z + 3) / 17)
+
+ground {
+  fn height(x, z: float) -> float {
+    let out = hypot(x, z)
+    let hill = 30 * smooth(150, 12, out)
+    let far = smooth(350, 1500, out)                  // mountains all round
+    let peaks = noise(x / 380, z / 380, 9) + .25 * noise(x / 130, z / 130, 10)
+    return hill + 26 * noise(x / 190, z / 190, 1) + 3 * noise(x / 34, z / 34, 2)
+      + far * (50 + 420 * peaks * peaks)
+  }
+  fn kind(p, n: vec3) -> Ink {                        // which ink the ground has here
+    if p.z < -3 && p.z > -90 && abs(p.x - trail_x(p.z)) < 1.1 { return trail }
+    if n.y < .80 && p.y > 120 { return stone }
+    let patch = noise(p.x / 44, p.z / 60, 7) + .4 * noise(p.x / 9, p.z / 9, 8)
+    return patch > .92 ? heath : grass
+  }
+  fn lie(here: Ink) -> Lie = here in [grass, heath] ? Lie(tuft: true, length: 1.7) : Lie()
+}
+
+// ---- things that never move ----
+fn hides_hut(p: vec3, r: float) -> bool {   // does it ever stand between the camera and the hut?
+  for c in plan.cams {
+    let eye = (c.o.x, p.y, c.o.z); let way = (0, p.y, 0) - eye
+    let k = clamp(dot(p - eye, way) / dot(way, way), 0, 1)
+    if len(p - eye - way * k) < r { return true }
+  }
+  return false
+}
+
+scenery {
+  for c in cells(13, reach: 900, seed: 10) {
+    let p = (c.x, height(c.x, c.z), c.z)
+    let tall = 6 + 7 * rnd(c.a, c.b, 4)
+    if c.near < 26 || p.y > 120 || noise(c.x / 60, c.z / 60, 3) < .50 { continue }
+    if hides_hut(p, 11) { continue }
+    tree(p - (0, tall * .1, 0), tall, Tree(id: c.a * 13 + c.b & 1023), seed: c.a + c.b)
+  }
+  for c in cells(17, reach: 300, seed: 20) {
+    let r = .5 + 1.4 * rnd(c.a, c.b, 5)
+    let p = (c.x, height(c.x, c.z) + r * .25, c.z)
+    if c.near < 8 || rnd(c.a, c.b, 6) < .72 || abs(c.x - trail_x(c.z)) < 4 { continue }
+    if hides_hut(p, 5) { continue }
+    lump(p, r, Rock(id: 2000 + (c.a * 7 + c.b & 1023)), squash: .8, rough: .45,
+      seed: c.a * 31 + c.b)
+  }
+}
+
+// ---- the hut, its smoke, the birds ----
+thing bird(i: int) {
+  let flap = .9 * sin(t * 7 + i)
+  let p = (-34 + 5.5 * t + 5 * (i % 3), height(0, 0) + 19 + 3.2 * (i % 2) + sin(t), 26 + 6 * i)
+  for side in [1.5, -1.5] {
+    line(p, p + (-.5, flap, side), .22, rgb(.16, .14, .40), Pen(min: 2, taper: true))
+  }
+}
+
+world {
+  let o = (0, height(0, 0), 0)
+  box(o + (0, 2, 0), (4, 2.6, 3), Hut(grain: .y, id: 1))
+  for side in [-1, 1] {                               // two halves of the roof
+    slab(o + (0, 5.6, side * 1.7), (4.6, 0, 0), norm((0, 1, side * .8)) * .15,
+      norm((0, -.8, side)) * 2.3, Roof(grain: .x, id: 2))
+  }
+  box(o + (2.4, 7, 0), (.5, 1.4, .5), Hut(grain: .y, id: 3))
+  box(o + (-1.2, 1.6, -3), (.7, 1.5, .08), Door(grain: .y, id: 4))
+  box(o + (1.6, 2.3, -3), (.8, .7, .08), Window(grain: .x, id: 5))
+  for i in 0..14 {                                    // each puff rises for 4 s, then starts again
+    let k = (t / 4 + i / 14.0) % 1
+    let p = o + (2.4 + 9 * k * k, 8.6 + 13 * k, .6 * wander(k * 3, i))
+    powder(p, .5 + 2.2 * k, .9 * (1 - k), i, k)
+  }
+  for i in 0..5 { bird(i) at t + i * .7 }
+}
+
+material Ground 1 { ink = grass; traits = [.soft]; gap = 0 }
+material Tree   2 { ink = leaf;  traits = [.soft] }
+material Rock   3 { ink = stone; traits = [.soft, .local, .facets] }
+material Hut    4 { ink = wall;  traits = [.casts] }
+material Roof   5 { ink = stone; traits = [.casts] }
+material Door   6 { paint = leaf.half * rgb(.9, .8, 1) }
+material Window 7 { glow = true; paint = spot.luck > .1 ? rgb(1, .93, .55) : rgb(1, .84, .34) }
+
+shot "The hut on the hill" 8s {
+  let hill = height(0, 0)
+  camera = Camera(from: (-46 ~> 16, hill + (9 ~> 5), -62 ~> -40), to: (0, hill + 5, 0),
+    angle: 46° ~> 40°, shake: .2)
+  sun = (-.6, .45, -.5)
+  clouds = true; cloud_light = rgb(1, .99, .94); cloud_dark = rgb(.84, .92, 1)
+  shadow_size = 90
+}

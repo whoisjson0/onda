@@ -1,0 +1,342 @@
+// letters: words that belong to the painted picture.
+// A broad pen, held at one slant, goes along the skeletons of alphabet.onda. The pen is an ellipse, so what it touches
+// is known exactly: a stroke is as thick as the ellipse is across the way it goes.
+// Lengths up to `bits` are in heights of a capital, afterwards in metres.
+use wind
+
+// Pale paint, for all but a bright sky: a row of this name in a look of the film sets it
+export ink words_pale = pale_of(look.sun, look.sky[0], look.sky[2])
+  | pale_of(look.sun, look.sky[0], look.sky[2]) * rgb(.88, .87, 1)
+  | mix(pale_of(look.sun, look.sky[0], look.sky[2]) * rgb(.64, .58, .84), look.under, .12)
+// Dark paint, before a bright sky, and for the edge of pale words
+export ink words_dark = mix(look.sky[6] * .55, look.haze, .30) | mix(look.sky[6] * .5, look.under * .4, .4)
+  | mix(look.sky[6] * .36, look.under * .3, .4)
+// Which part of the line stands at the place
+export enum WordsSide { middle, left, right }
+
+// A stroke, or what lies between two of its corners
+struct Run { way: [vec2]; long: float; first: bool }
+// left, right: the air beside it, by height
+struct Sign { wide: float; runs: [Run]; left, right: [float] }
+// A run as it is to be drawn now; whole: how long it will be
+struct Bit { way: [vec2]; whole: float; letter, run: int; middle, wide, lift, foot: float }
+struct View { o, right, up, out: vec3; size, unit: float; pen: vec2; long: float; seed: int }
+struct Inks { lit, half, shade, edge: colour }
+
+let by_itself = rgb(-1, -1, -1)
+let slant = (cos(24°), sin(24°))                      // how the pen is held
+// the air beside a sign is measured from y -.34 up, each .12 high
+let bands = 13
+fn pale_of(sun_, low, high: colour) -> colour =
+  mix(mix(sun_, #FFFFFF, .35), low, .25 * smooth(.55, .25, bright(high)))
+fn bright(c: colour) -> float = .3 * c.r + .6 * c.g + .1 * c.b
+
+// ---- the pen: x half its length, y half its thickness
+// counters stay open
+fn pen_of(weight: float) -> vec2 = (.098 * weight, .054 * (1 + .55 * (weight - 1)))
+fn stretch(weight: float) -> float = 1 + .16 * (weight - 1)
+// from its middle to where it touches a line that faces along n
+fn reach(pen: vec2, n: vec2) -> vec2 {
+  let v = (-slant.y, slant.x); let a = dot(n, slant) * pen.x; let b = dot(n, v) * pen.y
+  return (slant * (a * pen.x) + v * (b * pen.y)) / max(hypot(a, b), 1e-6)
+}
+fn tip(pen: vec2, d: vec2) -> float =                 // from its middle to its rim, along d
+  1 / hypot(dot(d, slant) / pen.x, dot(d, (-slant.y, slant.x)) / pen.y)
+fn way_at(way: [vec2], i: int) -> vec2 {              // which way the stroke goes there
+  let last = way.count - 1; if last < 1 { return (0, -1) }
+  let round = last > 2 && len(way[0] - way[last]) < 1e-4
+  let a = i > 0 ? way[i] - way[i - 1] : round ? way[last] - way[last - 1] : way[1] - way[0]
+  let b = i < last ? way[i + 1] - way[i] : round ? way[1] - way[0] : way[last] - way[last - 1]
+  let d = norm(a) + norm(b); return len(d) < 1e-5 ? norm(a) : norm(d)
+}
+fn length_of(way: [vec2]) -> float = sum([i > 0 ? len(way[i] - way[i - 1]) : 0.0 for i in 0..way.count])
+
+// ---- from the skeletons to runs: soft between corners
+fn runs_of(stroke: [vec2]) -> [Run] {
+  var all: [Run] = []; var from = 0
+  for i in 0..stroke.count {
+    if i < stroke.count - 1 && stroke[i] != stroke[i + 1] { continue }
+    if i > from { let way = bent(stroke[from..i + 1]); all += [Run(way, length_of(way), from == 0)] }
+    from = i + 1
+  }
+  return all
+}
+fn bent(ps: [vec2]) -> [vec2] {
+  let last = ps.count - 1; let round = last > 2 && ps[0] == ps[last]
+  // the direction at each place: the nearer neighbour counts more
+  var ways: [vec2] = []
+  for p, i in ps {
+    let a = i > 0 ? p - ps[i - 1] : round ? p - ps[last - 1] : (0, 0)
+    let b = i < last ? ps[i + 1] - p : round ? ps[1] - p : (0, 0)
+    let la = len(a); let lb = len(b)
+    ways += [la == 0 ? b / lb : lb == 0 ? a / la : (a / la * lb + b / lb * la) / (la + lb)]
+  }
+  if last > 1 && !round {                             // the ends bend on as they come
+    let a = norm(ps[1] - ps[0]); ways[0] = norm(a * (2 * dot(a, ways[1])) - ways[1])
+    let b = norm(ps[last] - ps[last - 1])
+    ways[last] = norm(b * (2 * dot(b, ways[last - 1])) - ways[last - 1])
+  }
+  var out = [ps[0]]
+  for i in 0..last {
+    let l = len(ps[i + 1] - ps[i]); let n = last == 1 ? int(clamp(l / .12, 2, 9)) : int(clamp(l / .05, 2, 6))
+    for k in 1..=n {
+      let u = k / float(n); let v = u * u; let w = v * u
+      out += [ps[i] * (2 * w - 3 * v + 1) + ways[i] * (l * (w - 2 * v + u)) + ps[i + 1] * (3 * v - 2 * w)
+        + ways[i + 1] * (l * (w - v))]
+    }
+  }
+  return out
+}
+fn sign_of(wide: float, strokes: [[vec2]]) -> Sign {
+  var runs: [Run] = []; for s in strokes { runs += runs_of(s) }
+  var left = [1e6 for i in 0..bands]; var right = [1e6 for i in 0..bands]
+  for r in runs { for p in r.way {                    // the pen covers more than one band
+    for k in 0..bands {
+      let y = -.34 + .12 * (k + .5); if abs(p.y - y) > .11 { continue }
+      left[k] = min(left[k], p.x - .09); right[k] = min(right[k], wide - p.x - .09)
+    }
+  } }
+  return Sign(wide, runs, left, right)
+}
+let table = {                                         // every sign by its name, made once for the film
+  var all: [text: Sign] = [:]; var plain: [text: Drawn] = [:]
+  for list in [capitals, small, others] {
+    for d in list { all[d.name] = sign_of(d.wide, d.strokes); plain[d.name] = d }
+  }
+  for m in marks { for base, i in m.on {
+    let d = plain[base == "i" ? "ı" : base] else { continue }
+    let capital = i >= div(m.on.count, 2)
+    let o = (d.wide / 2 + (capital && !m.low && base != "I" ? .02 : 0), m.low ? 0 : capital ? 1 : .66)
+    let sign = sign_of(d.wide, d.strokes + [[p + o for p in s] for s in m.strokes])
+    all[m.gives[i]] = sign; all["{base}{m.loose}"] = sign
+  } }
+  for bar, i in slashed {
+    let d = plain[bar.name] else { continue }
+    all[i == 0 ? "ø" : "Ø"] = sign_of(d.wide, d.strokes + bar.strokes)
+  }
+  return all
+}
+
+// ---- the text
+// One by one; an accent that comes as a sign of its own joins its letter
+fn letters_of(s: text) -> [text] {
+  var all: [text] = []; let loose = [m.loose for m in marks]
+  for c in s { if c in loose && all.count > 0 { all[all.count - 1] += c } else { all += [c] } }
+  return all
+}
+fn named(name: text) -> Sign {
+  let sign = table[name] else { stop("words: there is no sign \"{name}\" in the library letters") }
+  return sign
+}
+// How far b begins behind the end of a: the same air for every pair
+fn gap_between(a, b: Sign) -> float {
+  var low = -.04; var high = .5
+  for turn in 0..12 {
+    let d = (low + high) / 2; var air = 0.0
+    var least = 9.0; var count = 0
+    for k in 0..bands {
+      if a.right[k] > 99 && b.left[k] > 99 { continue }                // neither of them is there
+      let gap = min(a.right[k], .5) + min(b.left[k], .5) + d; air += clamp(gap, -.1, .45); count += 1
+      least = min(least, a.right[k] + b.left[k] + d)
+      for j in [max(k - 1, 0), min(k + 1, bands - 1)] { least = min(least, a.right[k] + b.left[j] + d + .06) }
+    }
+    if air / max(count, 1) < .19 || least < .065 { low = d } else { high = d }
+  }
+  return high
+}
+struct Line { names: [text]; xs: [float]; wide: float }
+fn line_of(names: [text], weight: float) -> Line {
+  let k = stretch(weight); let more = .17 * (weight - 1)               // room for the thicker pen
+  var xs: [float] = []; var x = 0.0
+  var before = " "; var last = Sign(0, [], [], [])
+  for name in names {
+    if name == " " {
+      x += before == " " ? .3 : .68 + 1.6 * more; xs += [x]
+      before = name; continue
+    }
+    let sign = named(name); if before != " " { x += gap_between(last, sign) * k + more }
+    xs += [x]; x += sign.wide * k
+    before = name; last = sign
+  }
+  return Line(names, xs, x)
+}
+fn lines_of(s: text, weight: float) -> [Line] {
+  var all: [Line] = []; var names: [text] = []
+  for name in letters_of(s) {
+    if name == "\n" { all += [line_of(names, weight)]; names = [] } else { names += [name] }
+  }
+  return all + [line_of(names, weight)]
+}
+let pitch = 1.6                                       // from line to line
+// How wide a text will be, in metres
+export fn words_width(words: text, size: float, weight: float = 1) -> float =
+  size * (max([l.wide for l in lines_of(words, weight)]) + 2 * pen_of(weight).x)
+
+// ---- what is to be drawn now: the first `shown` of the way that the hand goes
+fn bits(s: text, side: WordsSide, shown, weight: float) -> [Bit] {
+  let lines = lines_of(s, weight); let pen = pen_of(weight); let wide = stretch(weight)
+  let edge = hypot(pen.x * slant.y, pen.y * slant.x)  // so that a capital with its thickness is 1 high
+  var all: [Bit] = []; var far = 0.0; var letter = 0
+  for l, n in lines {
+    let x0 = side == .left ? pen.x : side == .right ? -l.wide - pen.x : -l.wide / 2
+    let y0 = pitch * (lines.count - 1 - n)
+    for name, i in l.names {
+      if name == " " { continue }
+      let sign = named(name); let x = x0 + l.xs[i]; let middle = x + sign.wide * wide / 2
+      for r, k in sign.runs {
+        // the hand is lifted, and nothing is seen to grow meanwhile
+        let lift = r.first ? .30 : 0
+        let drawn = [(p.x * wide + x, edge + p.y * (1 - 2 * edge) + y0) for p in r.way]
+        all += [Bit(drawn, r.long, letter, k, middle, sign.wide * wide, lift, y0)]
+        far += r.long + lift
+      }
+      letter += 1
+    }
+  }
+  if shown >= 1 { return all }
+  let to = max(shown, 0) * far; var now: [Bit] = []; far = 0
+  for b in all {
+    far += b.lift; let left = to - far; far += b.whole
+    if left <= .01 { continue }
+    var part = b; if left < b.whole { part.way = begun(b.way, left / b.whole) }
+    now += [part]
+  }
+  return now
+}
+fn begun(way: [vec2], share: float) -> [vec2] {
+  let long = share * length_of(way); var out = [way[0]]; var far = 0.0
+  for i in 1..way.count {
+    let l = len(way[i] - way[i - 1])
+    if far + l >= long { return out + [mix(way[i - 1], way[i], clamp((long - far) / max(l, 1e-6), .02, 1))] }
+    far += l; out += [way[i]]
+  }
+  return out
+}
+
+// ---- where it stands
+fn level(v: vec3) -> vec3 = (v.x, 0, v.z)
+fn view_of(s: text, place, face: vec3, size, weight: float, flat: bool, seed: int) -> View {
+  let c = plan.cams[6]; var out = face; var up = (0, 1, 0)
+  if flat {                                           // lying: face says where the tops of the letters point
+    out = (0, 1, 0); up = level(face); if len(up) < 1e-4 { up = level(c.ahead) + level(c.up) }
+    up = norm(up)
+  } else {
+    if len(out) < 1e-4 { out = -level(c.ahead); if len(out) < .05 { out = -c.ahead } }
+    out = norm(out); if abs(out.y) > .98 { up = level(c.ahead) + level(c.up) }
+    up = norm(up - out * dot(up, out))
+  }
+  // metres of one pixel there
+  let far = max(dot(place - c.o, c.ahead), .01 * len(place - c.o)) / c.zoom
+  let wide = words_width(s, 1, weight); var tall = size
+  // by itself: half as wide as the picture, a fifth as high at most
+  if tall <= 0 {
+    let lines = lines_of(s, 1).count
+    tall = min(c.cx / wide, c.cy * .84 / (1 + pitch * (lines - 1)), c.cy * .4) * far
+  }
+  return View(place, cross(out, up), up, out, tall, far * c.cy / 540, pen_of(weight), wide, seed)
+}
+fn put(v: View, p: vec2, off: float) -> vec3 = v.o + (v.right * p.x + v.up * p.y + v.out * off) * v.size
+
+// ---- its colours. Pale or dark is chosen once a shot, by the sky behind, so that nothing turns over while one reads
+fn inks_of(v: View, tint: colour, sky_behind: bool) -> Inks {
+  let way = v.o + v.up * (.5 * v.size) - plan.cams[6].o
+  let dark = sky_behind && way.y > .02 * len(way) && (bright(sky_at(way)) at shot.length * .5) > .62
+  if tint.r < 0 {
+    // by night darker than the hills
+    let rim = words_dark.half * (1 - .55 * smooth(.4, .15, bright(look.sky[2])))
+    return dark ? Inks(words_dark.lit, words_dark.half, words_dark.shade, words_pale.lit)
+      : Inks(words_pale.lit, words_pale.half, words_pale.shade, rim)
+  }
+  return Inks(tint, mix(tint, look.haze, .22), mix(tint, look.under, .30),
+    bright(tint) > .42 ? words_dark.half : words_pale.lit)
+}
+fn id_of(s: text, seed: int) -> int = (hash(int(words_width(s, 1) * 1000), s.count, seed) & 4095) * 16
+
+// ---- the brush: a surface along the way of the pen, the hairs side by side
+material Paint (lit, half, shade: colour, size: float) {
+  traits = [.local, .noedge, .nocrease]; nib = 6
+  length = 11; gap = .12
+  haze = .5
+  paint = hairs(lit, half, shade, size)
+}
+material Rim (c: colour) {
+  traits = [.local, .noedge, .nocrease]; nib = 8
+  gap = 0; haze = .5; paint = c
+}
+// along the brush, some of them carry less
+fn hairs(lit, half, shade: colour, size: float) -> colour {
+  let k = noise(spot.local.x / (.035 * size) + 40, spot.local.y / (.55 * size), 183) + .25 * spot.luck
+  let c = k > .47 ? lit : k > .27 ? half : mix(half, shade, .45)
+  return spot.shadow ? mix(c, shade, .6) : c
+}
+// How a stroke goes with the wind. gone: of the whole text. The letters downwind leave first, so none flies through
+// another.
+struct Flight { k, lead: float; way: vec3; far, turn: float }
+fn flight_of(v: View, b: Bit, gone: float) -> Flight {
+  if gone <= 0 { return Flight(0, 1, (0, 0, 0), 0, 0) }
+  let blows = len(wind) > .1 ? norm(level(wind)) : v.right; let along = dot(blows, v.right)
+  let place = clamp(b.middle / max(v.long, .01) + .5, 0, 1)
+  let later = .55 * (along >= 0 ? 1 - place : place)
+  let k = clamp((gone - later - .13 * rnd(b.letter, b.run, 11 + v.seed)) / .32, 0, 1)
+  let goes = b.way[b.way.count - 1].x - b.way[0].x
+  let far = (5 + 4 * rnd(b.letter, b.run, 12 + v.seed)) * clamp(len(wind) / 6, .6, 2)
+  return Flight(k, goes * along >= 0 ? 1 : 0, blows, far, rnd(b.letter, b.run, 13 + v.seed))
+}
+fn brush(v: View, b: Bit, f: Flight, columns: int, wider, off: float, aside: vec2) -> [vec3] {
+  let last = b.way.count - 1; var all: [vec3] = []; let seed = v.seed + columns
+  let lean = 1.6° * (rnd(b.letter, v.seed, 7) - .5)    // no letter stands quite straight
+  let drop = .025 * (rnd(b.letter, v.seed, 8) - .5)
+  for row in 0..last + 3 {
+    let i = clamp(row - 1, 0, last); let d = way_at(b.way, i); let far = i / float(max(last, 1))
+    let cap = row == 0 ? -1 : row == last + 2 ? 1 : 0
+    // a stroke does not leave as a whole: the end that is downwind goes, and draws the rest behind it
+    let k = clamp(1.22 * f.k - .22 * abs(f.lead - far), 0, 1)
+    let press = (.90 + .16 * smooth(0, .25, far) - .10 * smooth(.6, 1, far))
+      * (.95 + .1 * noise(3 * far, b.run + 7 * b.letter, seed)) * (1 - k * k)
+    let side = reach(v.pen, (d.y, -d.x)) * press * wider; let end = tip(v.pen, d) * press * wider
+    let gone = f.way * (f.far * k * k)
+      + (0, (.4 + 1.6 * f.turn) * k * k + .30 * k * sin(7 * k + 6 * f.turn), 0)
+      + v.out * ((f.turn - .5) * 2 * k * k)
+    for j in 0..=columns {
+      let u = 2 * j / float(columns) - 1; var p = b.way[i] + side * u
+      if cap != 0 {                                   // the round of the brush, torn a little where it leaves
+        let torn = (cap > 0 ? .085 : .035) * press * (rnd(j, b.letter * 9 + b.run, seed) - .4)
+        p += d * (cap * end * sqrt(max(1 - u * u, 0)) + cap * torn)
+      }
+      p.y += drop; p += (b.foot - p.y, p.x - b.middle) * lean; all += [put(v, p + aside, off) + gone * v.size]
+    }
+  }
+  return all
+}
+fn marked(v: View, b: Bit, columns: int) -> [vec3] {  // where a hair of it is: across, along
+  var all: [vec3] = []; var far = 3.0 * b.letter + 1.7 * b.run
+  for row in 0..b.way.count + 2 {
+    let i = clamp(row - 1, 0, b.way.count - 1)
+    far += row == 0 ? 0 : i > 0 && row <= b.way.count ? len(b.way[i] - b.way[i - 1]) : .05
+    for j in 0..=columns { all += [(v.size * v.pen.x * (2 * j / float(columns) - 1), v.size * far, 0)] }
+  }
+  return all
+}
+// The dark stroke below is painted first and in haste: it never lies quite under the pale one
+fn stray(b: Bit, rim: float, seed: int) -> vec2 =
+  ((rnd(b.letter, b.run, 21 + seed) - .35) * .6 * rim, (rnd(b.letter, b.run, 22 + seed) - .75) * .6 * rim)
+fn wider_by(v: View, rim: float) -> float = 1 + rim / v.pen.y * .8
+
+// Painted words, upright in the air or on a wall. place: the middle of the foot of the last line; \n begins a new line
+export thing words(words: text, place: vec3, size: float = 0, shown: float = 1, gone: float = 0,
+  weight: float = 1, side: WordsSide = .middle, face: vec3 = (0, 0, 0), tint: colour = by_itself, seed: int = 0) {
+//   size: height of a capital in metres; 0: half as wide as the picture. shown: 0 to 1, how much is written; gone: 0 to
+//   1, the wind takes it, stroke by stroke. weight: 1.5 is bold. face: where it looks, else to the camera
+  if shown <= 0 || gone >= 1 { return }
+  let v = view_of(words, place, face, size, weight, false, seed); let c = inks_of(v, tint, true)
+  let id = id_of(words, seed); let rim = clamp(3 * v.unit / v.size, .03, .06)
+  for b in bits(words, side, shown, weight) {
+    let f = flight_of(v, b, gone); let near = v.size * (1.5 + (f.k > 0 ? 18 : 0))
+    if f.k >= 1 || !seen(put(v, b.way[0], 0), near) { continue }
+    let own = id + (b.letter & 15)
+    let under_it = brush(v, b, f, 5, wider_by(v, rim), .004 + .0006 * b.run, stray(b, rim, seed))
+    let above = brush(v, b, f, 8, 1, .02 + .004 * b.run, (0, 0))
+    mesh(5, under_it, Rim(c.edge, id: own, grain: .y), marked(v, b, 5))
+    mesh(8, above, Paint(c.lit, c.half, c.shade, v.size, id: own, grain: .y), marked(v, b, 8))
+  }
+}

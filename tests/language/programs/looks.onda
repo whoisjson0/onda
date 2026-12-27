@@ -1,0 +1,104 @@
+// looks.onda: who only looks at a text, a list or a struct with one in it gets no copy, and what a name
+// holds goes on at its last mention. No function in the C of this file calls copy_ or owned_: the programs
+// part of tests/language.sh asks for that. The other half is copied.onda.
+use system
+struct Bird { name: text; eggs: [int] = [] }
+var kept: [[int]] = [[1, 2], [3], [4, 5, 6]]
+var flock = [Bird("wren", [1, 2]), Bird("owl")]
+var noted = 0
+let words = ["one", "two", "three"]
+fn total(xs: [int]) -> int { var s = 0; for x in xs { s += x }; return s }
+fn long(s: text) -> int = s.count
+fn row(k: int) -> [int] = [k, k + 1]
+
+// ---- a let that looks at a place: nothing changes there while somebody needs it ----
+// = 15 3
+export fn a_row() { let r = kept[2]; print("{total(r)} {r.count}") }
+// = wren 2
+export fn a_struct() { let b = flock[0]; print("{b.name} {b.eggs.count}") }
+// = 3 3
+export fn a_let_of_a_let() {
+  let b = flock[0]; let eggs = b.eggs; let all = eggs
+  print("{total(all)} {total(eggs)}")
+}
+// = two
+export fn of_a_let_at_the_top() { let w = words[1]; print(w) }
+// = 7 1 2
+export fn changed_when_nobody_needs_it() {
+  let r = kept[0]; let n = r.count
+  kept[0] = [7]
+  print("{kept[0][0]} {kept[0].count} {n}")
+  kept[0] = [1, 2]
+}
+// = 3 5
+export fn something_else_changes() {
+  let r = kept[0]
+  flock[1].eggs = [5]; noted = total(flock[1].eggs)
+  print("{total(r)} {noted}")
+  flock[1].eggs = []
+}
+// = 3 4 5 6
+export fn the_new_value_is_ready_before_the_old_one_goes() {
+  let r = kept[1]
+  kept[1] = [r[0], 4, 5, 6]
+  print(join(["{x}" for x in kept[1]], " "))
+  kept[1] = [3]
+}
+// = 6
+export fn in_a_loop() { var n = 0; for k in 0..kept.count { let r = kept[k]; n += r.count }; print("{n}") }
+fn first_two(all: [[int]], k: int) -> int { let r = all[k]; return r[0] + r[1] }
+// = 9
+export fn of_a_parameter() { print("{first_two(kept, 2)}") }
+
+// ---- a choice, where one side is new ----
+// = 3 15 9
+export fn a_new_one_or_one_that_is_there() {
+  let yes = noted >= 0; let there = kept[2]
+  print("{total(yes ? kept[0] : row(4))} {total(yes ? there : row(4))} {total(!yes ? there : row(4))}")
+}
+// = 2 3
+export fn its_length_and_a_loop() {
+  let yes = noted >= 0; var n = 0
+  for x in yes ? kept[0] : row(4) { n += x }
+  print("{(yes ? kept[0] : row(4)).count} {n}")
+}
+// = owl 4 wren
+export fn a_text() {
+  let yes = noted >= 0; let name = flock[1].name
+  let n = long(yes ? "{"four"}" : name)
+  print("{(yes ? name : "a{noted}")} {n} {(yes ? flock[0].name : "b{noted}")}")
+}
+// = 15 6
+export fn a_let_of_a_choice() {
+  let yes = noted >= 0; let r = yes ? kept[2] : row(1)
+  print("{total(r)} {r[2]}")
+}
+
+// ---- a name where nothing is kept ----
+// = 5 true true owl-wren
+export fn an_argument_a_comparison_and_a_hole() {
+  let a = row(2); let s = "owl{""}"; let t = "wren{""}"
+  print("{total(a)} {2 in a} {s != t} {s}-{t}")
+}
+// = 2 owl
+export fn a_key_and_what_is_added() {
+  var ages: [text: int] = [:]; let s = "owl{""}"; ages[s] = 2
+  let n = ages[s] else { return }
+  var line = "{n} "; line += s
+  print(line)
+}
+
+// ---- the last mention of a name, where its value is kept: what it holds goes on ----
+// = 7 11 15 19 3
+export fn into_a_struct_a_list_and_a_var() {
+  let a = row(3); let b = row(5); let c = row(7); let d = row(9)
+  let bird = Bird("jay", a); var all = [b]; all += [c]; var more: [int] = []; more = d
+  print("{total(bird.eggs)} {total(all[0])} {total(all[1])} {total(more)} {total(given_back(1))}")
+}
+fn given_back(k: int) -> [int] { let all = row(k); return all }
+// = jay 7
+export fn under_another_name_and_out_of_a_choice() {
+  let s = "jay{""}"; let name = s; let eggs = row(3)
+  let bird = noted >= 0 ? Bird(name, eggs) : Bird("none")
+  print("{bird.name} {total(bird.eggs)}")
+}

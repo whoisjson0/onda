@@ -1,0 +1,59 @@
+ground {
+  size = 98304
+  fn height(x, z: float) -> float = -1.4 * noise(x / 240, z / 240, 1) * smooth(140, 600, hypot(x, z - 40))
+  fn lie(here: Ink) -> Lie = Lie(along: east, length: 3)
+}
+let glimmer = smooth(66, 71, t) * smooth(77.5, 75.5, t)
+fn mown(p: vec3) -> float {                         // 0 to 1: the short grass on our side of the house, where the wash hangs
+  let x = downwind(p); let z = aside(p); let rag = 1.6 * (noise(p.x / 2.3, p.z / 2.3, 17) - .5)
+  return smooth(1.2, -.4, max(abs(x - 6) - 12.5, abs(z + 6) - 13) + rag)
+}
+fn yard(p: vec3) -> float {                         // 0 to 1: bare earth round house, tree and mill
+  let x = downwind(p); let z = aside(p); let rag = 1.1 * (noise(p.x / 1.7, p.z / 1.7, 12) - .5)
+  let house = smooth(1.6, .2, max(abs(x - 3.4) - 9.4, max(z - 4.2, -8.6 - z)) + rag)
+  return max(house, max(smooth(3.4, 2.2, hypot(x - 19.2, z + .6) + rag), smooth(2.8, 1.4, hypot(x - foot_of_tree.x, z - foot_of_tree.y) + rag)))
+}
+let storm_run = runs * 1.12 * (wt < 22 ? wt : 22 + 4 * (1 - exp(-(wt - 22) / 4)))         // it stops with the wind
+fn wave_at(s, c, time: float) -> float {            // 0 to 1: light and dark that race through the field with the gusts
+  let x = since(s, c, time); let calm = .62 + mix(.25, .8, min(abs(breeze) / 8, 1)) * (.55 * noise((s - run_now) / 11, c / 26, 3) + .45 * noise((s - run_now) / 4, c / 11, 6) - .5); if x < 0 { return calm }
+  let run = s - storm_run
+  let long = noise(run / 17, c / 26 + .3 * wander(run / 40, 9), 4); let short = noise(run / 4.2, c / 9, 5)
+  return clamp(.62 * gusting(s, c, time) + 1.15 * (long - .5) + .75 * (short - .5) + .36, 0, 1)
+}
+fn lamp_on(p: vec3, luck: float) -> float {          // 0 to 1: what the two lit windows throw out on floor and field, wider and weaker away from them
+  let s = downwind(p); let c = aside(p); let q = -c - 3.6; let e = s - 5.2; var k = 0.0
+  if q > 0 && q < 16 { let wide = .75 + .30 * q; let x = abs(s - 3.2 - .12 * q) / wide; k = smooth(1.25, .75, x + .25 * luck) * exp(-q / 4.5) * (1 - .45 * smooth(.16, .06, x)) }
+  if e > 0 && e < 12 { let x = abs(c - .9) / (.45 + .28 * e); k = max(k, .8 * smooth(1.25, .75, x + .25 * luck) * exp(-e / 3)) }
+  return k * lamp * smooth(4, 4.8, light_now) * (luck > -.12 ? 1 : .3)
+}
+material Ground 1 { ink = wheat; traits = [.lifts]; gap = 0; nib = 9; length = 12; paint = field(); plain = true }
+fn field() -> colour {
+  let p = spot.p; let s = downwind(p); let c = aside(p)
+  let warm = rgb(.62, .40, .15) * lamp_on(p, spot.luck)
+  if yard(p) > .5 + .4 * spot.luck { return warm * .75 + mix(spot.luck > .1 ? soil.lit : soil.half, rain.lit, .28 * smooth(.5, .75, noise((s - runs * wt) / 5, c / 1.2, 13)) * raging) }
+  let w = wave_at(s, c, wt) * (1 - .3 * mown(p)) + .22 * spot.luck; let far = smooth(12, 30, spot.dist)
+  let dry = w > .74 ? wheat.lit * 1.15 : w > .54 ? wheat.lit : w > .36 ? wheat.half : wheat.shade
+  let strip = glimmer * smooth(700, 2600, spot.dist + 500 * spot.luck)          // its far edge still has the light under the cloud
+  let c1 = mix(spot.shadow ? mix(dry, wheat.shade, shadow_now) : dry, spot.luck > 0 ? rgb(.74, .68, .36) : rgb(.52, .50, .30), strip)
+  return mix(mix(c1, wheat.shade, .5), c1, far) + warm
+}
+let near_stalks = cells(.2, reach: 9, seed: 5)
+let more_stalks = cells(.42, reach: 50, seed: 6)
+thing stalk(q: Cell, thick: float) {
+  let p = (q.x, 0, q.z); let off = hypot(q.x - cam.o.x, q.z - cam.o.z)
+  if off < 1.3 || off > 60 || !seen(p + (0, .5, 0), 1.4) || yard(p) > .35 + .3 * rnd(q.a, q.b, 11) { return }
+  let r1 = rnd(q.a, q.b, 1); let r2 = rnd(q.a, q.b, 2); let r3 = rnd(q.a, q.b, 3)
+  let s = downwind(p); let c = aside(p); let x = since(s, c, wt); let g = gusting(s, c, wt); let w = wave_at(s, c, wt)
+  let tall = (.92 + .34 * r1) * (1 - .68 * mown(p)); let down = smooth(0, .22 + .1 * r2, x) * (.74 + .10 * r3 + .20 * g - .10 * (1 - w))
+  let whip = (.03 + .10 * down) * mix(.25, 1, raging) * sin(wt * (26 + 14 * r2) + 40 * r3)
+  let a = 88° * min(down, 1) + (x < 0 ? 4.4° * breeze * (.35 + 1.1 * w) : 0); let aim = east * (sin(a) + .10 * (r3 - .5)) + north * (whip + .22 * (r2 - .5) * (1 + down)) + (0, max(cos(a), .10 + .12 * r1) + .5 * abs(whip), 0)
+  let d = norm(aim); let knee = p + norm(d * .6 + (0, .55 * (1 - .75 * down), 0) + (0, .05, 0)) * tall * .5; let neck = knee + d * (tall * .5)
+  let tip = neck + norm(d + east * (.2 + .5 * down) - (0, .35 * (1 - down), 0)) * (.17 + .05 * down)
+  let c1 = w > .7 ? wheat.lit * 1.1 : w > .5 ? wheat.lit : w > .34 ? wheat.half : mix(wheat.half, wheat.shade, .8)
+  line(p, knee, .009 * thick, mix(c1, soil.half, .3 + .5 * r2)); line(knee, neck, .008 * thick, mix(c1, wheat.half, .3))
+  line(neck, tip, .034 * thick, raging > 0 && r3 > .84 ? mix(c1, rgb(.52, .56, .46), .7 * raging * smooth(12, 4, off)) : c1, Pen(min: 1.2, taper: true))
+}
+thing stalks() {
+  for q in near_stalks { stalk(q, 1) }
+  for q in more_stalks { if rnd(q.a, q.b, 9) < smooth(56, 16, q.near) { stalk(q, 1.5) } }
+}

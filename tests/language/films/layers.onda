@@ -1,0 +1,51 @@
+// What over reads of a picture with layers: distance_at, place_at and colour_at. The film stops with a message
+// if something is not right. Each shot lies wholly in one layer, the powder less than 1 cm to 60 m away.
+film "Layers" {
+  powder_ink = snow; haze_range = Haze(near: 1000, far: 2000, most: 0)
+  camera = Camera(from: (0, 50, 0), to: (0, 50, 10), angle: 60°)
+}
+ink snow
+look day {
+  snow 1 1 1 | .6 .7 .9 | .3 .4 .7
+  sky .4 .6 .9 | .4 .6 .9 | .4 .6 .9 | .4 .6 .9 | .4 .6 .9 | .4 .6 .9 | .4 .6 .9
+  sun 1 1 1; haze .4 .6 .9; under .5 .5 .5
+}
+material Board { ink = snow; traits = [.ownlight, .even]; paint = rgb(1, 0, 0) }
+dial which: int = 0
+fn sure(good: bool, what: text) { if !good { stop("wrong in layer {which}: {what}") } }
+shot "Lowest" 1s { which = -2 }
+shot "Low" 1s { which = -1 }
+shot "Middle" 1s { which = 0 }
+shot "High" 1s { which = 1 }
+shot "Highest" 1s { which = 2 }
+world {
+  layer which {
+    if t < .5 {
+      for i in 0..40 { powder((1.9, 50, 1.45), 2, density: 1, seed: i) }
+      powder((-30, 50, 60), 8, density: 1, seed: 7)
+    } else {
+      quad((-30, 40, 20), (0, 40, 20), (0, 60, 20), (-30, 60, 20), (0, 0, -1), Board())
+      layer -which { quad((0, 40, 3000), (4000, 40, 3000), (4000, 900, 3000), (0, 900, 3000), (0, 0, -1), Board()) }
+    }
+  }
+}
+over {
+  if t < .5 {
+    var seen = 0
+    for y in 0..picture.h {
+      for x in 0..picture.w {
+        let far = distance_at(x, y)
+        if far < 1e8 && y < div(picture.h, 2) {
+          seen += 1; sure(far > 0 && far < 100, "powder {far} m away at {x},{y}")
+        }
+      }
+    }
+    sure(seen > 100, "only {seen} points of powder")
+  } else {
+    let x = div(picture.w, 4); let y = div(picture.h, 3); let u = div(picture.w * 3, 4)
+    sure(abs(distance_at(x, y) - 20) < .01, "the board is {distance_at(x, y)} m away")
+    sure(abs(distance_at(u, y) - 3000) < 1, "the far one is {distance_at(u, y)} m away")
+    sure(abs(place_at(x, y).z - 20) < .01 && abs(place_at(u, y).z - 3000) < 1, "place_at")
+    sure(colour_at(x, y).r > .5 && colour_at(x, y).g < .5, "the board has the colour {colour_at(x, y)}")
+  }
+}

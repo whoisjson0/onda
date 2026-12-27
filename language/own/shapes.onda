@@ -1,0 +1,457 @@
+// shapes.onda: what the engine offers beside its C, written in Onda itself. A film sees what says export.
+
+// ---- round things
+export thing revolve(centre: vec3, profile: [vec2], part: Part, sides: int = 24, axis: vec3 = (0, 1, 0),
+  unrolled: bool = false) {
+//   turns an outline round axis: towers, cones, bowls, balloons. profile: points (radius, height) from one
+//   end to the other; between them it is smooth, and a point written twice makes an edge. spot.local: the
+//   place from centre, before axis. unrolled: as if the skin lay flat: (metres round, metres along the
+//   outline, the radius that counts for the metres round), so x / z is the angle: 0° at x, 90° at z. Then the
+//   strokes of a .local material run round it, with grain: .y from end to end; those of a .soft one slant
+  let up = norm(axis); let right = abs(up.y) > .999 ? (1, 0, 0) : norm(cross((0, 1, 0), up))
+  let front = cross(right, up); let points = unrolled ? with_halves(profile) : profile
+  let last = points.count - 1; if last < 1 { return }
+  let widest = unrolled ? max([p.x for p in points]) : 0; var far = 0.0
+  for i in 0..last {
+    let p = points[i]; let q = points[i + 1]
+    if p == q { continue }
+    let here = outward(p, q)                      // which way this piece of the outline faces
+    let low = i > 0 && points[i - 1] != p ? norm(here + outward(points[i - 1], p)) : here
+    let high = i + 1 < last && points[i + 2] != q ? norm(here + outward(q, points[i + 2])) : here
+    let to = far + len(q - p)
+    for k in 0..sides {
+      let a = 360° * k / sides; let b = 360° * ((k + 1) % sides) / sides
+      let ps = [(cos(a) * p.x, p.y, sin(a) * p.x), (cos(b) * p.x, p.y, sin(b) * p.x),
+        (cos(b) * q.x, q.y, sin(b) * q.x), (cos(a) * q.x, q.y, sin(a) * q.x)]
+      let ns = [(cos(a) * low.x, low.y, sin(a) * low.x), (cos(b) * low.x, low.y, sin(b) * low.x),
+        (cos(b) * high.x, high.y, sin(b) * high.x), (cos(a) * high.x, high.y, sin(a) * high.x)]
+      let c = [centre + right * v.x + up * v.y + front * v.z for v in ps]
+      let n = [right * v.x + up * v.y + front * v.z for v in ns]
+      let ls = unrolled ? on_the_skin(p.x, q.x, a, a + 360° / sides, far, to, widest) : ps
+      if p.x > 0 { tri(c[0], c[1], c[2], n[0], n[1], n[2], ls[0], ls[1], ls[2], part) }
+      if q.x > 0 { tri(c[0], c[2], c[3], n[0], n[2], n[3], ls[0], ls[2], ls[3], part) }
+    }
+    far = to
+  }
+}
+fn on_the_skin(r, s, a, b, far, to, widest: float) -> [vec3; 4] {      // one side, from radius r to s
+  // Strokes from end to end would crowd where the body gets narrow. So the metres round it count for a radius
+  // that is halved each time the body is half as wide: there every second stroke ends
+  let large = max(r, s); let mean = (large + max(r + s - large, large / 2)) / 2
+  let wide = widest * exp2(-round(log2(widest / mean))); let middle = (a + b) / 2
+  // at a point on the axis each side has a middle of its own
+  let low = r > 0 ? (a, b) : (middle, middle); let high = s > 0 ? (a, b) : (middle, middle)
+  return [(low.x * wide, far, wide), (low.y * wide, far, wide),
+    (high.y * wide, to, wide), (high.x * wide, to, wide)]
+}
+fn with_halves(profile: [vec2]) -> [vec2] {       // the profile, and where it has become half as wide
+  var all: [vec2] = []
+  for q, i in profile {
+    let p = profile[max(i - 1, 0)]; let large = max(p.x, q.x); var between: [vec2] = []
+    for k in [.5, .25, .125, .0625] {
+      let half = k * large; if half < 1.02 * min(p.x, q.x) || half <= 0 { break }
+      let place = mix(p, q, (half - p.x) / (q.x - p.x))
+      between = p.x > q.x ? between + [place] : [place] + between
+    }
+    all += between + [q]
+  }
+  return all
+}
+fn outward(p, q: vec2) -> vec2 = norm((q.y - p.y, p.x - q.x))
+
+// ---- a value that goes through several stops
+export enum Between { smooth, eased, straight }
+export enum Ends { resting, running }
+export struct Key2 { x: float; to: vec2 }           // a stop whose value is no number: written (x, (0, 1, 0))
+export struct Key3 { x: float; to: vec3 }
+export struct KeyColour { x: float; to: colour }    // (x, day.haze)
+export fn keys(x: float, stops: [vec2], every: float = 0, way: Between = .smooth,
+  ends: Ends = .resting) -> float {
+//   stops: pairs (x, value) in the order of x; before the first and after the last it stays as it is, and two
+//   at one x are a jump. A value is a number, or a vector or a colour: of these each part goes by itself.
+//   every: after so much x it begins again, for loops, without a kink. way: .smooth glides through the stops,
+//   never beyond one; it rests where it turns round, at both ends, and between two of the same value. .eased
+//   rests at every stop. .straight goes evenly from one to the next. ends: .running comes in and leaves at
+//   the pace of the first and the last stretch, and goes on like that outside; .eased rests there, too
+  if stops.count == 0 { return 0 }
+  let loops = every > 0; let last = stops.count - 1
+  // a last stop that lies where the next round begins is the first one again
+  let n = loops && last > 0 && stops[last] == (stops[0].x + every, stops[0].y) ? last : last + 1
+  var now = loops ? stops[0].x + (x - stops[0].x) % every : x
+  if loops && now >= stops[0].x + every { now = stops[0].x }           // the sum was rounded up
+  var i = 0                                       // the first stop after now
+  while i < n && now >= stops[i].x { i += 1 }
+  if !loops && (i == 0 || i == n) {
+    let end = stops[i == 0 ? 0 : last]
+    if ends == .resting || way == .eased || n < 2 { return end.y }
+    let from = stops[i == 0 ? 0 : last - 1]; let to = stops[i == 0 ? 1 : last]
+    return to.x > from.x ? end.y + (now - end.x) * (to.y - from.y) / (to.x - from.x) : end.y
+  }
+  let near = [stops[loops ? (i + k) % n : clamp(i + k, 0, last)]
+    + (loops ? div(i + k, n) * every : 0, 0) for k in [-2, -1, 0, 1]]
+  let h = near[2].x - near[1].x; let u = (now - near[1].x) / h; let v = 1 - u
+  if way == .straight { return mix(near[1].y, near[2].y, u) }
+  let soft = mix(near[1].y, near[2].y, u * u * (3 - 2 * u))
+  if way == .eased { return soft }
+  let rise = [near[k + 1].x > near[k].x ? (near[k + 1].y - near[k].y) / (near[k + 1].x - near[k].x) : 0
+    for k in 0..3]
+  let pace = [rise[k] * rise[k + 1] > 0 ? 2 * rise[k] * rise[k + 1] / (rise[k] + rise[k + 1]) : 0
+    for k in 0..2]                                // how fast it passes the stops before and after now
+  let runs = ends == .running && !loops
+  let first = runs && i == 1 ? rise[1] : pace[0]; let second = runs && i == n - 1 ? rise[1] : pace[1]
+  return soft + h * u * v * (first * v - second * u)
+}
+fn keys_2(x: float, stops: [Key2], every: float = 0, way: Between = .smooth, ends: Ends = .resting) -> vec2 =
+  (keys(x, [(s.x, s.to.x) for s in stops], every, way, ends),
+    keys(x, [(s.x, s.to.y) for s in stops], every, way, ends))
+fn keys_3(x: float, stops: [Key3], every: float = 0, way: Between = .smooth, ends: Ends = .resting) -> vec3 =
+  (keys(x, [(s.x, s.to.x) for s in stops], every, way, ends),
+    keys(x, [(s.x, s.to.y) for s in stops], every, way, ends),
+    keys(x, [(s.x, s.to.z) for s in stops], every, way, ends))
+fn keys_colour(x: float, stops: [KeyColour], every: float = 0, way: Between = .smooth,
+  ends: Ends = .resting) -> colour =
+  rgb(keys(x, [(s.x, s.to.r) for s in stops], every, way, ends),
+    keys(x, [(s.x, s.to.g) for s in stops], every, way, ends),
+    keys(x, [(s.x, s.to.b) for s in stops], every, way, ends))
+
+// ---- strokes that bend (flow = Course(...))
+export fn mid_row(across, width: float) -> float = (floor(across / width) + .5) * width
+//   the middle of the row of strokes that this place lies in
+
+// ---- the sky as a paint can use it: water, wet sand, windows
+export fn sky_at(way: vec3) -> colour {
+//   its colour in this direction, of any length: without strokes, clouds, sun and stars; below the horizon
+//   that of the lowest band
+  let tops = [.035, .085, .16, .27, .42, .62]     // where the bands end, as in engine/both/sky.onda
+  let high = asin(clamp(norm(way).y, -1, 1))
+  var band = 0
+  while band < 6 && high > tops[band] { band += 1 }
+  return sky[band]
+}
+
+// ---- between the world and the picture
+export fn to_picture(p: vec3) -> vec3 {
+//   where p stands in the picture: x, y in pixels, z metres ahead; behind the camera z is below 0
+  let q = to_camera(p); let z = abs(q.z) < 1e-6 ? 1e-6 : q.z
+  return (cam.cx + q.x / z * cam.zoom, cam.cy - q.y / z * cam.zoom, q.z)
+}
+export fn ray_at(x, y: int) -> vec3 {                    // from the camera through a pixel, 1 metre deep:
+//   cam.o + ray_at(x, y) * distance_at(x, y) is the place that is seen there
+  return cam.ahead + cam.right * ((x + .5 - cam.cx) / cam.zoom) - cam.up * ((y + .5 - cam.cy) / cam.zoom)
+}
+export fn place_at(x, y: int) -> vec3 = cam.o + ray_at(x, y) * distance_at(x, y)              // that place
+
+fn no_height(x, z: float) -> float = 0            // what height gives a library if the film has no ground
+fn no_kind(p, n: vec3) -> Ink                     // and kind, if the film has none: the ink of material 1
+
+// ---- skins, bands and plates
+thing check_points(shape: text, points: [vec3], wide: int)             // tells of those that are no numbers
+export thing skin(rows, columns: int, point: fn(int, int) -> vec3, part: Part,
+  mark: fn(int, int) -> vec3 = unmarked) {
+//   a surface through the places point(row, column), from 0 to rows and from 0 to columns: clouds, sails,
+//   fish, water that falls. It is smooth; two rows or two columns in the same place make an edge. The last
+//   column may lie on the first, the last row on the first row, and the first or last row in a single point.
+//   mark(row, column) is spot.local there; without it that is the place in the world. So a .local skin that
+//   moves needs one, else it slides through its strokes
+  let wide = columns + 1; let all = (rows + 1) * wide
+  if rows < 1 || columns < 1 { return }
+  let points = [point(div(n, wide), n % wide) for n in 0..all]
+  check_points("skin", points, wide)
+  mesh(columns, points, part,
+    mark(0, 0) == unmarked(0, 0) ? [] : [mark(div(n, wide), n % wide) for n in 0..all])
+}
+export thing mesh(columns: int, points: [vec3], part: Part, marks: [vec3] = []) {
+//   the same from a list: row after row, columns + 1 places in each. For places that take long to work out,
+//   or that need more than a row and a column. marks: as many, for spot.local
+  if columns < 1 { return }
+  let ps = points; let wide = columns + 1; let rows = div(ps.count, wide) - 1; let own = marks.count > 0
+  if ps.count % wide > 0 { stop("mesh, {columns} columns: {ps.count} places do not make rows of {wide}") }
+  if own && marks.count != ps.count { stop("mesh: {marks.count} marks for {ps.count} places") }
+  if rows < 1 { return }
+  check_points("mesh", ps, wide)
+  let faces = [face_of(ps, n + div(n, columns), wide) for n in 0..rows * columns]
+  let round_a_row = sides_meet(ps, columns, wide, rows + 1, 1)         // the last column lies on the first
+  let round_a_column = sides_meet(ps, rows * wide, 1, wide, wide)
+  var middle = (0, 0, 0); for p in ps { middle += p / ps.count }
+  let volume = sum([dot(ps[n + div(n, columns)] - middle, face) for face, n in faces])
+  let out = volume < 0 && (round_a_row || round_a_column) ? -1 : 1     // a closed body looks outwards
+  let first = is_tip(ps, 0, 1, wide); let last = is_tip(ps, rows, rows - 1, wide)
+  let ns = [norm(faces_round(faces, div(n, wide), n % wide, rows, columns, round_a_column, round_a_row,
+    n < wide && first || n >= rows * wide && last)) * out for n in 0..(rows + 1) * wide]
+  for n in 0..rows * columns {
+    let a = n + div(n, columns); let b = a + 1; let c = b + wide; let d = a + wide
+    for k in [b, d] {                             // two triangles, but none without a surface
+      if ps[a] == ps[k] || ps[k] == ps[c] { continue }
+      let i = k == b ? b : c; let j = k == b ? c : d
+      tri(ps[a], ps[i], ps[j], ns[a], ns[i], ns[j], own ? marks[a] : ps[a], own ? marks[i] : ps[i],
+        own ? marks[j] : ps[j], part)
+    }
+  }
+}
+fn unmarked(row, column: int) -> vec3 = (1e30, 0, 0)
+fn face_of(ps: [vec3], a, wide: int) -> vec3 =    // where the field at a looks, as long as it is large
+  cross(ps[a + wide + 1] - ps[a], ps[a + 1] - ps[a + wide])
+fn sides_meet(ps: [vec3], far, step, count, next: int) -> bool {       // does one side lie on the other?
+  for k in 0..count {
+    let p = ps[k * step]
+    if len(ps[k * step + far] - p) > .001 * len(ps[k * step + next] - p) { return false }
+  }
+  return true
+}
+fn row_length(ps: [vec3], row, wide: int) -> float =
+  sum([len(ps[row * wide + k + 1] - ps[row * wide + k]) for k in 0..wide - 1])
+fn is_tip(ps: [vec3], row, next, wide: int) -> bool =                  // is this row a single point?
+  row_length(ps, row, wide) < .001 * row_length(ps, next, wide)
+fn faces_round(faces: [vec3], row, column, rows, columns: int,
+  round_a_column, round_a_row, tip: bool) -> vec3 {
+//   the fields round a corner together: large ones count more
+  var all = (0, 0, 0)
+  for a in row - 1..row + 1 { for b in (tip ? 0 : column - 1)..(tip ? columns : column + 1) {
+    let i = round_a_column ? a % rows : a; let k = round_a_row ? b % columns : b
+    if i in 0..rows && k in 0..columns { all += faces[i * columns + k] }
+  } }
+  return all
+}
+
+export thing ribbon(way: [vec3], wide: float, part: Part, up: vec3 = (0, 1, 0), stands: bool = false,
+  run: float = 0) {
+//   a band along a way: roads, rivers, sashes. up: the side it shows; or, if it stands like a fence, where
+//   its width goes. A way that goes straight up or down from end to end has no upper side: it shows its
+//   front, as with up: (0, 0, -1). spot.local is (metres across, from the middle to the right or up, metres
+//   along - run, 0). So with grain: .y the strokes of a .local material follow every bend, and run: 2 * t
+//   moves them on, 2 m a second
+  check_points("ribbon", way, 0)
+  let last = way.count - 1
+  let ends_meet = last > 1 && len(way[last] - way[0]) < .001 * len(way[1] - way[0])
+  var side = stands ? norm(up) : first_side(way, up); var before = Rung(); var far = 0.0
+  for p, i in way {
+    let come = i > 0 ? p - way[i - 1] : ends_meet ? p - way[last - 1] : (0, 0, 0)
+    let go = i < last ? way[i + 1] - p : ends_meet ? way[1] - p : (0, 0, 0)
+    let s = to_its_right(up, come); let u = to_its_right(up, go)
+    let level = !stands && s + u != (0, 0, 0); if level { side = norm(s + u) }     // else the side stays
+    let n = norm(cross(norm(come) + norm(go), side)); far += i > 0 ? len(come) : 0
+    // in a bend the rung is longer, so that the band stays as wide before and after it
+    let half = side * (wide / 2 / (level ? clamp(max(dot(side, s), dot(side, u)), .5, 1) : 1))
+    let now = Rung(p - half, p + half, n, far - run)
+    if i > 0 && come != (0, 0, 0) {
+      let a = (-wide / 2, before.far, 0); let b = (wide / 2, before.far, 0)
+      let c = (wide / 2, now.far, 0); let d = (-wide / 2, now.far, 0)
+      tri(before.left, before.right, now.right, before.n, before.n, n, a, b, c, part)
+      tri(before.left, now.right, now.left, before.n, n, n, a, c, d, part)
+    }
+    before = now
+  }
+}
+struct Rung { left, right, n: vec3 = (0, 0, 0); far: float = 0 }
+fn to_its_right(up, way: vec3) -> vec3 {          // nothing if it goes straight along up
+  let s = cross(up, way); return len(s) > .001 * len(up) * len(way) ? norm(s) : (0, 0, 0)
+}
+fn first_side(way: [vec3], up: vec3) -> vec3 {    // of the first piece that does not go straight along up
+  let front = abs(norm(up).z) < .9 ? (0, 0, -1) : (0, 1, 0)            // for a way that has none
+  for shown in [up, front] {
+    for p, i in way { let s = to_its_right(shown, p - way[max(i - 1, 0)]); if s != (0, 0, 0) { return s } }
+  }
+  return front
+}
+
+export thing plate(centre: vec3, outline: [vec2], low, high: float, part, edge: Part, bevel: float = 0,
+  holes: [[vec2]] = [], turn: float = 0, axis: vec3 = (0, 1, 0)) {
+//   a flat piece cut out along an outline, from low to high over centre: wheels, levers, signs, leaves.
+//   outline and each of the holes: corners (x, z), one after the other, either way round; it may be hollow,
+//   but must not cross itself. A hole lies inside the outline and touches neither that nor another hole.
+//   Where a rim bends by less than 45° it is round. part: for the flat faces, edge: for the sides and the
+//   bevel, which gets narrower where there is no room for it. turn: as for lump. axis: where the upper face
+//   looks; with (0, 0, -1) it stands upright, and the outline is (to the right, up). spot.local: the place
+//   before turn and axis
+  let up = norm(axis); let ahead = abs(up.y) > .999 ? (0, 0, 1) : norm((0, 1, 0) - up * up.y)
+  let right = cross(up, ahead); let c = cos(turn); let s = sin(turn)
+  let stand = Stand(centre, right * c - ahead * s, up, ahead * c + right * s)
+  let lower = min(low, high); let upper = max(low, high); let b = clamp(bevel, 0, (upper - lower) / 2)
+  var rims = [wound_rim(outline, true)]; if rims[0].count < 3 { return }
+  for hole in holes { let rim = wound_rim(hole, false); if rim.count > 2 { rims += [rim] } }
+  let cut = cut_plate(rims, b)
+  for of in cut.faces {
+    for side in [1, -1] {
+      let y = side > 0 ? upper : lower; let n = (0, side, 0)
+      stood_tri(stand, (of[0].x, y, of[0].y), (of[1].x, y, of[1].y), (of[2].x, y, of[2].y), n, n, n, part)
+    }
+  }
+  for rim, r in rims {
+    let n = rim.count; let top = cut.rims[r]
+    let ways = [outward(rim[i], rim[(i + 1) % n]) for i in 0..n]
+    for w, i in ways {
+      let k = (i + 1) % n; let from = side_end(ways[(i + n - 1) % n], w); let to = side_end(ways[k], w)
+      side_strip(stand, rim[i], rim[k], lower + b, rim[i], rim[k], upper - b, from, to, 0, edge)
+      if b > 0 {
+        side_strip(stand, rim[i], rim[k], upper - b, top[i], top[k], upper, from, to, 1, edge)
+        side_strip(stand, rim[i], rim[k], lower + b, top[i], top[k], lower, from, to, -1, edge)
+      }
+    }
+  }
+}
+struct Stand { o, right, up, ahead: vec3 }
+fn stood(s: Stand, p: vec3) -> vec3 = s.right * p.x + s.up * p.y + s.ahead * p.z
+thing stood_tri(s: Stand, a, b, c, na, nb, nc: vec3, part: Part) {
+  tri(s.o + stood(s, a), s.o + stood(s, b), s.o + stood(s, c), stood(s, na), stood(s, nb), stood(s, nc),
+    a, b, c, part)
+}
+thing side_strip(s: Stand, a, b: vec2, low: float, c, d: vec2, high: float, from, to: vec2, up: float,
+  part: Part) {                                   // from a to b, and up to c and d. up: 1 looks half upwards
+  let n = norm((from.x, up, from.y)); let m = norm((to.x, up, to.y))
+  let p = (a.x, low, a.y); let q = (b.x, low, b.y); let r = (d.x, high, d.y); let u = (c.x, high, c.y)
+  stood_tri(s, p, q, r, n, m, m, part); stood_tri(s, p, r, u, n, m, n, part)
+}
+fn side_end(there, here: vec2) -> vec2 =          // where a side looks at its end towards another
+  dot(there, here) > .7 ? norm(there + here) : here
+
+// ---- outlines
+export fn both_sides(half: [vec2]) -> [vec2] {   // an outline goes on: back again on the other side of x = 0
+  var all = half
+  for i in 0..half.count { let p = half[half.count - 1 - i]; if p.x != 0 { all += [(-p.x, p.y)] } }
+  return all
+}
+fn turn_left(a, b, c: vec2) -> float = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+fn area_twice(rim: [vec2]) -> float =             // below 0 if it goes round the other way
+  sum([turn_left(rim[0], p, rim[(i + 1) % rim.count]) for p, i in rim])
+fn wound_rim(rim: [vec2], outside: bool) -> [vec2] {                   // the material on its left
+  if rim.count == 0 { return [] }
+  let hair = 1e-5 * max([len(p - rim[0]) for p in rim]); var all = [rim[0]]            // no corner twice
+  for p in rim { if len(p - all[all.count - 1]) > hair { all += [p] } }
+  if all.count > 1 && len(all[0] - all[all.count - 1]) <= hair { all = all[0..all.count - 1] }
+  if (area_twice(all) > 0) == outside { return all }
+  return [all[all.count - 1 - i] for i in 0..all.count]
+}
+struct CutPlate { rims: [[vec2]]; faces: [[vec2; 3]] }                 // the rims moved in by the bevel
+fn cut_plate(rims: [[vec2]], bevel: float) -> CutPlate {
+  var all = [inset_rim(rim, bevel) for rim in rims]; var faces = cut_rims(all); var by = bevel
+  while by > bevel / 99 {
+    let covered = sum([turn_left(f[0], f[1], f[2]) for f in faces])
+    if covered <= 1.001 * sum([area_twice(rim) for rim in all]) { break }          // else some rims cross
+    all = squeezed_rims(rims, by); faces = cut_rims(all); by /= 2
+  }
+  return CutPlate(all, faces)
+}
+fn ways_in(rim: [vec2]) -> [vec2] {               // where each corner goes if all sides move in by 1
+  let n = rim.count; let ways = [outward(rim[i], rim[(i + 1) % n]) for i in 0..n]
+  return [(ways[(i + n - 1) % n] + ways[i]) / -max(1 + dot(ways[(i + n - 1) % n], ways[i]), .3) for i in 0..n]
+}
+fn inset_rim(rim: [vec2], by: float) -> [vec2] {
+  let to = ways_in(rim); return [p + to[i] * by for p, i in rim]
+}
+fn squeezed_rims(rims: [[vec2]], by: float) -> [[vec2]] {
+//   the same where the material is too thin for it: each corner goes only until it meets a side that comes
+//   towards it, or until its own side has no length left; and there a little less
+  var ps: [vec2] = []; var to: [vec2] = []; var next: [int] = []
+  for rim in rims {
+    next += [ps.count + (i + 1) % rim.count for i in 0..rim.count]; ps += rim; to += ways_in(rim)
+  }
+  var room = [by for _ in ps]
+  for a, i in ps {
+    let k = next[i]; let b = ps[k]; let side = b - a; let out = outward(a, b)
+    let less = dot(to[i] - to[k], side); if less > 0 { keep_room(&room, i, k, i, dot(side, side) / less) }
+    for p, j in ps {
+      let deep = dot(a - p, out); let near = 1 + dot(to[j], out)
+      if j == i || j == k || deep <= 0 || deep >= by * near { continue }
+      let t = deep / near; let q = p + to[j] * t; let c = a + to[i] * t; let d = b + to[k] * t
+      let hair = -.01 * dot(d - c, d - c)         // a corner that runs into a corner
+      if dot(q - c, d - c) >= hair && dot(q - d, c - d) >= hair { keep_room(&room, i, k, j, t) }
+    }
+  }
+  var all: [[vec2]] = []; var first = 0
+  for rim in rims { all += [[p + to[first + i] * room[first + i] for p, i in rim]]; first += rim.count }
+  return all
+}
+fn keep_room(var room: [float], i, j, k: int, most: float) {
+  for n in [i, j, k] { room[n] = min(room[n], .9 * most) }
+}
+fn cut_rims(rims: [[vec2]]) -> [[vec2; 3]] {      // the outline and its holes into triangles, ear after ear
+  var ring = rims[0]; let rights = [max([p.x for p in rim]) for rim in rims]
+  var done = [i == 0 for i in 0..rims.count]
+  for _ in 1..rims.count {                        // the hole farthest to the right first
+    var next = 0
+    for x, i in rights { if !done[i] && (next == 0 || x > rights[next]) { next = i } }
+    ring = with_hole(ring, rims[next]); done[next] = true
+  }
+  let n = ring.count
+  var before = [(i + n - 1) % n for i in 0..n]; var after = [(i + 1) % n for i in 0..n]
+  var hollow: [vec2] = []                         // only such corners can lie in an ear
+  for p, i in ring { if turn_left(ring[before[i]], p, ring[after[i]]) <= 0 { hollow += [p] } }
+  var out: [[vec2; 3]] = []; var i = 0; var left = n; var misses = 0
+  while left > 2 {
+    let a = ring[before[i]]; let b = ring[i]; let c = ring[after[i]]; let turn = turn_left(a, b, c)
+    // The second time round also ears that a corner just touches. Then any corner goes: what is left has no
+    // surface, or the outline crosses itself
+    let tries = div(misses, left)
+    if tries > 1 || (turn > 0 && is_ear(a, b, c, hollow, tries == 0 ? 1e-5 : 0)) {
+      if turn > 0 { out += [[a, b, c]] }
+      after[before[i]] = after[i]; before[after[i]] = before[i]
+      left -= 1; misses = 0; i = before[i]
+    } else { misses += 1; i = after[i] }
+  }
+  return out
+}
+fn is_ear(a, b, c: vec2, hollow: [vec2], close: float) -> bool {
+  let low = (min(a.x, b.x, c.x), min(a.y, b.y, c.y)); let high = (max(a.x, b.x, c.x), max(a.y, b.y, c.y))
+  for p in hollow {
+    if p.x < low.x || p.x > high.x || p.y < low.y || p.y > high.y || p == a || p == b || p == c { continue }
+    if turn_left(a, b, p) > 0 && turn_left(b, c, p) > 0 && turn_left(c, a, p) >= -close * dot(c - a, c - a) {
+      return false
+    }
+  }
+  return true
+}
+fn with_hole(ring, hole: [vec2]) -> [vec2] {      // one outline: a cut leads to the hole and back
+  var m = 0; for p, i in hole { if p.x > hole[m].x { m = i } }
+  // what it sees to its right: a side, and the farther corner of it. Material ends only where one goes up
+  let eye = hole[m]; var x = 1e30; var seen = 0
+  for p, i in ring {
+    let k = (i + 1) % ring.count; let q = ring[k]
+    if p.y <= eye.y && q.y > eye.y {
+      let here = mix(p.x, q.x, (eye.y - p.y) / (q.y - p.y))
+      if here >= eye.x && here < x { x = here; seen = p.x > q.x ? i : k }
+    }
+  }
+  let corner = ring[seen]; let hit = (x, eye.y); var least = 1e30
+  for p, i in ring {                              // corners that stand before it: the one nearest to the ray
+    let inside = corner.y > eye.y ? in_triangle(p, eye, hit, corner) : in_triangle(p, eye, corner, hit)
+    let lean = abs(p.y - eye.y) / max(p.x - eye.x, 1e-30)
+    if (inside || p == corner) && lean <= least && begins_inside(ring, i, eye) { least = lean; seen = i }
+  }
+  return ring[0..seen + 1] + hole[m..hole.count] + hole[0..m + 1] + ring[seen..ring.count]
+}
+fn in_triangle(p, a, b, c: vec2) -> bool =
+  turn_left(a, b, p) >= 0 && turn_left(b, c, p) >= 0 && turn_left(c, a, p) >= 0
+fn begins_inside(ring: [vec2], i: int, p: vec2) -> bool {              // the way from corner i to p
+  let n = ring.count; let a = ring[(i + n - 1) % n]; let b = ring[i]; let c = ring[(i + 1) % n]
+  return turn_left(a, b, c) > 0 ? turn_left(a, b, p) > 0 && turn_left(b, c, p) > 0
+    : turn_left(a, b, p) > 0 || turn_left(b, c, p) > 0
+}
+
+// ---- numbers that look like luck, for clouds, water, bark
+export fn noise_at(p: vec3, seed: int) -> float {
+//   noise in space, or on a surface with time as the third: noise_at((x, y, t * .1), 3). At z = 0 it is
+//   noise(x, y, seed)
+  let i = floor(p.x); let j = floor(p.y); let k = floor(p.z)
+  let u = p.x - i; let v = p.y - j; let w = p.z - k
+  let sx = u * u * (3 - 2 * u); let sy = v * v * (3 - 2 * v)
+  return mix(luck_between(i + 1619 * k, j + 31337 * k, sx, sy, seed),
+    luck_between(i + 1619 * (k + 1), j + 31337 * (k + 1), sx, sy, seed), w * w * (3 - 2 * w))
+}
+fn luck_between(i, j: int, u, v: float, seed: int) -> float =
+  mix(mix(rnd(i, j, seed), rnd(i + 1, j, seed), u), mix(rnd(i, j + 1, seed), rnd(i + 1, j + 1, seed), u), v)
+export fn domes(x, y: float, seed: int, boil: float = 0) -> float {
+//   0 to 1: round heads pressed against each other, about one per unit: clouds, foam, cobbles, moss.
+//   boil: as it grows they swell and shrink, each in its own time, once in 360°
+  let a = floor(x); let b = floor(y); var best = 0.0
+  for i in a - 1..a + 2 { for k in b - 1..b + 2 {
+    let r = .74 + .3 * rnd(i, k, seed + 2) + .08 * sin(boil + 360° * rnd(i, k, seed + 3))
+    let d = (i + .2 + .6 * rnd(i, k, seed) - x, k + .2 + .6 * rnd(i, k, seed + 1) - y)
+    best = max(best, 1 - dot(d, d) / (r * r))
+  } }
+  return sqrt(best)
+}
+
+// ---- for cameras
+export fn towards(yaw, pitch: float) -> vec3 =
+//   a direction by its angles: to: p + towards(-90°, -10°). yaw: from +z to the right; pitch: up
+  (sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))

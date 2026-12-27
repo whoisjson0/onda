@@ -1,0 +1,139 @@
+// headland.onda: the cliffs in the north, the cove's slope, what stands and grows there, the stacks in the sea.
+
+// how high: cliffs in the west and south, the sand of the cove, a beach of stones above it, a meadow that goes up to the light
+fn head_top(x, out: float) -> float = 14 + 25 * min((max(x - 372, 0) + .9 * max(out - 40, 0)) / 150, 1)          // low beside the cove, so that the light stands free over it
+// its coast to the open sea: bays and noses, none like the next
+fn west_edge(x: float) -> float { let s = smooth(372, 450, x); return 4500 + s * (.34 * (x - 372) + 130 * (noise(x / 150 + 20, 1, 1040) - .5) + 74 * (noise(x / 52 + 20, 2, 1040) - .5) + 30 * (noise(x / 17 + 20, 3, 1040) - .5)) }
+fn headland(x, z: float) -> float {
+  let out = abs(z - 4381); let in_cove = smooth(mix(1.15, 1.7, smooth(385, 440, x)), .85, out / (32 + .8 * max(x - 349, 0)))
+  let sand = .45 + (min(x, 349) - 326) / 60 - .035 * max(z - 4396, 0) - .02 * max(4358 - z, 0)
+  let up = x - 349; let folds = smooth(8, 40, up) * (3.4 * (noise(x / 46, z / 34, 850) - .5) + 1.5 * (noise(x / 17, z / 15, 851) - .5)) + smooth(6, 14, up) * smooth(26, 14, up) * 1.1 * noise(z / 9, 1, 852)
+  let top = mix(40.4, head_top(x, out) + 4 * (noise(x / 60, z / 60, 48) - .5), smooth(14, 40, hypot(x - tower_x, z - 4366)))
+  let slope = up < 0 ? sand : min(sand + 1.7 * smooth(0, 6, up) + 1.3 * smooth(7, 15, up) + .186 * up + folds, top + .3 * folds)
+  let cliff = mix(mix(-7, 1.7 + 1.2 * noise(x / 14, z / 14, 1077), smooth(4222, 4196, z) * smooth(354, 366, x)), top, smooth(372, 388 + 95 * smooth(4205, 4125, z), x + (14 + 34 * smooth(4205, 4150, z)) * (noise(z / 34, 1, 49) - .5)) * smooth(west_edge(x) + 8, west_edge(x) - 10, z + 22 * (noise(x / 40, 2, 49) - .5)))
+  let all = mix(cliff, max(slope, -7), in_cove); if x < 380 || z < 4470 { return all }
+  let edge = west_edge(x) + 9 * (noise(x / 9, z / 9, 1041) - .5); return mix(min(all, 9 + .30 * max(edge - z, 0)), -7, smooth(edge - 5, edge + 7, z))          // low where it ends, broken off
+}
+fn pebbles(x, z: float) -> vec4 {                  // stones side by side: how far inside its own, and that one's chance
+  let i = int(floor(x)); let j = int(floor(z)); var one = 9.0; var two = 9.0; var own = 0.0; var at_ = (0.0, 0.0)
+  for a in -1..=1 { for b in -1..=1 { let e = (x - (i + a + .15 + .7 * rnd(i + a, j + b, 914)), z - (j + b + .15 + .7 * rnd(i + a, j + b, 915))); let d = len(e); if d < one { two = one; one = d; own = rnd(i + a, j + b, 916); at_ = e } else { two = min(two, d) } } }
+  return (two - one, own, at_.x, at_.y)          // and where in it
+}
+fn headland_colour(p, n: vec3) -> colour {
+  let k = spot.luck; let l = night_light(); let up = p.x - 349
+  if p.y < 1.75 && up < 6 { return mix(rgb(.24, .23, .46), rgb(.36, .33, .56), .5 + k) * (up > 1 ? .8 : 1) }
+  if up < 9 && abs(p.z - 4381) < 44 {            // a beach of stones: each its own grey, wet ones dark
+    let big_ = noise(p.x / 2.3, p.z / 3.1, 937) > .55; let s = big_ ? pebbles(p.x / .36, p.z / .47) : pebbles(p.x / .20, p.z / .27); if s.x < .16 + .22 * s.y * s.y { return rock.shade * (.62 + .2 * k) }
+    let side_ = 1.1 * s.w - .7 * s.z + .30 * k; let c = mix(rock.shade, rock.half, .20 + .55 * s.y); return side_ > .20 ? mix(c, rock.lit, .20 + .40 * s.y) : side_ < -.22 ? mix(c, rock.shade, .65) : c }
+  if n.y < .62 {                                  // broken rock in beds, cracks down through them, grass on the ledges
+    let y = p.y / 2.9 + .7 * noise(p.x / 41 + 20, p.z / 41 + 20, 1074); let bed = floor(y); let crack = noise((p.x + p.z) / 2.4 + 7 * rnd(int(bed), 3, 1075) + 40, bed + 20, 1076)
+    if y - bed < .20 { return mix(rock.shade, leaf.shade, .4) } return mix(moon_tone(rock, l - .30 + .5 * (rnd(int(bed), 4, 1075) - .5)), rock.shade, crack < .36 ? .8 : .25) }
+  let off = way_off(p.x, p.z) + .25 * k
+  if off < .85 { return mix(rgb(.46, .44, .66), rgb(.34, .33, .56), .5 + k) } if off < 1.35 { return mix(leaf.shade, earth.shade, .4) }
+  let big = noise(p.x / 31, p.z / 23, 854); let fine = noise(p.x / 6.5, p.z / 5, 855); let heath = .65 * big + .35 * fine + .14 * k
+  let bow = noise(p.x / 11 + .25 * t, p.z / 7, 856)                                            // the last wind goes over the grass
+  var c = heath > .60 ? mix(leaf.shade, wood.shade, .35) : heath > .44 ? mix(leaf.half, leaf.shade, .55) : mix(grass.half, grass.shade, .40)
+  if heath < .52 && l > .38 { c = mix(c, grass.lit, .22 + .3 * smooth(.45, .75, bow)) } if l < .12 { c = mix(c, leaf.shade, .55) }
+  if up > 8 && up < 78 && abs(p.z - 4372) < 34 && spot.dist < 52 + 36 * k {                  // near the cove one sees the single tufts, thrift between them, a track of sheep
+    let track = abs(p.x - 371 - 3 * sin(p.z / 11) - 2 * sin(p.z / 4.3)); if track < .55 + .3 * k { return mix(rgb(.40, .38, .60), c, .35) }
+    let blades = noise(p.z / .17 + .5 * noise(p.x / .8, p.z / 2, 981), p.x / 1.5, 986) + .35 * k; let clump = noise(p.x / 1.9 + .3 * bow, p.z / 1.3, 985)
+    c = blades > .70 ? mix(c, mix(grass.lit, crop.half, .4), .20 + .34 * clump) : blades < .36 ? mix(c, leaf.shade, .62) : clump < .34 ? mix(c, fir.shade, .40) : c
+    if clump > .60 && noise(p.x / .55 + 20, p.z / .13 + 20, 983) > .80 { return mix(rgb(.78, .52, .78), c, .35) } }
+  return mix(c, sky[4], .10)
+}
+// ---- cliffs before the steep land, and the stacks, all by the library
+let skerries: [vec3] = [(62, 4452, 4.4), (150, 4478, 3.4), (172, 4352, 4.2), (238, 4495, 4.4), (258, 4390, 3.2), (300, 4350, 4.2), (92, 4398, 2.6), (352, 4436, 4.6), (343, 4426, 2.4), (330, 4452, 3.0), (182, 4420, 3.0)]
+thing headland_still() {
+  sea_stacks()
+  for q, i in skerries { lump((q.x, -.6, q.y), q.z * 1.2, Skerry(id: 40 + i), squash: .62 + .3 * rnd(i, 1, 857), rough: .5, seed: 20 + i, around: 14, down: 10) }
+  walls_still()
+  // stones and heather on the slope: families, more of them where the land is steep
+  for i in 0..520 { let x = 352 + 200 * pow(rnd(i, 1, 858), .8); let z = 4381 + (2 * rnd(i, 2, 858) - 1) * (30 + .72 * (x - 349)); if off_path(x, z) < 2.4 || hypot(x - 556, z - 4372) < 24 || hypot(x - 361, z - 4400) < 9 { continue }
+    let grows = noise(x / 31, z / 23, 854); let stone = i % 5 == 0; if !stone && (grows < .45 || x < 358) { continue }
+    let r = stone ? .4 + 1.7 * pow(rnd(i, 3, 858), 3) : .7 + 1.5 * rnd(i, 3, 858); lump((x, height(x, z) + (stone ? .1 : .05) * r, z), r, stone ? Beach_stone(id: 60 + i) : Gorse_(id: 60 + i), squash: stone ? .7 : .62, rough: .45, seed: i, around: x < 420 ? 9 : 6, down: x < 420 ? 6 : 4) }
+  // the beach of stones: large ones that one sees singly, and what the storm brought
+  for i in 0..520 { let u = rnd(i, 1, 859); let x = 348.6 + 8 * u; let z = 4381 + 36 * (2 * rnd(i, 2, 859) - 1); if noise(x / 4, z / 5, 867) < .36 + .25 * rnd(i, 5, 859) { continue } let r = .12 + .55 * pow(rnd(i, 3, 859), 3); lump((x, height(x, z) + .2 * r, z), r, Beach_stone(id: 600 + i), squash: .66, rough: .3, seed: i, around: r > .22 && abs(z - 4368) < 7 ? 13 : 7, down: r > .22 && abs(z - 4368) < 7 ? 8 : 5) }
+  // rocks at both ends of the sand
+  for q, i in [(347, 4414, 2.0), (361, 4410, 1.8), (341, 4417, 2.2), (347, 4346, 1.9), (361, 4351, 1.6), (339, 4343, 1.7), (355, 4409, 1.2), (356, 4352, 1.1)] { lump((q.x, max(height(q.x, q.y), -.4) + .1 * q.z, q.y), q.z, Skerry(id: 900 + i), squash: .55 + .2 * rnd(i, 1, 866), rough: .5, seed: 70 + i, around: 12, down: 8) }
+  // tufts of grass and thrift on the slope over the last picture; single stones
+  for i in 0..560 { let x = i < 230 ? 351.5 + 17 * rnd(i, 1, 987) : 354 + 70 * pow(rnd(i, 1, 987), 1.3); let z = 4364 + (2 * rnd(i, 2, 987) - 1) * (9 + .16 * (x - 340)); if off_path(x, z) < 1.2 || noise(x / 5 + 20, z / 4 + 20, 988) < (i < 230 ? .46 : .40) { continue } let y = height(x, z); let size = (.22 + .34 * rnd(i, 3, 987)) * (x > 395 ? 1.5 : 1); let thrift = i % 5 == 0 && noise(x / 4 + 20, z / 5 + 20, 984) > .5
+    if i % 29 == 0 && x > 357 { lump((x, y + .1, z), .30 + .4 * rnd(i, 5, 987), Beach_stone(id: 1300 + i), squash: .7, rough: .3, seed: i, around: 15, down: 10); continue }
+    for k in 0..9 { let a = 40° * k + 90° * rnd(i, k, 989); let tall = size * (.7 + .6 * rnd(k, i, 989)); blade((x + .16 * cos(a), y - .03, z + .16 * sin(a)), tall, (.38 * tall * cos(a), 0, .38 * tall * sin(a) - .10 * tall), .030 + .012 * size, Sea_tuft(sort: k % 3, id: 4 * i + k % 3)); if thrift && k % 3 == 0 { lump((x + .22 * cos(a), y + tall * 1.05, z + .22 * sin(a)), .044 + .02 * rnd(k, i, 985), Sea_tuft(sort: 3, id: 4 * i + 3), squash: .75, around: 9, down: 6) } } }
+  boathouse(); keeper_house(); lighthouse(); path_things()
+}
+material Skerry 127 { haze = .999; ink = rock; traits = [.lifts, .facets, .casts, .local]; gap = 0; nib = 7; paint = skerry_colour() }
+material Beach_stone 139 { haze = .999; ink = rock; traits = [.lifts, .facets, .local]; gap = 0; nib = 7; paint = skerry_colour() }          // the small ones throw no shadow of their own: there are many
+fn skerry_colour() -> colour {
+  let l = .85 * night_light() - .10; let y = spot.p.y; let layer_ = noise(y / 1.4 + .3 * noise(spot.p.x / 5, spot.p.z / 5, 912), 3, 913); if y > 6 { let c = moon_tone(rock, l); return layer_ > .64 ? mix(c, rock.shade, .35) : c }
+  let weed = noise(spot.p.x / 1.1, spot.p.z / 1.1 + y, 860) + .2 * spot.luck; let c = moon_tone(rock, l); let wet = mix(c, rock.shade, .5)
+  if y < 1.3 + .8 * weed && spot.p.x < 344 { return weed > .55 ? mix(fir.shade, wood.shade, .4) : l > .45 && spot.luck > .2 ? mix(wet, sky[0], .5) : wet }
+  return c
+}
+material Gorse_ 128 { haze = .999; ink = leaf; traits = [.lifts, .soft]; nib = 7; paint = heath_colour() }
+material Sea_tuft 98 (sort: int) { haze = .999; ink = grass; traits = [.lifts, .noedge]; gap = 0; nib = 4; paint = sort == 3 ? (night_light() > .35 + .3 * spot.luck ? mix(rgb(.90, .64, .86), sky[1], .15) : mix(rgb(.58, .38, .68), sky[2], .15)) : sort == 0 ? mix(grass.lit, crop.half, .45) : sort == 1 ? mix(grass.half, leaf.half, .4) : mix(leaf.shade, grass.shade, .4) }
+fn heath_colour() -> colour { let l = night_light(); let warm = rnd(spot.id, 1, 861); let a = mix(leaf.half, warm > .6 ? wood.lit : grass.lit, .35); let d = mix(leaf.shade, wood.shade, warm * .6); return l > .45 ? a : l > .05 ? mix(a, d, .55) : d }
+// ---- the shape of that old boat: a clinker hull. k: 0 at the stern, 1 at the bow; v: 0 at the keel, 1 at the upper edge
+fn beam_at(k: float) -> float = max(.82 * pow(sin(180° * (.10 + .90 * k)) + .012, .62) * smooth(1.012, .93, k), .030)
+fn sheer(k: float) -> float = .42 + .20 * pow(2 * k - 1, 2) + .46 * pow(k, 8)
+fn keel_at(k: float) -> float = -.24 + .10 * pow(max(.25 - k, 0) * 4, 2) + .34 * pow(max(k - .72, 0) / .28, 2.4)
+fn hull(k, v, out: float) -> vec3 {               // right side; out: metres outside the skin
+  let a = 90° * v; let s = sin(a); let up = 1 - cos(a); let half = beam_at(k); let low = keel_at(k)
+  let z = -2.3 + 4.6 * k - .30 * pow(smooth(.72, 1, k), 1.5) * pow(1 - v, 1.4)
+  let n = norm((s + .15, -.9 * cos(a), 0)); return ((half + .05 * smooth(.6, .95, k) * smooth(1, .985, k) * v) * pow(s, .78) + n.x * out, mix(low, sheer(k), pow(up, .92)) + n.y * out, z)
+}
+let planks = 7; let stations = 26
+fn station(i: int) -> float { let k = i / float(stations); return k * (1.18 - .18 * k) }                          // closer together at the bow
+struct Shape { points, marks: [vec3] }
+fn plank(j: int, side: float) -> Shape {  // one plank from stern to bow; its lower edge stands over the next one
+  var b = Shape([], [])
+  for i in 0..=stations { let k = station(i)
+    for c in 0..4 { let f = [0.0, 0, .5, 1][c]; let lap = [-.004, .017, .010, .001][c]; let v = (j + f) / planks
+      let p = hull(k, v, lap); b.points += [(p.x * side, p.y, p.z)]; b.marks += [(p.z, j + f, side * (1 + (c == 0 ? .5 : 0)))] } }
+  return b
+}
+let plank_shapes: [Shape] = [plank(n % planks, n < planks ? 1 : -1) for n in later..2 * planks]
+thing boathouse() {                               // tarred boards, its doors to the water, a roof of slates that sags, a slip of beams down to the sand; an old boat lies keel up beside it
+  let y = height(366, 4402) - .2; let turn_ = -12°
+  place ((366, y, 4402), turn: turn_) {
+    box((0, 1.4, 0), (3.6, 1.7, 2.5), Tarred(id: 1)); box((0, -1.0, 0), (3.7, .9, 2.6), Stone(id: 660)); place ((0, 0, 0)) { gable((0, 3.1, 0), 4.0, 2.9, 1.9, 0, 640) }
+    for s in [-1, 1] { let z = 1.02 * s; box((-3.64, 1.35, z), (.05, 1.30, .94), Tarred(id: 3 + s)); for h in [.6, 2.0] { box((-3.72, h, z), (.03, .09, .90), Rust(id: 6)) } slab((-3.72, 1.3, z), (.03, 0, 0), (0, .62, .72 * s), (0, .07, -.06 * s), Tarred(id: 7)) }
+    box((-3.66, 2.72, 0), (.05, .10, 2.1), Rust(id: 8)); box((-3.74, 1.3, .06), (.05, .10, .22), Rust(id: 9)); box((-3.66, 3.75, 0), (.05, .30, .30), Pane_(0, id: 50))
+    for i in 0..7 { box((-5.4 - 1.7 * i, -.15 - .30 * i, 0), (.14, .10, 1.2), Post_(id: 200 + i)) } for s in [-1, 1] { slab((-9.6, -.80, .62 * s), (6.2, -1.08, 0), (0, .09, 0), (0, 0, .10), Post_(id: 210 + s)) }
+    // poles with a net to dry, a barrel, lobster pots
+    for i in 0..3 { box((-1.5 + 2.3 * i, 1.4, 5.2), (.07, 1.6, .07), Post_(grain: .y, id: 214 + i)) } for i in 0..9 { slab((-1.4 + .56 * i, 1.9 - .22 * sin(180° * ((i / 4.0) % 1)), 5.2), (.02, 0, 0), (.05, .85, 0), (0, 0, .02), Post_(id: 218 + i)) } rod((-1.5, 2.9, 5.2), (3.1, 2.9, 5.2), .05, Post_(id: 228))
+    revolve((-3.0, 0, 3.4), [(.34, 0), (.44, .45), (.34, .95), (0, .95)], Tarred(id: 12), sides: 12); for i in 0..3 { box((-4.4 + .1 * i, .25 + .42 * div(i, 2), 3.5 + .85 * (i % 2)), (.42, .20, .36), Post_(id: 230 + i)) }
+  }
+  place ((356.5, height(356.5, 4395) + .30, 4395), turn: 60°) { place (turn: 180° + 8°, axis: (0, 0, 1)) { for s, i in plank_shapes { mesh(3, s.points, Tarred(id: 20 + i), [(m.x, m.y, 9) for m in s.marks]) } } }
+}
+material Rust 130 { haze = .999; ink = roof; traits = [.lifts, .local]; gap = 0; nib = 4; paint = mix(roof.shade, wood.half, .5 + spot.luck) }
+material Tarred 129 { haze = .999; ink = wood; traits = [.lifts, .local, .casts]; gap = 0; nib = 5; length = 12; along = (0, 1, 0); across = (.7, 0, .7); paint = tarred_colour() }
+fn tarred_colour() -> colour { let g = (spot.p.x * .28 + spot.p.z) / .42; let l = night_light(); let c = mix(moon_tone(wood, l), rock.shade, .35); return abs(g - round(g)) < .10 ? wood.shade * .8 : rnd(int(floor(g + .5)), 3, 862) > .75 ? mix(c, rock.half, .3) : c }
+
+// ---- before the mouth: the bank with its seals, two buoys, a fishing boat at anchor, planks of the storm, a wreck
+fn seal_bank(x, z: float) -> float { let u = (x - 92) / 58; let v = (z - 4168 - 6 * sin(x / 21)) / 13; return 1.25 * (1 - u * u - v * v) + .35 * (noise(x / 9, z / 6, 908) - .5) }
+let seals: [vec4] = [(58 + 62 * rnd(i, 1, 909), 4166 + 9 * (rnd(i, 2, 909) - .5) * 1.6, 360° * rnd(i, 3, 909), .85 + .4 * rnd(i, 4, 909)) for i in 0..14]
+fn bank_colour() -> colour {                     // it rises softly: a rim that shines wet, dark wet sand, drier and rippled on its back
+  let p = spot.p; let y = p.y + .30 * (noise(p.x / 5, p.z / 4, 1068) - .5) + .16 * spot.luck; let wave_ = noise(p.x / 5 + 2 * noise(p.x / 12, p.z / 12, 1069), p.z / 1.4, 1070)
+  if y < .34 { return noise(p.x / 3.1, p.z / 3.1 + .2 * t, 1073) + .2 * spot.luck > .70 ? foam.half : mix(rgb(.22, .24, .54), sky[2], .30) } let c = mix(rgb(.24, .24, .50), rgb(.42, .38, .60), smooth(.4, 1.15, y)); return wave_ > .60 ? mix(c, rgb(.58, .54, .76), .30) : wave_ < .36 ? c * .84 : c
+}
+material Bank 134 { haze = .999; ink = crop; traits = [.lifts, .noedge, .nocrease]; gap = 0; nib = 6; paint = bank_colour() }
+material Seal 135 { haze = .999; ink = rock; traits = [.lifts, .soft, .casts]; nib = 5; paint = night_light() > .42 ? mix(rock.half, sky[0], .35) : night_light() > .0 ? mix(rock.shade, wood.shade, .3) : rock.shade * .7 }
+thing seal(i: int, q: vec4) {                     // one body, thick in front, a round head that looks up now and then, two hind flippers
+  let up = .10 + .32 * smooth(.35, .75, noise(t * .22 + 7 * i, 1, 910)); place ((q.x, seal_bank(q.x, q.y) - .05, q.y), turn: q.z, size: 1.25 * q.w) {
+    revolve((0, .28, -1.0), [(0, -.12), (.10, 0), (.24, .35), (.36, .85), (.38, 1.25), (.29, 1.62), (.20, 1.80), (0, 1.86)], Seal(id: 2 * i), sides: 12, axis: (0, 0, 1)); lump((0, .32 + up, .92), .21, Seal(id: 2 * i + 1), squash: .92, around: 10, down: 8); lump((0, .30 + .5 * up, .74), .24, Seal(id: 2 * i), around: 9, down: 7); lump((0, .26 + up, 1.10), .11, Seal(id: 2 * i + 1), around: 8, down: 6)
+    for s in [-1, 1] { slab((.13 * s, .16, -1.22), (.10, 0, .03 * s), (0, .03, 0), (.05 * s, .03, -.22), Seal(id: 2 * i)) } }
+}
+thing buoy(x, z: float, lit_: bool, id: int) {    // it leans as the water under it leans
+  let y = sea_at(x, z); let ax = atan((sea_at(x + 3, z) - sea_at(x - 3, z)) / 4); let az = atan((sea_at(x, z + 3) - sea_at(x, z - 3)) / 4) + .10 * sin(t * 1.7 + id)
+  place ((x, y, z), turn: az, axis: (1, 0, 0)) { place (turn: -ax, axis: (0, 0, 1)) { revolve((0, -.6, 0), [(0, 0), (1.2, .1), (1.35, .7), (1.25, 1.2), (.4, 1.35), (.4, 1.35)], Red(id: 30 + id), sides: 16); for k in 0..4 { let a = 90° * k + 45°; slab((.55 * sin(a), 1.9, .55 * cos(a)), (.05, 0, 0), (-.32 * sin(a), 1.25, -.32 * cos(a)), (0, 0, .05), Iron(id: 40 + k)) } revolve((0, 1.5, 0), [(0, .5), (.16, .48), (.22, .2), (.32, 0)], Iron(id: 46), sides: 10); revolve((0, 3.1, 0), [(.26, 0), (.26, .1), (.10, .12), (.10, .4), (0, .45)], Red(id: 34 + id), sides: 10) } }
+  if lit_ && (t * .37) % 1 < .5 { glow((x, y + 3.6, z), .45, .9 * smooth(0, .06, (t * .37) % 1) * smooth(.5, .40, (t * .37) % 1), tint: rgb(1, .50, .30), dark: 1) }
+}
+thing mouth_things() {
+  if t > 218.4 && t < 268 {
+    var ps: [vec3] = []; for i in 0..=22 { for k in 0..=44 { let x = 28 + 128 * k / 44.0; let z = 4146 + 44 * i / 22.0; ps += [(x, max(seal_bank(x, z), -4), z)] } } mesh(44, ps, Bank(id: 1)); for q, i in seals { if seal_bank(q.x, q.y) > .5 { seal(i, q) } }
+    buoy(-34, 4186, true, 1); buoy(40, 4236, false, 2)
+    // planks and a trunk that the river brought
+    for i in 0..9 { let x = -90 + 200 * rnd(i, 1, 911) + .5 * t; let z = 4120 + 130 * rnd(i, 2, 911); let y = sea_at(x, z); slab((x, y + .05, z), (cos(40° * i) * (1.2 + 1.8 * rnd(i, 3, 911)), .25 * (sea_at(x + 2, z) - y), sin(40° * i) * 1.6), (0, .07, 0), (-.12 * sin(40° * i), 0, .16), Post_(id: 400 + i)) }
+    let bx = -170.0; let bz = 4240.0; let by = sea_at(bx, bz) + .5; place ((bx, by, bz), turn: 70° + 4° * sin(t)) { slab((0, .3, 0), (6.0, 0, 0), (0, .8, 0), (0, 0, 1.7), Tarred(id: 140)); box((-2.6, 2.2, 0), (1.3, 1.3, 1.2), Plaster(id: 60)); box((1.5, 3.6, 0), (.08, 3.0, .08), Post_(id: 420)) } glow((bx, by + 6.8, bz), .5, .9 * nightfall, tint: rgb(1, .90, .62), dark: 1)
+  }
+}

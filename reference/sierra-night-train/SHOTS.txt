@@ -1,0 +1,27 @@
+Sierra Night Train: shot list (25 shots, 24 frames a second)
+
+ 1  0:00.0 - 0:06.0   Night, the range
+ 2  0:06.0 - 0:10.5   Low pass
+ 3  0:10.5 - 0:16.0   Alongside
+ 4  0:16.0 - 0:18.2   Wheels
+ 5  0:18.2 - 0:24.8   Viaduct
+ 6  0:24.8 - 0:28.0   Nose to nose
+ 7  0:28.0 - 0:32.0   First light
+ 8  0:32.0 - 0:36.5   The ground shakes, snow sifts
+ 9  0:36.5 - 0:41.0   Track ripples
+10  0:41.0 - 0:42.5   Wheel leaves the rail
+11  0:42.5 - 0:46.5   The slab lets go
+12  0:46.5 - 0:52.5   Avalanche runs
+13  0:52.5 - 0:58.0   Converging
+14  0:58.0 - 1:04.0   Looking back
+15  1:04.0 - 1:09.0   Slope after slope
+16  1:09.0 - 1:12.2   Driver's view
+17  1:12.2 - 1:15.9   Snow gallery
+18  1:15.9 - 1:20.2   Trestle collapse
+19  1:20.2 - 1:22.2   From the gorge
+20  1:22.2 - 1:25.8   Into the tunnel
+21  1:25.8 - 1:31.3   Tunnel
+22  1:31.3 - 1:34.8   Burst into sunrise
+23  1:34.8 - 1:40.8   Racing the sun
+24  1:40.8 - 1:46.3   Open valley
+25  1:46.3 - 1:59.3   Gone

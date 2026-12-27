@@ -1,0 +1,210 @@
+// The island: a rock with steep walls, a town wall, houses close to each other, a church and a light on top.
+// Angles go round the middle: 0 is +x, -90° the side of the camera, 180° the high cliff on the left
+
+fn isle_edge(a: float) -> float = 112 + 40 * noise(4 + 1.3 * cos(a), 4 + 1.3 * sin(a), 21)      // its radius
+fn isle(x, z: float) -> float {                 // how high the rock stands at x, z
+  let k = hypot(x, z) / isle_edge(atan2(z, x))  // 0 in the middle, 1 at the edge
+  let left = smooth(.3, -.7, x / 128)           // 1 at the high cliff
+  let cliff = mix(9, 40, left)
+  let crag = 18 * smooth(39, 27, hypot((x - 3) * .8, z - 6))    // bare rock under the church
+  return cliff * smooth(1, mix(.95, .86, left), k) + (79 - cliff) * pow(smooth(1, .2, k), 1.3) + crag
+}
+fn on_isle(k, a: float) -> vec3 {               // a place on it; k: 0 in the middle, 1 at the edge
+  let x = k * isle_edge(a) * cos(a); let z = k * isle_edge(a) * sin(a)
+  return (x, isle(x, z), z)
+}
+fn rim(a: float) -> vec3 = (isle_edge(a) * 1.03 * cos(a), 0, isle_edge(a) * 1.03 * sin(a))      // its foot
+let summit = (-14, 96, 2)                       // where the tower stands
+let light_at = summit + (0, 55.5, 0)
+
+// ---- houses, in six rings from the town wall up to the church ----
+struct House { p: vec3; yaw, wide, deep, high, gable: float; id: int }          // the roof is on top of high
+let houses: [House] = {
+  var all: [House] = []
+  for ring in 0..6 {
+    let k = .885 - .12 * ring; var a = -205°; var i = 0
+    while a < 40° {
+      i += 1
+      let wide = 9.5 + 6 * rnd(ring, i, 1); let r = k * isle_edge(a); let m = a + .5 * wide / r
+      let x = r * cos(m); let z = r * sin(m)    // its middle
+      a += (wide + .8 + (rnd(ring, i, 2) < .13 ? 8 : 0)) / r    // the next one; here and there a gap
+      if x < -30 - 14 * ring || z > 40 { continue }             // the cliff and the far side stay bare
+      all += [House((x, isle(x, z), z), m + 90° + .35 * (rnd(ring, i, 4) - .5), wide,
+        8.5 + 3 * rnd(ring, i, 5), 8 + 8 * rnd(ring, i, 6), 5 + 3.5 * rnd(ring, i, 7), ring * 64 + i)]
+    }
+  }
+  return all
+}
+fn front(h: House) -> vec3 = (sin(h.yaw), 0, -cos(h.yaw))       // where it looks
+fn along(h: House) -> vec3 = (cos(h.yaw), 0, sin(h.yaw))        // the way its front and its ridge run
+thing house(h: House) {
+  let out = front(h); let side = along(h); let up = (0, 1, 0); let walls = Wall(grain: .y, id: h.id)
+  slab(h.p + up * (h.high / 2 - 4), side * (h.wide / 2), up * (h.high / 2 + 4), out * (h.deep / 2), walls)
+  let ridge = h.p + up * (h.high + h.gable); let half = h.deep / 2 + .8; let long = side * (h.wide / 2 + .6)
+  for s in [-1, 1] {
+    let low = out * (s * half) - up * (h.gable * 1.08)          // from the ridge down to the eaves
+    let faces = norm(up * half + out * (s * h.gable))
+    quad(ridge - long, ridge + long, ridge + long + low, ridge - long + low, faces, Roof(grain: .y, id: h.id))
+    let e = h.p + side * (s * h.wide / 2) + up * h.high         // the gable
+    let a = e - out * (h.deep / 2); let b = e + out * (h.deep / 2); let c = e + up * (h.gable * .97)
+    tri(a, b, c, side * s, side * s, side * s, a, b, c, walls)
+  }
+  let chimney = ridge + side * ((rnd(h.id, 0, 9) - .5) * h.wide * .7) + up * .4
+  if rnd(h.id, 0, 8) < .6 { slab(chimney, side * .8, up * 1.9, out * .8, Wall(grain: .y, id: h.id + 1000)) }
+}
+
+// ---- windows: each has its hour in the evening, and in the morning or at night ----
+fn shines(on, off: float) -> bool = now > on || now < off       // from the hour on till off, past midnight
+let never_on = 99.0; let never_off = -1.0       // for those that stay dark
+struct Pane { p, out, side: vec3; wide, high, on, off: float; id: int }         // wide, high: half of it
+let panes: [Pane] = {
+  var all: [Pane] = []
+  for h in houses { for row in 0..int(h.high / 4.2) {
+    let many = h.wide > 12.5 ? 3 : 2
+    for c in 0..many {
+      let id = h.id * 16 + row * 4 + c
+      if rnd(id, 0, 41) < .38 { continue }
+      let p = h.p + front(h) * (h.deep / 2 + .1) + along(h) * (((c + .5) / many - .5) * h.wide * .9)
+        + (0, 2.6 + 4.1 * row, 0)
+      let dark = rnd(id, 0, 42) < .22
+      let on = dark ? never_on : 12.1 + 2.8 * rnd(id, 0, 43)
+      let off = dark ? never_off : .9 + 2.5 * rnd(id, 0, 44)
+      all += [Pane(p, front(h), along(h), .85, 1.15, on, off, id)]
+    }
+  } }
+  let south = (0, 0, -1); let east = (1, 0, 0)
+  for i in 0..6 {                               // the church
+    let p = summit + (24 + 5.6 * (i - 2.5), 10, -8.15)
+    all += [Pane(p, south, east, .85, 4.2, 12.3 + .1 * i, 2.6 + .1 * i, 15100 + i)]
+  }
+  for i in 0..3 {                               // the tower
+    let p = summit + (3 * (i - 1), 13 + 13 * i, .5 * i - 9.5)
+    all += [Pane(p, south, east, .8, 1.7, 12 + .3 * i, 3, 15200 + i)]
+  }
+  return all
+}
+thing pane(p: Pane) {
+  let s = p.side * p.wide; let u = (0, p.high, 0)
+  quad(p.p - s - u, p.p + s - u, p.p + s + u, p.p - s + u, p.out, Window(p.on, p.off, id: p.id))
+}
+let tower_lit = shines(12.7, 3.3)
+let far_lights: [vec3] = {                      // houses on the far coast, to be seen at night
+  var all: [vec3] = []
+  for i in 0..400 {                             // looks for places until it has 30
+    let a = 88° * rnd(i, 0, 65) - 44°; let far = 2300 + 1500 * rnd(i, 1, 65)
+    let p = (sin(a) * far, 0, cos(a) * far); let y = height(p.x, p.z)
+    if y > 7 && y < 70 && all.count < 30 { all += [(p.x, y + 2, p.z)] }
+  }
+  return all
+}
+
+// ---- the town wall, and the gate where the causeway goes in ----
+thing town_wall() {
+  let up = (0, 15.5, 0); let low = (0, -6, 0)
+  for i in 0..15 {                              // 15 straight pieces of 10°
+    let a = rim(-118° + 10° * i); let b = rim(-108° + 10° * i); let part = Bulwark(grain: .y, id: 400 + i)
+    let way = b - a; let out = norm((way.z, 0, -way.x)); let back = out * -3
+    quad(a + low, b + low, b + up, a + up, out, part)
+    quad(a + up, b + up, b + up + back, a + up + back, (0, 1, 0), Bulwark(id: 400 + i))
+    let many = int(len(way) / 4.4)              // its teeth
+    for j in 0..many {
+      let tooth = a + way * ((j + .5) / many) + up + (0, .9, 0) - out * .7
+      slab(tooth, way * (.27 / many), (0, 1, 0), out * .7, part)
+    }
+  }
+  for i in 0..22 {                              // its slits, but none over the gate
+    let a = 5.7° * i - 113°; let out = (cos(a), 0, sin(a)); let p = rim(a) * .999 + (0, 9.5, 0) + out * .35
+    if abs(a + 62°) < 7° { continue }
+    pane(Pane(p, out, aside_of(out), .35, 1.3, never_on, never_off, 15300 + i))
+  }
+  for a, i in [-93°, -36°, 2°] {                // three round towers
+    let part = Bulwark(id: 420 + i)
+    revolve(rim(a), [(8.6, -6), (7.4, 17), (7.4, 17), (8.4, 17.6), (8.4, 17.6), (8.4, 20), (8.4, 20)], part,
+      sides: 12)
+    revolve(rim(a), [(9.4, 19.6), (9.4, 20.1), (9.4, 20.1), (0, 30)], Cap(id: 420 + i), sides: 12)
+  }
+}
+thing gatehouse() {
+  let g = rim(-62°); let out = norm((.14, 0, -.99)); let side = aside_of(out); let up = (0, 1, 0)
+  house(House(g + out * 2, atan2(out.x, -out.z), 19, 11, 23, 9, 902))
+  let foot = g + out * 7.65 + up * 3.2; let m = foot + up * 5; let wide = side * 3.2
+  quad(foot - wide, foot + wide, m + wide, m - wide, out, Dark(id: 1))
+  for i in 0..8 {                               // the arch over it
+    let p = m + wide * cos(22.5° * i) + up * (3.2 * sin(22.5° * i))
+    let q = m + wide * cos(22.5° * (i + 1)) + up * (3.2 * sin(22.5° * (i + 1)))
+    tri(m, p, q, out, out, out, m, p, q, Dark(id: 1))
+  }
+  for i in 0..3 {                               // three windows
+    pane(Pane(foot + up * 14 + side * (5 * (i - 1)), out, side, .8, 1.3, 12.2, 3.3, 14999 + i))
+  }
+}
+
+// ---- all that stands on the rock ----
+thing island() {
+  for h in houses { house(h) }
+  for p in panes { pane(p) }
+  town_wall(); gatehouse()
+  house(House(summit + (24, 0, 0), 0, 36, 16, 19, 13, 900))     // the church
+  house(House(summit + (46, -4, -1), 0, 14, 11, 12, 9, 901))
+  revolve(summit, [(10.8, -10), (9.2, 14), (8, 46), (8, 46), (11, 47.6), (11, 47.6), (11, 50.4), (11, 50.4),
+    (5.2, 50.4)], Tower(id: 1), sides: 14)
+  revolve(summit, [(5.2, 50.4), (5.2, 60.5)], Lantern(id: 2), sides: 10)
+  revolve(summit, [(7.2, 60.5), (7.2, 60.9), (7.2, 60.9), (2.6, 68), (0, 77)], Cap(id: 3), sides: 14)
+  let small = on_isle(.618, -24°)               // a small bell tower on the right
+  box(small + (0, 14, 0), (3.6, 20, 3.6), Tower(grain: .y, id: 5))
+  revolve(small + (0, 34, 0), [(5.4, 0), (5.4, .4), (5.4, .4), (0, 13)], Cap(id: 5), sides: 4)
+  for i in 0..34 {                              // rocks at the foot of the cliff, every fifth a large one
+    let a = 4.2° * i - 232° + 3° * rnd(i, 0, 51)
+    let r = 5 + 13 * rnd(i, 0, 52) * rnd(i, 0, 53) + (i % 5 == 0 ? 7 : 0)
+    lump(rim(a) * (1 + .1 * rnd(i, 0, 54)) + (0, r * .25, 0), r, Rock(id: 500 + i),
+      squash: .8 + .7 * rnd(i, 0, 55), rough: .5, seed: i, turn: i)
+  }
+  for i in 0..9 { pine(i) }
+  for i in 0..26 {                              // dark trees between the roofs, each three lumps
+    let foot = on_isle(.32 + .6 * rnd(i, 0, 63), 7.4° * i - 165°); let tall = 8 + 6 * rnd(i, 1, 63)
+    for j in 0..3 {
+      lump(foot + (0, tall * (.45 + .3 * j), 0), tall * (.27 - .065 * j), Leaves(id: 700 + i),
+        squash: 1.5, rough: .2, seed: i + j)
+    }
+  }
+  for p, i in far_lights {
+    box(p, (4.5, 3.2, 4.5), Far(12.4 + 1.9 * rnd(i, 2, 65), .8 + 2.4 * rnd(i, 3, 65), id: i))
+  }
+}
+thing pine(i: int) {                            // on the cliff to the left, bent by the wind
+  let foot = on_isle(.56 + .26 * rnd(i, 2, 60), 9° * i - 205° + 4° * rnd(i, 1, 60)) - (0, 1, 0)
+  let bough = (3.4, 11 + 6 * rnd(i, 3, 60), 0)
+  slab(foot + bough / 2, bough / 2, (0, 0, .5), (.5, 0, 0), Wood(id: 600 + i))
+  for j in 0..3 {
+    let q = foot + bough + (3.6 * (j - 1), 1.4 * (j % 2), 2 * rnd(i, j, 61) - 1)
+    lump(q, 4.6 + 1.6 * rnd(i, j, 62), Leaves(id: 620 + 3 * i + j), squash: .5, rough: .35, seed: i * 3 + j)
+  }
+}
+
+// ---- what it is made of. Many houses, one material: the id of a part chooses its tint and its tiles ----
+let tints = [rgb(1, 1, 1), rgb(1, .9, .76), rgb(1, .86, .84), rgb(.9, .95, 1), rgb(.96, .84, .7)]
+let lights = [rgb(1, .86, .42), rgb(1, .76, .3), rgb(1, .93, .62)]
+fn or_weed(c: colour) -> colour = spot.p.y < 6 + 1.5 * spot.luck ? weed[spot.tone] : c  // where the sea comes
+fn plaster() -> colour = wall[spot.tone] * tints[hash(spot.id, 0, 71) % tints.count]
+fn tiles() -> colour {                          // one roof in seven is of slate
+  if hash(spot.id, 0, 72) % 7 == 0 { return mix(roof[spot.tone], sea.shade, .45) }
+  return roof[spot.tone] * (1 - .16 * rnd(spot.id, 0, 73))
+}
+material Rock     2 { ink = rock; traits = [.soft, .local, .facets]; paint = or_weed(rock[spot.tone]) }
+material Wall     3 { ink = wall; gap = .25; paint = plaster() }
+material Roof     4 { ink = roof; gap = .4; paint = tiles() }
+material Tower    5 { ink = wall; gap = .25 }
+material Cap      7 { ink = roof }
+material Lantern  8 { ink = smoke; glow = tower_lit; paint = tower_lit ? rgb(1, .95, .7) : sky[3] }
+material Bulwark  9 { ink = wall; gap = .2; paint = or_weed(wall[spot.tone]) * rgb(.94, .9, .92) }
+material Wood    10 { ink = wood }
+material Leaves  11 { ink = grass; traits = [.soft] }
+material Window  12 (on, off: float) {          // the hours come with each part, so nothing is built again
+  ink = roof; outline = 1; nib = 7; gap = 0
+  glow = shines(on, off); paint = shines(on, off) ? lights[spot.id % lights.count] : roof.shade
+}
+material Dark    13 { ink = roof; gap = .1; paint = roof.shade * rgb(.62, .62, .8) }
+material Far     14 (on, off: float) {
+  ink = wall; glow = shines(on, off)
+  paint = shines(on, off) ? lights[spot.id % lights.count] : mix(wall[spot.tone], hills.half, .5)
+}

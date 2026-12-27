@@ -1,0 +1,293 @@
+// libraries.onda: `use storm`: the folder library/storm beside the film. It is read like the film, but sees
+// nothing of it, and the film sees only what stands behind export (names.onda). Of a library only what the
+// film reaches is worked out and written.
+use system
+
+// ---- reading them ----
+var all_libraries = ""                            // the folder in which they lie, with / at its end
+
+// Of each use, also of those in libraries. asked: what `onda explain` is to explain, or "".
+fn read_libraries(asked: text) {
+  for f in files { if !f.own && f.name != "" { all_libraries = libraries_beside(f.name); break } }
+  var next = 0
+  read_used(&next)
+  if asked == "" { tell_circle(); return }
+  for name in not_used_yet(asked) {
+    let why = read_folder(name)
+    if why != "" { complain(why) }
+  }
+  read_used(&next)
+  tell_circle()
+}
+fn read_used(var next: int) {
+  while next < tops.count {
+    if nodes[tops[next]].kind == .use_library { read_library(tops[next]) }
+    next += 1
+  }
+}
+// The library that is called so, or those that have such a name for a film, if it has none itself.
+fn not_used_yet(asked: text) -> [text] {
+  if library_called(asked) > 0 { return [] }
+  if asked in lies_in(all_libraries) { return [asked] }
+  for n in tops {
+    if library_of(n) == 0 && name_of(nodes[n].word) == asked && (!is_own(n) || nodes[n].mark == .export) {
+      return []
+    }
+  }
+  look_at_unused()
+  return [u.library for u in unused if asked in u.names]
+}
+fn read_library(n: int) {
+  let name = name_of(nodes[n].word); let by = library_of(n); let use_ = "{spelled_as(.use)} {name}"
+  if by > 0 && libraries[by].name == name {
+    tell_node(n, "all files of a library see each other without a word: leave out {use_}")
+    return
+  }
+  if by > 0 && !(name in libraries[by].needs) {
+    tell_node(n, "{libraries[by].folder}library.conf has to name it, so that `onda add` brings it along: \
+      needs = {join(libraries[by].needs + [name], " ")}")
+  }
+  let why = library_called(name) > 0 ? "" : read_folder(name)
+  let is_file = "{name}.onda" in [last_part(f.name) for f in files if f.library == by && !f.own]
+  if why != "" && is_file {
+    tell_node(n, "all .onda files of a folder see each other without a word: leave out {use_}")
+  } else if why != "" { tell_node(n, why) }
+}
+fn read_folder(name: text) -> text {              // of the library; back comes what is wrong with it, or ""
+  let folder = "{all_libraries}{name}/"; let number = libraries.count; var has_some = false
+  let there = names_in(all_libraries) else why { return "{all_libraries}: {why}" }
+  if !(name in there) {                           // letter for letter, also on a disk that takes Smoke for smoke
+    let add = "Put it there with: onda add {name}"
+    return "there is no library {name} in {all_libraries}{hint_and(nearest(name, there), add)}"
+  }
+  let all = names_in(folder) else why { return "{folder}: {why}" }
+  var needs: [text] = []
+  if "library.conf" in all {
+    let content = read_whole("{folder}library.conf") else why { return "{folder}library.conf: {why}" }
+    needs = needs_in(content)
+  }
+  libraries += [Library(name, folder, needs)]
+  for file in all {
+    if !ends_with(file, ".onda") { continue }
+    if !is_plain(file) { return "{folder} holds a file with a tab or a line break in its name: rename it" }
+    let content = read_whole("{folder}{file}") else why { return "{folder}{file}: {why}" }
+    read_file("{folder}{file}", content, false, number)
+    has_some = true
+  }
+  return has_some ? "" : "{folder} holds no .onda file"
+}
+// library/ beside the film. The example film of a library lies in a folder inside of that: for such a film it
+// is the folder in which the library itself lies.
+fn libraries_beside(file: text) -> text {
+  let here = file[0..file.count - last_part(file).count]
+  let _ = read_whole("{here}../library.conf") else { return "{here}library/" }
+  return "{here}../../"
+}
+// What a message adds if a name is not known here, but a library has it: rather this than a name alike.
+fn hint_here(word: int, near: text) -> text {
+  let name = name_of(word); var keeps = ""
+  if now.library > 0 && find_from(false, 0, word, false) > 0 {
+    return ". The film has one, but a library sees nothing of the film: let it come in as an argument"
+  }
+  for d, i in decls {
+    if d.library in [0, now.library] || d.word != word { continue }
+    if is_exported(i) { return has_it(libraries[d.library].name) }
+    keeps = ". The library {libraries[d.library].name} has one, but does not export it"
+  }
+  if question.is_checked && kept_by_libraries(word).count > 1 {
+    let its = [libraries[decls[d].library].name for d in kept_by_libraries(word)]
+    return ". The libraries {join(its, ", ")} each have their own, and a question cannot say which"
+  }
+  if keeps != "" || film.system { return keeps == "" ? hint(near) : keeps }
+  look_at_unused()
+  for u in unused { if name in u.names { return has_it(u.library) } }
+  let is_library = library_called(name) == 0 && name in lies_in(all_libraries)
+  return is_library ? ". The library {name} lies here. Write at the top: {spelled_as(.use)} {name}"
+    : hint(near)
+}
+fn has_it(library: text) -> text =
+  ". The library {library} has it. Write at the top: {spelled_as(.use)} {library}"
+fn not_seen_yet(library: text) -> text =
+  "this film does not see it yet. Write at the top: {spelled_as(.use)} {library}"
+
+// ---- libraries that lie here, but that nobody uses: they are looked through, not read ----
+struct Unused { library: text; names: [text] }    // that it exports
+var unused: [Unused] = []
+var are_unused_known = false
+fn look_at_unused() {
+  if are_unused_known { return }
+  are_unused_known = true
+  for library in lies_in(all_libraries) {
+    if library_called(library) > 0 { continue }
+    var names: [text] = []
+    for file in lies_in("{all_libraries}{library}/") {
+      let content = read_whole("{all_libraries}{library}/{file}") else { continue }
+      if ends_with(file, ".onda") { names += exported_in(content) }
+    }
+    unused += [Unused(library, names)]
+  }
+}
+fn exported_in(content: text) -> [text] {         // the names in its lines `export fn NAME`
+  var all: [text] = []; var line: [text] = []; var from = 0; var depth = 0
+  for i in 0..=content.count {
+    let c: byte = i < content.count ? content[i] : 10
+    if is_letter(c) || is_digit(c) { continue }
+    if i > from {
+      line += [content[from..i]]
+      if line.count == 3 && line[0] == spelled_as(.export) { all += [line[2]] }
+    }
+    from = i + 1
+    if c == "/" && line.count == 0 { line = [""] }                     // a comment
+    if c == "(" { depth += 1 } else if c == ")" { depth -= 1 }
+    if c == "," && depth == 0 && line.count > 2 && line[1] == spelled_as(.ink) { line = line[0..2] }
+    if is_line_end(c) { line = []; depth = 0 }
+  }
+  return all
+}
+fn lies_in(folder: text) -> [text] {
+  let all = names_in(folder) else { return [] }
+  return all
+}
+fn ends_with(name, end: text) -> bool =
+  name.count >= end.count && name[name.count - end.count..name.count] == end
+fn is_plain(name: text) -> bool {
+  for i in 0..name.count { if name[i] < " " { return false } }
+  return true
+}
+fn needs_in(content: text) -> [text] {            // of library.conf: its line "needs = wind rain"
+  var line: [text] = []; var from = 0; var in_comment = false
+  for i in 0..=content.count {
+    let c: byte = i < content.count ? content[i] : 10
+    if !is_space(c) && !is_line_end(c) && !(c in ["=", ",", "#"]) { continue }
+    if i > from && !in_comment { line += [content[from..i]] }
+    from = i + 1
+    if c == "#" { in_comment = true }
+    if c == "=" && !in_comment { line += ["="] }
+    if !is_line_end(c) { continue }
+    if line.count > 1 && line[0] == "needs" && line[1] == "=" { return line[2..line.count] }
+    line = []; in_comment = false
+  }
+  return []
+}
+fn tell_circle() {                                // wind needs rain, and rain needs wind
+  var needs: [[int]] = [[] for l in libraries]
+  for n in tops {
+    let by = library_of(n); let of = library_called(name_of(nodes[n].word))
+    if nodes[n].kind == .use_library && by > 0 && of > 0 && of != by { needs[by] += [of] }
+  }
+  let rings = in_rings(needs)
+  for n in tops {
+    let by = library_of(n); let of = library_called(name_of(nodes[n].word))
+    if nodes[n].kind != .use_library || by == 0 || of == by || !(by in rings) { continue }
+    if !(by in [of] + all_needed(of, needs)) { continue }
+    tell_node(n, "{libraries[by].name} needs {libraries[of].name}, and that needs {libraries[by].name}: \
+      libraries go in one direction. Put what both need into a third one")
+    return
+  }
+}
+
+// ---- what does not belong into a library ----
+fn refuse_in_library(n: int) {
+  let kind = nodes[n].kind; let token = nodes[n].from; let name = name_at(token)
+  let export_ = spelled_as(.export); let block = spelled_as(nodes[n].sign)
+  if kind == .use_system {
+    tell_node(n, "a library is for films, and {spelled_as(.use)} {spelled_as(.system)} is for programs \
+      that draw none")
+  } else if kind == .draws {
+    tell_token(token, "a library draws nothing by itself. Write {export_} {spelled_as(.thing_)} NAME(...), \
+      and the film calls it in its own {block} \{ }")
+  } else if kind == .light {
+    tell_token(token, "a library changes no light by itself. Write {export_} {spelled_as(.fn_)} \
+      NAME(c: {spelled_as(.colour)}) {spelled_as(.evenly)} {spelled_as(.colour)}, \
+      and the film calls it in its own {name}(c) \{ }")
+  } else if kind in [.film, .shot, .look, .ground] || nodes[n].sign == .pass {
+    tell_token(token, "{name} belongs to the film, and this is a library")
+  }
+}
+// What the film calls says of which types its values are, so the film has to know these types, too.
+fn check_exports() {
+  for d, i in decls {
+    if d.library == 0 || !is_exported(i) { continue }
+    for t in types_in_head(i) {
+      let hidden = hidden_in(t, d.library)
+      if hidden == 0 { continue }
+      let what = "{spelled_as(.export)} {spelled_as(decls[hidden].kind == .struct_ ? .struct_ : .enum_)}"
+      tell_token(nodes[d.node].token, "{name_of(d.word)} is exported, and what it says of its values \
+        speaks of {name_of(decls[hidden].word)}, which is not: {what} {name_of(decls[hidden].word)}")
+      break
+    }
+  }
+}
+fn types_in_head(d: int) -> [int] {
+  let kind = decls[d].kind; let t = decls[d].type
+  if kind == .function { return types[t].params + [types[t].of] }
+  if kind in [.struct_, .material, .mood] { return [nodes[k].type for k in kids_of(node_of(d))] }
+  return kind in [.dial, .top_let] ? [t] : []
+}
+fn hidden_in(t, library: int) -> int {            // a struct or enum of it that is not exported: in decls
+  let x = types[t]
+  if x.form in [.struct_, .enum_] {
+    return decls[x.decl].library == library && !is_exported(x.decl) ? x.decl : 0
+  }
+  for u in [x.of, x.key] + x.params {
+    let d = u > 0 ? hidden_in(u, library) : 0
+    if d > 0 { return d }
+  }
+  return 0
+}
+
+// ---- what of the libraries the film reaches ----
+fn find_reached() {
+  if libraries.count == 1 { return }
+  var found: [int] = []; var next = 0
+  for d, n in nodes { if library_of(n) == 0 && !is_own(n) { note_reached(n, &found) } }
+  while next < found.count {
+    for n in c_all_below(node_of(found[next])) { note_reached(n, &found) }
+    next += 1
+  }
+}
+fn note_reached(n: int, var found: [int]) {
+  let d = nodes[n].decl
+  if nodes[n].means != .top || decls[d].library == 0 || decls[d].used { return }
+  decls[d].used = true
+  found += [d]
+}
+fn is_left_out(d: int) -> bool = decls[d].library > 0 && !decls[d].used
+fn is_in_film(d: int) -> bool = !decls[d].own && !is_left_out(d)       // the film has it or reaches it
+
+// ---- places for inks and materials ----
+let most_inks = 32
+let most_materials = 254
+fn give_places() {
+  let inks = [i for d, i in film.inks if is_in_film(d)]
+  for l, i in film.looks { film.looks[i].inks = [l.inks[k] for k in inks] }
+  film.inks = [film.inks[k] for k in inks]
+  for d, i in film.inks { decls[d].number = i }
+  tell_too_many(film.inks, most_inks, "inks")
+  film.materials = [d for d in film.materials if is_in_film(d)]
+  tell_too_many(film.materials, most_materials, "materials")
+  // Those of libraries, and those without a number, take the places that are free. 1 is for the ground.
+  var is_taken = [false for i in 0..=most_materials]; var next = 0
+  for d in film.materials { is_taken[min(decls[d].number, most_materials)] = true }
+  let free = [i for i in 2..=most_materials if !is_taken[i]]
+  for d in film.materials {
+    if decls[d].number == 0 && next < free.count { decls[d].number = free[next]; next += 1 }
+  }
+}
+fn tell_too_many(all: [int], most: int, what: text) {
+  if all.count <= most { return }
+  let counts = [[d for d in all if decls[d].library == i].count for l, i in libraries]
+  let rows = ["{counts[i]} {(i == 0 ? "of the film" : "of {l.name}")}" for l, i in libraries if counts[i] > 0]
+  tell_node(node_of(all[most]), "a film can have {most} {what}, and here are {all.count}\
+    {(rows.count > 1 ? ": {join(rows, ", ")}" : "")}")
+}
+// The seed of its strokes. 0: its number, as in every film that gives one. Without a number the name says it;
+// in a library that of the library goes in, too: so its strokes are the same in every film.
+fn seed_of(d: int) -> int {
+  let number = nodes[node_of(d)].number; let name = name_of(decls[d].word)
+  if decls[d].library == 0 && number > 0 { return 0 }
+  var h: long = 1469598103934665603
+  let whole = "{libraries[decls[d].library].name} {(number > 0 ? "{number}" : name)}"
+  for i in 0..whole.count { h = (h ^ long(whole[i])) * 1099511628211 }
+  return 1000 + int(h >> 20 & 0x3FFFFFF)
+}

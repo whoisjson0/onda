@@ -1,0 +1,36 @@
+// works.onda: small things made by hands: the village with its church, farms, the footbridge, the old towpath in the gorge. From
+// here viaduct, train, plain, town and their people are called, too
+
+thing house(foot: vec3, half: vec3, turn: float, id: int) {            // a block with a roof; half: half its width, height, depth
+  place (foot, turn: turn) { box((0, half.y - .8, 0), (half.x, half.y + .8, half.z), Wall(id: id)); gable((0, 2 * half.y, 0), half.x + .4, half.z + .5, half.z * .95, 0, id + 1) }
+}
+thing works_still() {
+  // the village with its church
+  for i in 0..26 { let a = 137.5° * i; let r = 15 + 13 * sqrt(float(i)); let x = -420 + r * cos(a); let z = 860 + r * sin(a)
+    house((x, height(x, z), z), (5 + 2 * rnd(i, 1, 102), 2.7, 3.6), 360° * rnd(i, 2, 102), 100 + 3 * i) }
+  let v = height(-420, 860); box((-420, v + 9, 860), (3, 10, 3), Wall(id: 90)); revolve((-420, v + 19, 860), [(3.9, 0), (0, 9)], Roof(id: 91), sides: 4)
+  for p, i in [(260, 760), (-260, 1180), (330, 1330), (-480, 1020), (520, 1010), (-420, 1420), (470, 600), (-560, 640)] {
+    let y = height(p.x, p.y); house((p.x, y, p.y), (8, 3, 4.5), 50° * i, 200 + 6 * i); house((p.x + 17, height(p.x + 17, p.y + 9), p.y + 9), (6, 2.4, 4), 50° * i + 90°, 203 + 6 * i) }
+  viaduct_still()                                                          // viaduct.onda
+  towpath_still(); town_still(); plain_still()                                              // town.onda, plain.onda
+}
+thing works_now() {
+  if t > 58 && t < 170 {                           // footbridge, z 1300: a trunk breaks its middle at 2:40.2
+    let y = river_y(1300) + 3.4; let x = river_x(1300); let gone = smooth(footbridge_breaks, footbridge_breaks + 1.2, t)
+    for i in -1..=1 { box((x + 11.3 * i, y - 2, 1300), (.3, 2.2, 1.1), Wood(id: 60 + i)); slab((x + 11.3 * i, y + .2 - (i == 0 ? 2.6 * gone : 0), 1300 + (i == 0 ? 9 * gone : 0)), (5.6, 0, 0), (0, .15, 0), (0, 0, 1.0), Wood(id: 64 + i)) }
+  }
+  viaduct_now(); train_now()                                               // viaduct.onda, train.onda
+  folk_now(); if here(207, 226) { quay_lamps_now() }                                   // town.onda
+}
+
+// ---- the gorge, 2:52 to 3:01: what is left of the old towpath: pins and a chain along the wall, iron rungs, and on the buttress before the
+// exit a small shrine with a lamp. All of it is held by the wall's own shape (wall_off in gorge.onda)
+fn wall_at(z: float, side: int, y: float) -> vec3 { var d = 99.0; for i in 0..5 { d = min(d, wall_off(z - .8 + .4 * i, side, y)) } return (river_x(z) + side * d, high_flood(z) + y, z) }
+thing towpath_still() {
+  for i in 0..13 { let z = 1704 + 2.15 * i; let p = wall_at(z, 1, 7.0); box(p + (.5, 0, 0), (.85, .045, .045), Iron_e(id: 180)); if i < 12 { let q = wall_at(z + 2.15, 1, 7.0); let a = p - (.34, 0, 0); let b = q - (.34, 0, 0); tube([a, (a + b) / 2 - (0, .28, 0), b], [.035, .035, .035], 5, Iron_e(id: 181)) } }
+  var near_ = 99.0; for i in 0..26 { near_ = min(near_, wall_at(1721.5, 1, -.5 + .4 * i).x) } let foot = (near_ - .22, high_flood(1721.5), 1721.5)          // straight: it stands off where the wall falls back
+  for s in [-1, 1] { box(foot + (0, 4.6, .30 * s), (.045, 5.4, .045), Iron_e(id: 183)); for i in 0..4 { box(foot + (1.2, .8 + 2.8 * i, .30 * s), (1.2, .04, .04), Iron_e(id: 184)) } } for i in 0..29 { box(foot + (0, -.6 + .36 * i, 0), (.03, .03, .30), Iron_e(id: 182)) }
+  let w = wall_at(1726.6, 1, 6.4); place (w - (1.25, 0, 0), turn: -90° - 38°) {          // it looks across the water and up the gorge
+    box((0, -.22, -1.0), (.78, .20, 1.75), Ashlar(id: 790)); box((0, -.62, -1.2), (.55, .22, 1.5), Ashlar(id: 791)); box((0, 1.0, -.55), (.74, 1.05, .10), Ashlar(id: 792)); for s in [-1, 1] { box((.62 * s, .85, -.05), (.12, .90, .50), Ashlar(id: 793)); slab((.40 * s, 2.12, -.05), (.52, -.34 * s * s, 0) * float(s), (.05, .09, 0), (0, 0, .66), Slate_(id: 720)) }
+    revolve((0, 0, -.12), [(.24, 0), (.22, .16), (.15, .30), (.19, .75), (.16, 1.12), (.06, 1.20), (.11, 1.30), (.10, 1.44), (0, 1.52)], part_of(0, 7), sides: 9); lit_lamp((.30, .20, .30), 403) }
+}

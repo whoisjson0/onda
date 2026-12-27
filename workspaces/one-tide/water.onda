@@ -1,0 +1,143 @@
+// The sea, and what it and the wet sand mirror: the sky, the island upside down, its lights in long broken
+// streaks. Nothing is drawn twice for that. The paint of each stroke asks: a look that comes from the camera
+// and goes on from here as from a mirror, what does it meet? mirrored() is where it begins
+
+// ---- the island as a flat picture, seen from where the camera is now, in upright strips ----
+let strips = 128
+let reach = 170.0                               // the strips go so far to each side, in metres
+let to_isle = norm((-cam.o.x, 0, -cam.o.z))
+let sideways = (to_isle.z, 0, -to_isle.x)
+fn strip(u: float) -> int = int(floor((u + reach) / (2 * reach) * strips))      // u: metres to the side
+let skyline: [float] = {                        // how high the island stands in each strip
+  var high = [0.0 for i in 0..strips]
+  for i in 0..strips {                          // the rock
+    let u = ((i + .5) / strips * 2 - 1) * reach
+    for j in -4..=4 {
+      let p = sideways * u + to_isle * (30.0 * j)
+      high[i] = max(high[i], isle(p.x, p.z))
+    }
+  }
+  for h in houses {
+    let u = dot(h.p, sideways)
+    for i in max(0, strip(u - h.wide / 2))..=min(strips - 1, strip(u + h.wide / 2)) {
+      high[i] = max(high[i], h.p.y + h.high + h.gable * .6)
+    }
+  }
+  let u = dot(summit, sideways)                 // the tower
+  for i in strip(u - 8)..=strip(u + 8) { high[i] = max(high[i], summit.y + 64) }
+  return high
+}
+let glints: [float] = {                         // how much light its windows give in each strip
+  var all = [0.0 for i in 0..strips]
+  for p in panes {
+    let i = strip(dot(p.p, sideways))
+    if shines(p.on, p.off) && i >= 0 && i < strips { all[i] += .3 }
+  }
+  if tower_lit { all[strip(dot(summit, sideways))] += 3 }
+  return all
+}
+let to_sun = norm(sun)
+let face_lit = smooth(-.25, .5, -dot(to_sun, to_isle)) * smooth(-.02, .12, to_sun.y)    // the side we see
+
+// ---- a look that goes on from a wet place p in the direction r: what does it meet? ----
+struct Seen { c: colour = rgb(0, 0, 0); there: bool = true }
+// It passes the upright line through q: how far off is that, how far to the side, how high is the look there?
+fn passing(p, r, q: vec3) -> vec3 {
+  let level = hypot(r.x, r.z); let x = q.x - p.x; let z = q.z - p.z
+  let far = (x * r.x + z * r.z) / level
+  return (far, (x * r.z - z * r.x) / level, p.y + far * r.y / level)
+}
+fn lamp_seen(p, r: vec3, rough: float) -> bool {                // lanterns, and the lamps of the boats
+  if now > 4 && now < 12.4 { return false }     // by day
+  if spot.luck < -.25 { return false }          // the streaks have gaps
+  for l, i in lamps {
+    let q = passing(p, r, l)
+    let wide = .9 + .006 * spot.dist; let high = 3 + 110 * rough
+    if burning[i] && q.x > 0 && abs(q.y) < wide && abs(q.z - l.y) < high { return true }
+  }
+  return false
+}
+// By day on the dry bay a boat shows only in the pool beside it. In the wet sand far from it its mirror would
+// look like its shadow, as if it hovered
+let bay_dry = smooth(5, 6.2, now) * smooth(11.4, 10.4, now)
+fn boat_seen(p, r: vec3, rough: float) -> Seen {                // hull and mast
+  let most = rough > .02 ? 200 : 70 - 62 * bay_dry      // how far off at most; .02: the sea is rougher
+  for b, i in poses {
+    let q = passing(p, r, b.o); if q.x > most { continue }
+    let high = q.z - b.o.y; let level = hypot(r.x, r.z)
+    // half its width in this look: half its length (6 m) and breadth (1.9 m), as far as they lie across it
+    let half = (6.0 * abs(b.x.x * r.z - b.x.z * r.x) + 1.9 * abs(b.z.x * r.z - b.z.z * r.x)) / level
+    if q.x > 0 && abs(q.y) < half && high < 1.9 + spot.luck {
+      return Seen(high < .4 ? wood.shade : boats[i].c * wall.shade)
+    }
+    if q.x > 0 && abs(q.y) < .4 && high < 8 { return Seen(wood.shade) }
+  }
+  return Seen(there: false)
+}
+fn post_seen(p, r: vec3) -> bool {              // the jetty: where does the look go through its row of posts?
+  let across = dot(r, jetty_aside)
+  let far = abs(across) < .0001 ? -1 : dot(jetty_a - p, jetty_aside) / across
+  let k = dot(p + r * far - jetty_a, jetty_way) / jetty_step    // at which post, from 0 on
+  return far > 0 && k > -.1 && k < jetty_n + .1 && p.y + r.y * far < 8.4
+    && abs(k - floor(k + .5)) * jetty_step < .8
+}
+fn isle_seen(p, r: vec3, rough: float) -> Seen {
+  // it goes through the upright plane in the middle of the island: how far off, how high, in which strip?
+  let far = -dot(p, to_isle) / max(.01, dot(r, to_isle)); let high = r.y * far
+  let i = strip(dot(p + r * far, sideways) + (1.5 + 40 * rough) * spot.luck)
+  if far < 0 || i < 0 || i >= strips { return Seen(there: false) }
+  let glint = .5 + spot.luck < glints[i] * (.1 + 2.2 * rough)   // the more light, the more strokes
+  if glint && high < skyline[i] * (1 + 9 * rough) { return Seen(rgb(1, .8, .36)) }
+  if high > skyline[i] { return Seen(there: false) }
+  // walls, roofs and trees mixed, as they are up there
+  let stone = mix(rock.shade, rock.half, face_lit); let house = mix(wall.shade, wall.lit, face_lit)
+  let tiles = mix(roof.shade, roof.lit, face_lit); let green = mix(rock.shade, grass.half, .5 + .5 * face_lit)
+  let c = high < 10 ? stone : high > 96 || spot.luck > .1 ? house : spot.luck > -.2 ? tiles : green
+  return Seen(mix(c, sky[3], .45 * face_lit))   // fainter by day
+}
+// up: the sine of the height. Where two bands of the sky meet, some strokes take one and some the other;
+// sky_at() of the language gives them even borders
+fn sky_seen(up: float) -> colour = sky[clamp(int(7.9 * sqrt(max(up, 0)) + .9 * spot.luck), 0, 6)]
+fn twinkle(times: int) -> float = sin(turn(0, times) + 40 * spot.luck)          // each stroke at its own time
+
+fn mirrored(p: vec3, rough: float) -> colour {  // rough: how much the small waves tilt a stroke
+  let way = norm(p - cam.o); let tilt = rough * (1.3 * twinkle(9) + 3 * spot.luck)
+  let r = norm((way.x, max(.003, abs(tilt - way.y)), way.z))    // from here it goes up again
+  if lamp_seen(p, r, rough) { return rgb(1, .82, .42) }         // the nearest first
+  let boat = boat_seen(p, r, rough); if boat.there { return boat.c }
+  if post_seen(p, r) { return mix(weed.shade, sky[3], .6 * face_lit) }
+  let island = isle_seen(p, r, rough); if island.there { return island.c }
+  let glitter = (sun_size + 1.1 * rough) * (1 + 1.3 * spot.luck)                // ragged at its edges
+  if to_sun.y > -.06 && dot(r, to_sun) > cos(glitter) { return sun_colour }
+  return sky_seen(r.y)
+}
+
+// ---- the sea: one flat square that rises and falls ----
+fn is_foam(p: vec3, deep: float) -> bool {      // the edge that runs over the sand
+  if deep > .7 || hypot(p.x, p.z) < 60 { return false }
+  let steep_x = height(p.x + 2, p.z) - height(p.x - 2, p.z)
+  let steep_z = height(p.x, p.z + 2) - height(p.x, p.z - 2)
+  let steep = hypot(steep_x, steep_z) / 4
+  let off = deep / max(steep, .006)             // metres from the edge, and it washes to and fro
+    + .7 * sin(turn(0, 9) + p.x / 9 + 3 * noise(p.x / 20, p.z / 20, 81))
+  let much = noise(p.x / 13, p.z / 9, 83) * noise(p.x / 5, p.z / 4, 84)
+  if much < .17 { return false }                // here it is torn
+  let wide = (1 + spot.dist / 160) * 1.9 * much
+  if off < wide * (1 + 1.4 * spot.luck) { return true }
+  return abs(off - 3 * wide - 2) < .4 * wide && spot.luck > 0   // a thin second line, farther out
+}
+fn sea_now() -> colour {
+  let p = spot.p; let deep = tide - height(p.x, p.z)
+  if is_foam(p, deep) { return smoke.lit }
+  let flat = smooth(.55, .05, -norm(p - cam.o).y)               // the flatter one looks, the more it mirrors
+  let swell = .6 * sin(turn(0, 7) + (p.x * .5 + p.z) / 6.5 + 4 * noise(p.x / 60, p.z / 40, 82))
+    + .8 * twinkle(8)
+  let own = swell > .55 ? sea.lit : swell > -.5 ? sea.half : sea.shade
+  if .5 + spot.luck < .3 + .62 * flat { return mix(mirrored(p, .045), own, .14) }
+  return mix(own, sand.half, .5 * smooth(1.3, .2, deep))        // where it is shallow the sand shines through
+}
+material Sea 6 { ink = sea; along = (1, 0, 0); across = (0, 0, 1); outline = 1; paint = sea_now() }
+thing water() {
+  let far = 9000.0
+  quad((-far, tide, -far), (far, tide, -far), (far, tide, far), (-far, tide, far), (0, 1, 0), Sea())
+}

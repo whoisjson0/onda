@@ -1,0 +1,43 @@
+// looks.onda: the colours for the time of day.
+use system
+
+extern struct Look { ink: [[vec3; 3]; 32]; band: [vec3; 7]; sun, haze, under: vec3; lit: [vec3; 3] }
+extern struct FrameRing { size, amount: float; c: vec3 }
+extern struct Sky {
+  band: [vec3; 7]; disc: vec3; disc_size: float; ring: [FrameRing; 4]; cloud, opening: [vec3; 2]
+  clouds: int; stars, drift, turn: float
+}
+extern struct Frame { ink: [[vec3; 3]; 32]; lit: [vec3; 3]; haze, under: vec3; sky: Sky }
+
+// Half way between two looks colours go grey, so they are pushed back out.
+fn vivid(c: vec3, l: float) -> vec3 {
+  let k = 1 + 1.1 * l * (1 - l) * 4 * .5; let grey = .3 * c.x + .59 * c.y + .11 * c.z
+  return (clamp(grey + (c.x - grey) * k, .04, 1), clamp(grey + (c.y - grey) * k, .03, 1),
+          clamp(grey + (c.z - grey) * k, .05, 1))
+}
+fn or_else(c, instead: vec3) -> vec3 = dot(c, c) > 0 ? c : instead
+
+// l of the way from look a to look b.
+export fn set_look(var f: Frame, a, b: Look, l: float) {
+  let plain_lit: [vec3; 3] = [(1, 1, 1), (.80, .78, .90), (.48, .46, .70)]
+  let white = (1.0, 1.0, 1.0); let black = (0.0, 0.0, 0.0)
+  for k in 0..32 {
+    for t in 0..3 { f.ink[k][t] = vivid(mix(a.ink[k][t], b.ink[k][t], l), l) }
+  }
+  for t in 0..3 { f.lit[t] = mix(or_else(a.lit[t], plain_lit[t]), or_else(b.lit[t], plain_lit[t]), l) }
+  f.haze = mix(a.haze, b.haze, l)
+  f.under = mix(a.under, b.under, l)
+  f.sky.disc = mix(a.sun, b.sun, l)
+  f.sky.disc_size = .045
+  for k in 0..7 { f.sky.band[k] = vivid(mix(a.band[k], b.band[k], l), l) }
+  f.sky.cloud[0] = mix(f.sky.band[1], white, .75)
+  f.sky.cloud[1] = mix(f.sky.band[3], white, .45)
+  // what a film sets by itself begins at nothing
+  for i in 0..4 { f.sky.ring[i] = FrameRing(0, 0, black) }
+  f.sky.opening[0] = black
+  f.sky.opening[1] = black
+  f.sky.clouds = 0
+  f.sky.stars = 0
+  f.sky.drift = 0
+  f.sky.turn = 0
+}

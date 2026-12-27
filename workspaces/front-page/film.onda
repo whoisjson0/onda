@@ -1,0 +1,148 @@
+// The pictures of README.md: one bay from sunrise to the stars, and in every picture the same red balloon.
+// Each shot is one picture. ./pictures.sh draws them all again.
+use letters; use cumulus; use smoke; use wind
+
+film "The front page" { powder_ink = smoke; haze_range = Haze(near: 160, far: 3600, most: .82) }
+
+let title_at = (0, -.6, 10)
+let title_size = 15.0
+shot "Title" 4s {
+  look = dawn; sun = (-.392, .046, 1); sun_size = .046; fire_in_it = .6; lit_from = .16; half_from = .02      // it rises inside the O
+  rings = [Ring(.09, rgb(1, .86, .46), .8), Ring(.19, rgb(1, .70, .40), .5)]
+  clouds = true; cloud_light = rgb(1, .80, .56); cloud_dark = rgb(.86, .36, .50); rough = .12
+  camera = Camera(from: (0, 3.6, -62), to: (0, 11.5, 40), angle: 40°)
+  shadow_size = 90
+  mirror_at = (title_at.x, title_at.z, 78); mirror_high = title_size
+  world {
+    words_cut("ONDA", title_at, size: title_size, weight: 1.75, face: (0, 0, -1), thick: 2.6, tint: rgb(1, .93, .80))
+    place ((0, 0, 10), turn: 180°, axis: (1, 0, 0)) {
+      words_cut("ONDA", (0, -.6, 0), size: title_size, weight: 1.75, face: (0, 0, -1), thick: 2.6, tint: rgb(1, .93, .80))
+    }
+    words("Animated films\ndrawn entirely by code", (-7, 23.4, 20), size: 3.4, weight: 1.45, face: (0, 0, -1), tint: rgb(1, .97, .86))
+    balloon((50, 22, 48), 1)
+  }
+}
+
+// ---- how a picture is made: the same place four times, each drawn up to another pass
+let sign_at = (34, height(34, -150), -150)
+mood morning_view() {
+  look = morning; sun = (-.75, .42, -.35); clouds = true
+  camera = Camera(from: sign_at + (-7, 4.6, -47), to: sign_at + (0, 9.5, 0), angle: 42°)
+  focus = Focus(.26, x: .64, y: .30, c: rgb(1, 1, .94))          // the last pass alone shows it
+  shadow_at = sign_at; shadow_size = 110; lit_from = .2; half_from = .02
+  world {
+    balloon(sign_at + (24, 17, 40), 1); fair_sky(1); birds(sign_at + (-19, 23, 20)); plume(sign_at) }
+}
+shot "Pass 1" 4s { use morning_view(); world { sign("1 MODEL") } }
+shot "Pass 2" 4s { use morning_view(); world { sign("2 COLOUR") } }
+shot "Pass 3" 4s { use morning_view(); world { sign("3 MARKS") } }
+shot "Pass 4" 4s { use morning_view(); world { sign("4 FINISHED") } }
+thing birds(p: vec3) {                            // lines, and the smoke is powder: both come with pass 3
+  for i in 0..9 {
+    let o = p + (3.4 * i - 9 * rnd(i, 1, 1), 3 * rnd(i, 2, 1) + .5 * i, 6 * rnd(i, 3, 1)); let flap = .9 * sin(7 * t + 2 * i)
+    for side in [1.5, -1.5] { line(o, o + (side, flap + .3, .4), .26, rgb(.16, .14, .40), Pen(min: 2, taper: true)) }
+  }
+}
+thing plume(p: vec3) {
+  for i in 0..9 { let k = i / 8.0; powder(p + (30 + 26 * k + 3 * rnd(i, 1, 2), 1.5 + 9 * k, 40), 2.2 + 3 * k, .85 - .4 * k, i, k) }
+}
+thing sign(what: text) {
+  words_cut(what, sign_at, size: min(9.5, 47 / words_width(what, 1, 1.6)), weight: 1.6, face: (.12, 0, -1), foot: height, tint: rgb(1, .95, .82))
+}
+
+// ---- noon, from the air
+let turf_at = (150, -250)
+shot "Films" 4s {
+  let mid = on_land(turf_at.x, turf_at.y)
+  look = noon; sun = (-.6, .62, -.3); clouds = true; shadow_at = mid; shadow_size = 160
+  camera = Camera(from: mid + (0, 62, -86), to: mid + (0, 2, 16), angle: 42°)
+  world {
+    words_cut("THE\nFILMS", mid + (0, 1.6, -26), size: 21, weight: 1.7, face: (0, 1, 0), thick: 3, tint: rgb(1, .95, .82))
+    balloon(mid + (40, 14, 4), 1); fair_sky(2)
+  }
+}
+
+// ---- early afternoon: the hut that every new film begins with
+shot "Start" 4s {
+  let hill = on_land(hut_at.x, hut_at.y)
+  look = noon; sun = (-.7, .46, -.4); clouds = true; shadow_at = hill; shadow_size = 100
+  camera = Camera(from: hill + (-3, 5.5, -58), to: hill + (0, 3.6, 0), angle: 40°)
+  world {
+    words_cut("START WITH A HUT", hill + (-1, 0, -26), size: 2.75, weight: 1.6, face: (0, 0, -1), foot: height, tint: rgb(1, .95, .80))
+    balloon(hill + (-27, 6, 30), 1); fair_sky(3)
+  }
+}
+
+// ---- afternoon, a GIF: the number is the height of the balloon. It closes: all goes by `up`
+let up = 11 - 7 * cos(360° * (t % shot.length) / shot.length)          // metres: 4, 18 and back
+let field = on_land(-20, -170)
+let winch = on_land(2, -164)
+shot "Language" 8s {
+  look = gold; sun = (-.85, .30, -.25); lit_from = .14; half_from = .02
+  clouds = true; shadow_at = field; shadow_size = 100
+  camera = Camera(from: field + (0, 9, -52), to: field + (0, 15.5, 0), angle: 41°)
+  world {
+    words("Change\na number", field + (-12.5, 23, 0), size: 4.4, weight: 1.45, face: (0, 0, -1))
+    words("up = {up:.0}", field + (-31, 11, 0), size: 7.8, weight: 1.7, face: (0, 0, -1), side: .left, tint: rgb(.93, .20, .10))
+    balloon(winch + (0, up, 0), 1, size: .68)
+    rope()
+  }
+}
+thing rope() {                                    // runs out as the balloon rises, a pennant on every fifth metre
+  let top = winch + (0, up, 0); line(winch, top, .16, wall.shade, Pen(min: 1.5))
+  box(winch + (0, .4, 0), (.9, .6, .9), Basket(grain: .y, id: 5))
+  for k in 1..4 {
+    if 5 * k > up - .8 { break }
+    let p = top - (0, 5.0 * k, 0)
+    tri(p + (0, .8, 0), p - (0, .8, 0), p + (3, 0, 0), (0, 0, -1), (0, 0, -1), (0, 0, -1), (0, 0, 0), (0, 0, 0), (0, 0, 0), Pennant(id: k))
+  }
+}
+material Pennant 44 { traits = [.nearsize, .local, .casts]; paint = sun_gold.lit }
+
+// ---- sunset: two piers, three metres for each second that the film took to draw: 12 s and 3 minutes, both measured
+let quick = 3.0 * 12
+let slow = 3.0 * 180
+shot "Speed" 4s {
+  look = evening; sun = (-.35, .062, 1); sun_size = .05; lit_from = .14; half_from = .01; rough = .12
+  rings = [Ring(.12, rgb(1, .84, .46), .6)]; clouds = true
+  camera = Camera(from: (2, 33, -104), to: (2, 16, 10), angle: 46°); shadow_size = 100; shadow_at = (0, 0, -20); fire_in_it = .7
+  world {
+    pier(-13, quick, 1); pier(15, slow, 2)
+    words_cut("12 s", (-47, 0, -26), size: 9.5, weight: 1.4, thick: 1.6, face: (0, 0, -1), tint: rgb(1, .93, .76))
+    words_cut("180 s", (41, 0, -26), size: 9.5, weight: 1.4, thick: 1.6, face: (0, 0, -1), tint: rgb(1, .93, .76))
+    words("graphics chip", (-47, 11.4, -26), size: 3.2, weight: 1.5, face: (0, 0, -1))
+    words("processor", (41, 11.4, -26), size: 3.2, weight: 1.5, face: (0, 0, -1))
+    words("Two minutes of film", (-2, 44, -10), size: 6.6, weight: 1.5, face: (0, 0, -1), tint: rgb(1, .95, .82))
+    balloon((58, 17, 40), 1)
+  }
+}
+thing pier(x, long: float, id: int) {
+  let from = -44.0
+  box((x, 1.9, from + long / 2), (3.2, .25, long / 2), Plank(grain: .x, id: id))
+  for i in 0..=int(long / 7) {
+    for side in [-2.8, 2.8] { box((x + side, 0, from + 7 * i + .4), (.3, 3.2, .3), Plank(grain: .y, id: id + 2)) }
+  }
+}
+material Plank 43 { ink = sand; traits = [.casts] }
+
+// ---- night
+let lantern = on_land(hut_at.x - 17.6, hut_at.y - 24.5) + (0, 5.6, 0)
+dial burning: float = 0
+light(c) {                                        // the lantern on whatever stands round it
+  if burning == 0 { return c }
+  let way = lantern - spot.p; let far = len(way); let k = burning * (.35 + .65 * max(dot(spot.n, way) / far, 0)) * smooth(26, 2, far) + .10 * spot.luck
+  if spot.mat == Silk || spot.mat == Window || k < .10 { return c }
+  return mix(c, k > .5 ? rgb(1, .86, .50) : k > .26 ? rgb(.94, .60, .32) : rgb(.52, .32, .40), .75)
+}
+shot "Read on" 4s {
+  let hill = on_land(hut_at.x, hut_at.y)
+  look = night; sun = (-.52, .30, .85); sun_size = .042; stars = 1; wind = (1, 0, 3); clouds = true; burning = 1; fire_in_it = 1
+  shadow_at = hill; shadow_size = 100; lit_from = .2; half_from = .02
+  camera = Camera(from: hill + (-11, 2.5, -64), to: hill + (-14.5, 6.5, 0), angle: 42°)
+  flare = Flare(p: lantern, core: rgb(1, .97, .82), warm: rgb(1, .72, .36), size: .16)
+  world {
+    words_cut("READ ON", hill + (-24, 0, -22), size: 5, weight: 1.6, face: (0, 0, -1), foot: height, tint: rgb(1, .92, .74))
+    box(lantern - (0, 3.1, 0), (.14, 3, .14), Plank(grain: .y, id: 9)); lump(lantern, .4, Window(id: 9))
+    balloon(hill + (21, 4, 26), 1)
+  }
+}

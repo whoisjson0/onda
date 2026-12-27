@@ -1,0 +1,187 @@
+// The bay: the sea lies at y 0 towards +z, the meadows behind the beach towards -z, mountains all round.
+ink grass, heath, sand, leaf, stone, wall, smoke
+look dawn {
+  grass  .98 .66 .42 | .50 .36 .48 | .22 .18 .46
+  heath    1 .56 .40 | .62 .30 .46 | .28 .16 .46
+  sand     1 .80 .60 | .82 .50 .56 | .42 .26 .56
+  leaf   .80 .46 .34 | .30 .26 .46 | .15 .12 .42
+  stone    1 .66 .52 | .66 .38 .56 | .34 .22 .54
+  wall     1 .42 .24 | .84 .20 .32 | .42 .10 .42
+  smoke    1 .94 .80 | .98 .70 .64 | .60 .42 .72
+  sky      1 .82 .42 | 1 .66 .38 | .98 .48 .42 | .84 .36 .54 | .56 .32 .66 | .36 .28 .66 | .22 .20 .56
+  sun      1 .97 .76; haze .94 .52 .50; under .98 .34 .30
+}
+
+fn inland(x, z: float) -> float = -z - 62 + 34 * (noise(x / 90, z / 120, 1) - .5)      // metres from the waterline
+fn peaks(x, z: float) -> float {
+  let a = noise(x / 520, z / 520, 9); let b = noise(x / 170, z / 170, 10)
+  return 40 + 640 * a * a + 170 * a * b
+}
+fn open_sea(x, z: float) -> float = z > 0 ? .85 * smooth(.08, .36, abs(x / z + .37)) : 1       // a gap for the rising sun
+let hut_at = (-150, -250)
+ground {
+  fn height(x, z: float) -> float {
+    let s = inland(x, z); let out = hypot(x, z)
+    let meadow = 24 * smooth(4, 170, s) + 22 * smooth(40, 260, s) * (noise(x / 150, z / 150, 2) - .4)
+      + 1.6 * smooth(20, 60, s) * noise(x / 30, z / 30, 3)
+    let even = smooth(95, 60, hypot(x - 150, z + 250))            // a level field for the words seen from the air
+    let hut_hill = 16 * smooth(90, 8, hypot(x - hut_at.x, z - hut_at.y))
+    return -5 + 8 * smooth(-16, 16, s) + mix(meadow, 30, even) + hut_hill + smooth(1100, 2300, out) * peaks(x, z) * open_sea(x, z) - 22 * smooth(8, 36, -s)
+  }
+  fn kind(p, n: vec3) -> Ink {
+    if p.y < 4.2 && hypot(p.x, p.z) < 900 { return sand }
+    if n.y < .80 && p.y > 60 { return stone }
+    let patch = noise(p.x / 44, p.z / 60, 7) + .4 * noise(p.x / 9, p.z / 9, 8)
+    return patch > .95 && hypot(p.x - hut_at.x, p.z - hut_at.y) > 70 ? heath : grass
+  }
+  fn lie(here: Ink) -> Lie = here in [grass, heath] ? Lie(tuft: true, length: 1.7) : Lie()
+}
+material Ground 1 {
+  ink = grass; traits = [.soft]; gap = 0; model = #1E8A8A; plain = spot.p.y < 1 || hypot(spot.p.x, spot.p.z) > 1400
+  paint = spot.p.y < 0 ? bed_colour() : kind(spot.p, spot.n)[spot.tone]
+}
+fn bed_colour() -> colour {                       // seen only through the gaps of a mirror: as the water there
+  let way = norm(spot.p - cam.o); return deep_tint(sky_at((way.x, -way.y, way.z)), way)
+}
+
+// ---- the water. It mirrors sky and mountains. Where mirror_at lies in the way it has gaps, and through them one
+// sees the thing itself once more, upside down
+dial rough: float = .15
+dial mirror_at: vec3 = (0, 0, 0)                  // x and z of what is mirrored, and its width; no width: nothing
+dial mirror_high: float = 1
+fn wave(x, z, long, way: float) -> float =
+  long / 45 * sin(360° * ((x * cos(way) + z * sin(way)) / long))
+fn water_height(x, z: float) -> float =
+  rough * (wave(x, z, 31, 250°) + wave(x, z, 19, 285°) + wave(x, z, 11, 230°) + wave(x, z, 6.3, 300°))
+let water_look = { let a = plan.cams[6].ahead; return atan2(a.x, a.z) }
+let water_mid = plan.mid - (sin(water_look), 0, cos(water_look)) * 40
+fn water_at(row, column: int) -> vec3 {
+  let far = 8 * pow(420, row / 130.0); let a = water_look + 70° * (column / 45.0 - 1)
+  let x = water_mid.x + far * sin(a); let z = water_mid.z + far * cos(a)
+  return (x, water_height(x, z) * smooth(700, 90, far), z)
+}
+fn water_mark(row, column: int) -> vec3 { let p = water_at(row, column); return (p.x, 0, p.z) }
+fn deep_tint(c: colour, way: vec3) -> colour =
+  mix(c, mix(sky[5], under, .12) * .72, .30 + .5 * smooth(.08, .5, -way.y))
+fn water_colour() -> colour {
+  let p = spot.p; let way = norm(p - cam.o); let tilt = (.10 * rough + .010) * spot.luck
+  let n = norm(spot.n + (tilt, 0, 3 * tilt)); let turned_up = way - n * (2 * dot(way, n))
+  let up = norm((turned_up.x, max(turned_up.y, .012), turned_up.z))
+  let shallow = p.y - height(p.x, p.z) + .5 * noise(p.x / 4, p.z / 4, 5)
+  if shallow < .8 + .5 * spot.luck { return smoke[spot.shadow ? .shade : .lit] }
+  for k in 5..14 {
+    let q = p + up * (4 * pow(1.7, k)); let land = height(q.x, q.z)
+    if q.y < land { return mix(grass.shade, haze, clamp(.12 + .055 * k, 0, .8)) }
+  }
+  let s = norm(sun)
+  if s.y > 0 && dot(up, s) > .9 && abs(way.x * s.z - way.z * s.x) < .05 + .06 * spot.luck { return sun_colour }
+  return deep_tint(sky_at(up), way)
+}
+fn mirror_gaps() -> float {
+  if mirror_at.z <= 0 { return 0 }
+  let way = spot.p - cam.o; if way.z <= 0 { return 0 }
+  let k = (mirror_at.y - cam.o.z) / way.z; if k < 1 { return 0 }
+  let q = cam.o + way * k; let deep = -q.y / mirror_high; let side = abs(q.x - mirror_at.x) / (mirror_at.z / 2)
+  return deep > 1.12 || side > 1.08 ? 0 : .80 - .45 * smooth(.1, 1.1, deep)
+}
+material Water 40 {
+  ink = grass; model = #2F7FD0; traits = [.local, .noedge, .nocrease]; gap = 0; nib = 9; length = 11
+  along = (1, 0, 0); across = (0, 0, 1); paint = water_colour(); fade = mirror_gaps()
+}
+world { skin(130, 90, water_at, Water(id: 1), mark: water_mark); hut(on_land(hut_at.x, hut_at.y)) }
+fn on_land(x, z: float) -> vec3 = (x, height(x, z), z)
+look morning {
+  grass  .74 .82 .36 | .34 .62 .42 | .14 .30 .52
+  heath    1 .74 .40 | .72 .48 .48 | .30 .26 .56
+  sand     1 .90 .68 | .88 .68 .62 | .48 .38 .66
+  leaf   .42 .72 .30 | .10 .50 .42 | .08 .20 .46
+  stone    1 .82 .68 | .74 .56 .70 | .40 .32 .62
+  wall     1 .42 .26 | .86 .22 .34 | .42 .14 .50
+  smoke    1   1 .95 | .88 .88   1 | .58 .60 .94
+  sky      1 .88 .66 |   1 .80 .66 | .90 .80 .80 | .62 .78 .92 | .38 .68 .92 | .20 .52 .88 | .12 .38 .80
+  sun      1 .97 .80; haze .66 .74 .94; under 1 .46 .28
+}
+look noon {
+  grass  .68 .82 .32 | .30 .63 .38 | .12 .32 .50
+  heath  .98 .70 .34 | .70 .48 .46 | .28 .26 .56
+  sand     1 .92 .66 | .88 .70 .60 | .46 .40 .66
+  leaf   .36 .70 .28 | .08 .50 .42 | .08 .20 .46
+  stone    1 .80 .62 | .72 .54 .68 | .38 .30 .62
+  wall     1 .42 .25 | .84 .22 .33 | .42 .14 .50
+  smoke    1   1 .95 | .86 .88   1 | .58 .62 .96
+  sky      1 .92 .70 | .92 .90 .80 | .68 .88 .90 | .44 .78 .94 | .26 .66 .94 | .14 .52 .90 | .08 .38 .82
+  sun      1 .97 .80; haze .60 .76 .96; under 1 .46 .24
+}
+look gold {
+  grass    1 .80 .30 | .60 .54 .36 | .22 .26 .50
+  heath    1 .62 .28 | .74 .38 .40 | .30 .20 .50
+  sand     1 .86 .56 | .88 .60 .52 | .46 .32 .60
+  leaf   .92 .68 .24 | .34 .44 .38 | .12 .18 .44
+  stone    1 .76 .52 | .74 .46 .58 | .36 .26 .56
+  wall     1 .38 .20 | .82 .18 .30 | .40 .10 .46
+  smoke    1 .96 .80 | 1 .76 .64 | .42 .26 .60
+  sky      1 .84 .46 | 1 .74 .46 | .98 .66 .54 | .80 .58 .70 | .50 .48 .78 | .30 .40 .78 | .20 .30 .70
+  sun      1 .95 .66; haze .92 .66 .56; under .96 .34 .28
+}
+look evening {
+  grass  .96 .56 .34 | .44 .28 .44 | .18 .13 .40
+  heath    1 .48 .32 | .56 .24 .42 | .24 .12 .40
+  sand     1 .74 .48 | .76 .42 .50 | .36 .20 .50
+  leaf   .74 .40 .30 | .26 .20 .42 | .12 .09 .36
+  stone    1 .60 .44 | .60 .32 .52 | .28 .17 .48
+  wall     1 .36 .20 | .80 .16 .30 | .38 .08 .40
+  smoke    1 .92 .72 | .98 .62 .56 | .54 .34 .66
+  sky      1 .78 .32 | 1 .56 .28 | .96 .36 .36 | .76 .26 .50 | .46 .22 .58 | .28 .20 .56 | .16 .14 .46
+  sun      1 .96 .70; haze .86 .40 .44; under .98 .30 .26
+}
+look night {
+  grass  .28 .42 .66 | .14 .25 .52 | .06 .11 .34
+  heath  .34 .38 .68 | .18 .20 .52 | .08 .08 .34
+  sand   .50 .54 .84 | .28 .30 .64 | .14 .14 .44
+  leaf   .20 .36 .60 | .09 .19 .46 | .05 .08 .30
+  stone  .42 .46 .78 | .24 .25 .60 | .12 .12 .40
+  wall   .58 .30 .60 | .30 .15 .46 | .13 .08 .32
+  smoke  .60 .66 .96 | .34 .38 .74 | .18 .20 .52
+  sky    .30 .40 .76 | .23 .32 .70 | .17 .25 .62 | .12 .18 .54 | .09 .13 .46 | .06 .09 .38 | .04 .06 .30
+  sun      1 .96 .84; haze .22 .30 .66; under .12 .34 .62
+}
+
+// ---- what stands on it
+fn kept_free(x, z: float) -> bool =               // where words stand, and the ways to them
+  hypot(x - 28, z + 170) < 62 || hypot(x - 150, z + 240) < 90 || hypot(x + 150, z + 262) < 66
+    || hypot(x + 20, z + 176) < 52 || hypot(x + 60, z + 160) < 52
+scenery {
+  for c in cells(11, reach: 800, seed: 10) {
+    let y = height(c.x, c.z)
+    if inland(c.x, c.z) < 34 || y > 90 || c.near < 24 || kept_free(c.x, c.z) || noise(c.x / 70, c.z / 70, 3) < .5 { continue }
+    let tall = 7 + 8 * rnd(c.a, c.b, 4)
+    tree((c.x, y - .6, c.z), tall, Tree(id: c.a * 13 + c.b & 1023), seed: c.a + c.b)
+  }
+}
+material Tree 2 { ink = leaf; model = #2E9E5B; traits = [.soft] }
+thing hut(o: vec3) {
+  place (o) {
+    box((0, 2, 0), (4, 2.6, 3), Hut(grain: .y, id: 1))
+    for side in [-1, 1] {
+      slab((0, 5.6, side * 1.7), (4.6, 0, 0), norm((0, 1, side * .8)) * .15, norm((0, -.8, side)) * 2.3, Roof(grain: .x, id: 2))
+    }
+    box((2.4, 7, 0), (.5, 1.4, .5), Hut(grain: .y, id: 3)); box((-1.2, 1.6, -3), (.7, 1.5, .08), Door(grain: .y, id: 4))
+    box((1.6, 2.3, -3), (.8, .7, .08), Window(id: 5))
+  }
+  if len(o - cam.o) < 160 { smoke(o + (2.4, 8.4, 0), size: 3) }
+}
+material Hut 4 { ink = wall; traits = [.casts] }
+material Roof 5 { ink = stone; traits = [.casts] }
+material Door 6 { paint = leaf.half * rgb(.9, .8, 1) }
+material Window 7 { glow = true; paint = spot.luck > .1 ? rgb(1, .93, .55) : rgb(1, .84, .34) }
+
+// ---- skies. Clouds of many sizes, the small ones low and far
+thing fair_sky(seed: int) {
+  let ahead = water_look
+  for i in 0..13 {
+    let near = i < 4; let far = near ? 7000.0 + 1500 * i : 15000 + 9000 * rnd(i, seed, 1)
+    let side = ahead + (near ? -34° + 23° * i + 8° * rnd(i, seed, 2) : -42° + 9.3° * (i - 4) + 5° * rnd(i, seed, 2))
+    cumulus((far * sin(side), near ? 1500 + 500 * rnd(i, seed, 3) : 1300, far * cos(side)),
+      size: near ? 1300 + 1300 * rnd(i, seed, 4) : 1500 + 2200 * rnd(i, seed, 4), tall: .5 + .25 * rnd(i, seed, 5), seed: 20 * seed + i)
+  }
+}

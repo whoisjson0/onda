@@ -1,0 +1,20 @@
+// Reeds at the edge of a pond: each stands on the land and gives way to the wind.
+
+// The wind, metres a second. A shot sets it: wind = (1, 0, 0) ~> (6, 0, 0)
+export dial wind: vec3 = (2, 0, 0)
+// Colours made of those of the light. If a look of the film has a row reed, that counts instead.
+export ink reed = mix(look.sky[0], look.under, .4) | mix(look.haze, look.under, .6) |
+  mix(look.haze, #101820, .7)
+// A patch of reeds, r metres round this place. id: another number for each patch, else they are all alike.
+export thing reeds(middle: vec3, r: float = 2, tall: float = 1.8, count: int = 90, id: int = 0) {
+  for i in 0..count {
+    let side = 360° * rnd(i, id, 1); let out = r * sqrt(rnd(i, id, 2))
+    let x = middle.x + out * cos(side); let z = middle.z + out * sin(side)
+    let foot = (x, height(x, z), z); let top = foot + (0, tall * (.6 + .8 * rnd(i, id, 3)), 0)
+    let bent = top + given_way(i); let knee = mix(foot, bent, .5) + (top - bent) * .2
+    line(foot, knee, .03, reed.shade); line(knee, bent, .02, reed.half)
+    lump(bent, .05, Head(id: 256 * id + i), squash: 3.5)
+  }
+}
+material Head { ink = reed; traits = [.soft, .casts, .nearsize]; nib = 3 }
+fn given_way(i: int) -> vec3 = wind * (.07 + .02 * sin(3 * t + 40° * i)) - (0, .01 * len(wind), 0)

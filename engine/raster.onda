@@ -1,0 +1,247 @@
+// raster.onda: which triangle is seen at each pixel, and the two shadow maps.
+use system
+
+let near_plane = .25                              // NEAR_PLANE of internal.h
+
+var wide = 0                                      // the picture, in pixels
+var high = 0
+var near: [float] = []                            // 1 / distance ahead, lifted by the layer; 0: nothing there
+var seen: [int] = []                              // number of the triangle there + 1, 0 where there is none
+var mats: [byte] = []                             // its material
+
+var veils = false                                 // are veils being drawn, over what is there?
+
+struct Lens { zoom, cx, cy: float }               // zoom in pixels, and the middle of the picture
+struct Eye { o, right, up, ahead: vec3; lens: Lens }
+
+// ---- triangles to pixels --------------------------------------------------------
+struct Side { x, y, to_x, to_y: float }
+
+fn fill(lens: Lens, q: [vec3; 3], number: int, lift: float) {          // q: relative to the camera
+  // All is counted from the farthest corner: one just before the camera may lie millions of pixels
+  // away, and a difference to it has lost its last digits.
+  let early = is_early(); var far = 0
+  if !early { for i in 1..3 { if q[i].z > q[far].z { far = i } } }
+  let c: [vec3; 3] = [q[far], q[(far + 1) % 3], q[(far + 2) % 3]]
+  let w: [float; 3] = [1 / p.z for p in c]
+  let x: [float; 3] = [lens.cx + c[i].x * lens.zoom * w[i] for i in 0..3]
+  let y: [float; 3] = [lens.cy - c[i].y * lens.zoom * w[i] for i in 0..3]
+  let area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0])
+  if abs(area) < 1e-6 { return }
+  let top = min(y[0], y[1], y[2]); let bottom = max(y[0], y[1], y[2])
+  if max(x[0], x[1], x[2]) < 0 || bottom < 0 || min(x[0], x[1], x[2]) > wide || top > high { return }
+  let inv = 1 / area
+  let gx = ((w[1] - w[0]) * (y[2] - y[0]) - (w[2] - w[0]) * (y[1] - y[0])) * inv
+  let gy = ((w[2] - w[0]) * (x[1] - x[0]) - (w[1] - w[0]) * (x[2] - x[0])) * inv
+  // each with its upper end first: two triangles round it alike
+  let sides: [Side; 3] = [side(x[i], y[i], x[(i + 1) % 3], y[(i + 1) % 3], early) for i in 0..3]
+  for row in max(0, ceil(max(top, 0) - .5))..=floor(min(bottom, high - .01) - .5) {
+    let py = row + .5
+    var lo = 1e9; var hi = -1e9
+    for s in sides {
+      if s.y <= py && s.to_y > py || s.to_y <= py && s.y > py {
+        let cut = s.x + (py - s.y) / (s.to_y - s.y) * (s.to_x - s.x)
+        lo = min(lo, cut); hi = max(hi, cut)
+      }
+    }
+    if hi < lo { continue }
+    let from = max(0, ceil(max(lo, 0) - .5)); let to = ceil(min(hi, wide) - .5)
+    if to <= from { continue }
+    let z = w[0] + gx * (from + .5 - x[0]) + gy * (py - y[0]); let left = row * wide
+    if veils { veil_row(number, row, from, to, z * lift, gx * lift); continue }
+    fill_row(&near[left + from..left + to], &seen[left + from..left + to], z * lift, gx * lift, number)
+  }
+}
+fn side(x, y, to_x, to_y: float, early: bool) -> Side =
+  y > to_y && !early ? Side(to_x, to_y, x, y) : Side(x, y, to_x, to_y)
+fn fill_row(var near: [float], var seen: [int], start, step: float, number: int) {
+  var z = start
+  for i in 0..min(near.count, seen.count) {
+    if z > near[i] { near[i] = z; seen[i] = number }
+    z += step
+  }
+}
+
+fn is_outside(c: [vec3; 3], tx, ty: float) -> bool =                   // all three past the same edge
+  c[0].x > c[0].z * tx && c[1].x > c[1].z * tx && c[2].x > c[2].z * tx
+    || -c[0].x > c[0].z * tx && -c[1].x > c[1].z * tx && -c[2].x > c[2].z * tx
+    || c[0].y > c[0].z * ty && c[1].y > c[1].z * ty && c[2].y > c[2].z * ty
+    || -c[0].y > c[0].z * ty && -c[1].y > c[1].z * ty && -c[2].y > c[2].z * ty
+
+fn fill_cut(lens: Lens, c: [vec3; 3], number: int, lift: float) {        // cut at the near plane
+  var q: [vec3; 4] = [(0, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, 0)]; var n = 0
+  for k in 0..3 {
+    var a = c[k]; var b = c[(k + 1) % 3]
+    if a.z > near_plane { q[n] = a; n += 1 }
+    if (a.z > near_plane) == (b.z > near_plane) { continue }
+    if a.z > b.z && !is_early() {                 // from behind: two triangles cut the edge they share alike
+      a = b; b = c[k]
+    }
+    var m = mix(a, b, (near_plane - a.z) / (b.z - a.z))
+    m.z = near_plane
+    q[n] = m; n += 1
+  }
+  fill(lens, [q[0], q[1], q[2]], number, lift)
+  if n == 4 { fill(lens, [q[0], q[2], q[3]], number, lift) }
+}
+
+export fn give_room_back() {                       // the chip goes on, which needs none of it
+  near = []; seen = []; mats = []; still.depth = []; moving.depth = []
+}
+
+export fn find_seen(eye: Eye) {
+  for i in 0..near.count { near[i] = 0 }
+  for i in 0..seen.count { seen[i] = 0 }
+  fill_all(eye)
+  name_materials(seen, &mats)
+}
+export fn find_veils(eye: Eye) {                  // after all else is painted
+  veils = true
+  fill_all(eye)
+  veils = false
+}
+fn fill_all(eye: Eye) {
+  let lens = eye.lens; let tx = lens.cx / lens.zoom; let ty = lens.cy / lens.zoom
+  for i in 0..counts(.drawn).tris {
+    if is_hidden(i) || is_veil(i) != veils { continue }
+    let p = corners(.drawn, i)
+    let c: [vec3; 3] = [before(eye, p[0]), before(eye, p[1]), before(eye, p[2])]
+    let ahead = int(c[0].z > near_plane) + int(c[1].z > near_plane) + int(c[2].z > near_plane)
+    if ahead == 0 || is_outside(c, tx, ty) { continue }
+    if ahead == 3 { fill(lens, c, i + 1, lift_of(i)) } else { fill_cut(lens, c, i + 1, lift_of(i)) }
+  }
+}
+fn name_materials(seen: [int], var mats: [byte]) {
+  var number = 0; var mat: byte = 0
+  for i in 0..min(seen.count, mats.count) {
+    if seen[i] != number {
+      number = seen[i]; mat = 0
+      if number > 0 { mat = material_of(number - 1) }
+    }
+    mats[i] = mat
+  }
+}
+fn before(eye: Eye, p: vec3) -> vec3 {            // to_camera() of both/camera.onda
+  let d = p - eye.o
+  return (dot(d, eye.right), dot(d, eye.up), dot(d, eye.ahead))
+}
+
+// ---- shadow maps ----------------------------------------------------------------
+struct ShadowMap {
+  size: int                                       // points along one side
+  half: float                                     // metres from the middle to the edge
+  sun, right, up, centre: vec3 = (0, 0, 0)
+  depth: [float] = []                             // toward the sun; larger is nearer. The chip has its own
+  casters: [[vec3; 3]] = []                       // for the chip: all it cannot find among the triangles
+}
+var still = ShadowMap(4096, 900)                  // BIG_SHADOWS and SMALL_SHADOWS of internal.h
+var moving = ShadowMap(2048, 230)
+
+fn point_width(m: ShadowMap) -> float = m.half / m.size * 2
+fn on_map(m: ShadowMap, p: vec3) -> vec3 {        // project() of both/shadowed.onda
+  let q = p - m.centre
+  return ((dot(q, m.right) / m.half + 1) * m.size * .5, (dot(q, m.up) / m.half + 1) * m.size * .5,
+    dot(q, m.sun))
+}
+
+struct Span { from, to: int }
+// Of from..=to in a row of the map, gives what a triangle can cover. v, w and v + w of casts_on()
+// change evenly along the row; slack is how far rounding may take them off.
+fn narrowed(x, y: [float; 3], area: float, beyond: [float; 3], slack: float, row, from, to: int) -> Span {
+  let py = row + .5 - y[0]
+  let dv = (y[2] - y[0]) / area; let dw = -(y[1] - y[0]) / area
+  let v = -(x[2] - x[0]) * py / area; let w = (x[1] - x[0]) * py / area                // at px = x[0]
+  let start: [float; 3] = [1 - v - w, v, w]; let step: [float; 3] = [-dv - dw, dv, dw]
+  var lo = float(from); var hi = float(to)
+  for k in 0..3 {                                 // where start + step * way >= -beyond
+    let least = -beyond[k] - slack - start[k]
+    if abs(step[k]) < 1e-5 { continue }           // it hardly changes in a row, and the place lies far away
+    let edge = x[0] - .5 + least / step[k]
+    if step[k] > 0 { lo = max(lo, edge - 1) } else { hi = min(hi, edge + 1) }
+  }
+  return hi < lo ? Span(from, from - 1) : Span(int(lo), int(hi))
+}
+
+fn cast(var m: ShadowMap, p: [vec3; 3]) {
+  let q: [vec3; 3] = [on_map(m, p[0]), on_map(m, p[1]), on_map(m, p[2])]
+  let x: [float; 3] = [c.x for c in q]; let y: [float; 3] = [c.y for c in q]
+  let left = min(x[0], x[1], x[2]); let right = max(x[0], x[1], x[2])
+  let top = min(y[0], y[1], y[2]); let bottom = max(y[0], y[1], y[2])
+  if right < 0 || bottom < 0 || left >= m.size || top >= m.size { return }
+  if m.depth.count == 0 { m.casters += [p]; return }
+  let area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0])
+  if !is_number(area) || abs(area) < 1e-6 { return } // a corner may be none, and then no row has two ends
+  let first = int(max(0, left)); let last = int(min(right, m.size - 1))
+  let slack = (right - left + 1) * (bottom - top + 1) / abs(area) * 1e-5
+  let narrows = last - first >= 8 && slack < .1   // else it costs more than it saves
+  let beyond = margins_of(x, y, area); let d: [float; 3] = [c.z for c in q]
+  for row in int(max(0, top))..=min(int(bottom), m.size - 1) {
+    let span = narrows ? narrowed(x, y, area, beyond, slack, row, first, last) : Span(first, last)
+    let begin = row * m.size
+    cast_row(&m.depth[begin + span.from..begin + span.to + 1], span.from, x, y, d, area, beyond, row)
+  }
+}
+fn cast_row(var depth: [float], from: int, x, y, d: [float; 3], area: float, beyond: [float; 3], row: int) {
+  for i in 0..depth.count { depth[i] = max(depth[i], cast_there(x, y, d, area, beyond, from + i, row)) }
+}
+
+fn aim(var m: ShadowMap, sun, to: vec3) {
+  m.sun = sun
+  m.right = hypot(sun.x, sun.z) > 1e-3 ? norm(cross((0, 1, 0), sun)) : (1, 0, 0)
+  m.up = norm(cross(sun, m.right))
+  if m.up.y < 0 { m.up = m.up * -1 }
+  let step = 2 * m.half / m.size                  // whole steps, so that shadows do not crawl
+  let a = float(floor(dot(to, m.right) / step)) * step; let b = float(floor(dot(to, m.up) / step)) * step
+  m.centre = m.right * a + m.up * b + sun * dot(to, sun)
+  m.casters = []
+  for i in 0..m.depth.count { m.depth[i] = -1e9 }
+}
+
+fn cast_lines(var m: ShadowMap, of: Scene, first, end: int) {
+  let least = is_early() ? .2 : point_width(m) * .5                    // thinner ones would only flicker
+  for i in first..end {
+    let l = beam(of, i)
+    if l.width <= least || l.fade > 0 || is_early() && len(l.a - m.centre) > m.half * 2 { continue }
+    let side = norm(cross(l.b - l.a, m.sun)) * (l.width * .5 + least * .5)
+    let a = l.a + side; let b = l.a - side; let c = l.b - side; let d = l.b + side
+    cast(&m, [a, b, d])
+    cast(&m, [b, c, d])
+  }
+}
+
+export fn cast_still(sun, centre: vec3) {
+  let here = counts(.drawn); let more = counts(.casters)
+  aim(&still, sun, centre)
+  if still.depth.count > 0 {                      // the chip has these
+    for i in 0..here.still_tris { if !is_veil(i) { cast(&still, corners(.drawn, i)) } }
+  }
+  for i in 0..more.tris { cast(&still, corners(.casters, i)) }
+  cast_lines(&still, .drawn, 0, here.still_lines)
+  cast_lines(&still, .casters, 0, more.lines)
+  show_shadows(still, true)
+}
+
+// Still things are drawn into this one too: the big map is too coarse for the small ones.
+export fn cast_moving(sun, to: vec3, half: float, all_cast: bool) {
+  let here = counts(.drawn)
+  moving.half = half
+  aim(&moving, sun, to)
+  if moving.depth.count > 0 {
+    for i in (is_early() ? here.still_tris : 0)..here.tris {
+      if casts_shadow(i, i < here.still_tris) { cast(&moving, corners(.drawn, i)) }
+    }
+  }
+  if !is_early() { cast_lines(&moving, .drawn, 0, here.still_lines) }
+  if all_cast { cast_lines(&moving, .drawn, here.still_lines, here.lines) }
+  show_shadows(moving, false)
+}
+
+// ---- memory ---------------------------------------------------------------------
+export fn make_room(w, h: int) {                  // only where the processor draws
+  wide = w; high = h
+  let row = [0.0 for i in 0..w]; let none = [0 for i in 0..w]; let sky = [byte(0) for i in 0..w]
+  for y in 0..h { near += row; seen += none; mats += sky }             // they grow where they are: no copies
+  still.depth = [0.0 for i in 0..still.size * still.size]
+  moving.depth = [0.0 for i in 0..moving.size * moving.size]
+  show_picture(near, seen, mats)
+}

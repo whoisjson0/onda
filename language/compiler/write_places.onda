@@ -1,0 +1,216 @@
+// write_places.onda: fields, places in lists, parts, tables
+use system
+
+// ---- fields ----
+fn c_dotted(v: CValue, field: text) -> CValue {        // (*p).x is written p->x
+  let p = c_pointed(v.text)
+  return CValue("{(p != "" ? "{p}->" : "{c_in(v, c_atom)}.")}{field}", twice: v.twice)
+}
+fn c_alone(s: text) -> text {     // *p, not (*p), where it stands by itself
+  let p = c_pointed(s)
+  return p != "" ? "*{p}" : s
+}
+fn c_pointed(s: text) -> text {   // the p of (*p); "": it is not written like that
+  if !c_begins(s, "(*") { return "" }
+  var i = 0; var open = 0; var is_quoted = false
+  while i < s.count {
+    let c = s[i]
+    if is_quoted && c == "\\" { i += 2; continue }     // \"
+    if c == "\"" { is_quoted = !is_quoted }
+    if !is_quoted && c == "(" { open += 1 }
+    if !is_quoted && c == ")" { open -= 1 }
+    i += 1
+    if open == 0 { break }
+  }
+  return i == s.count ? s[2..s.count - 1] : ""
+}
+fn c_field(n: int) -> CValue {
+  let node = nodes[n]
+  if node.means == .piece_of { return c_piece_of(n) }
+  if node.means == .member { return CValue(c_dot_name(n), twice: true) }                  // Side.left
+  if c_is_film_field(n) { return c_film_field(n) }
+  if is_of_c(nodes[node.a].type) { return c_field_of_c(n) }
+  return c_dotted(c_seen(node.a), c_name(node.word))
+}
+fn c_piece_of(n: int) -> CValue {
+  let node = nodes[n]; let t = nodes[node.a].type; let form = types[t].form
+  if node.sign == .count {
+    let count = c_length(node.a)
+    if count >= 0 && !(c_says_sure && c_counts_itself(node.a)) {
+      if c_shows(node.a) { write_line("(void){c_in(c_seen(node.a), c_unary)};") }              // f().count
+      return CValue("{count}", twice: true)
+    }
+    if c_is_run(node.a) && c_view(node.a) == "" { return CValue(c_run(node.a).count, c_unary, twice: true) }
+    let own = c_dotted(c_looked_at(node.a), "n")
+    return count >= 0 ? c_sure_between(own, count, count, n) : own
+  }
+  if form == .vector || form == .colour {
+    let letter = node.sign == .x || node.sign == .r ? "x" : node.sign == .y || node.sign == .g ? "y"
+      : node.sign == .z || node.sign == .b ? "z" : "w"
+    return c_dotted(c_seen(node.a), letter)
+  }
+  return c_film_piece(n)
+}
+fn c_length(n: int) -> int {      // of a list, if it is known beforehand, else -1
+  let t = nodes[n].type
+  if types[t].form == .fixed { return types[t].count }
+  if types[t].form != .list || nodes[n].kind != .name { return -1 }
+  if nodes[n].means == .local && c_locals[nodes[n].decl].form == .array {
+    return locals[nodes[n].decl].length
+  }
+  if nodes[n].means == .top && decls[nodes[n].decl].kind == .top_let { return decls[nodes[n].decl].length }
+  return -1
+}
+
+fn c_counts_itself(n: int) -> bool =                   // has it an n of its own, though its length is known?
+  types[nodes[n].type].form == .list && nodes[n].means == .top && !c_on_chip
+
+// ---- places in lists ----
+struct CThings { first, count: text }  // where the things of a list begin, and how many there are
+// is_read: does anybody look at the things, or only count them?
+fn c_things(n: int, is_read: bool = true) -> CThings {
+  let t = nodes[n].type; let count = c_length(n)
+  if c_is_array(n) { return CThings(c_local_name(nodes[n].decl), "{count}") }
+  if c_is_bare(n) { return CThings(c_bare(n).text, "{count}") }
+  if c_is_run(n) && c_view(n) == "" { return c_run(n) }
+  if nodes[n].kind == .list && types[t].form == .list && nodes[n].wanted == t && nodes[n].count > 0 {
+    let name = c_made_up_name("list")                  // written here and only looked at
+    write_array_of(n, "{(is_read ? "" : "UNUSED_ ")}const {c_type(types[t].of)} {name}", name)
+    return CThings(name, "{nodes[n].count}")
+  }
+  if c_on_chip && types[t].form == .list { return c_stroke_things(n) }
+  let list = c_looked_at(n)
+  if list.twice { return c_things_of(list, n) }
+  let is_only_counted = !is_read && c_length(n) >= 0
+  let type = "{(is_only_counted ? "UNUSED_ " : "")}{c_type(nodes[n].wanted)}"
+  return c_things_of(CValue(c_save(type, "list", list.text), twice: true), n)
+}
+fn c_things_of(list: CValue, n: int) -> CThings {      // n: the node that list stands for
+  if types[nodes[n].wanted].form == .fixed {
+    return CThings(c_dotted(list, "v").text, "{types[nodes[n].wanted].count}")
+  }
+  let count = c_length(n)
+  if count >= 0 && !(c_says_sure && c_counts_itself(n)) {
+    return CThings(c_dotted(list, "p").text, "{count}")
+  }
+  let own = c_dotted(list, "n")
+  return CThings(c_dotted(list, "p").text, count >= 0 ? c_sure_between(own, count, count, n).text : own.text)
+}
+fn c_at(n: int) -> CValue {       // a[b]
+  let a = nodes[n].a; let b = nodes[n].b; let t = nodes[a].type; let form = types[t].form
+  if form == .table { return c_table_read(n) }
+  if form == .ink { return c_film_place(n) }
+  if nodes[b].kind == .range { return c_part(n) }
+  if form == .text {
+    let row = c_view(a) == "" ? c_seen_row([a, b]) : [c_looked_at(a), c_seen(b)]
+    if c_is_place_in(b, a) && !c_says_sure {
+      return CValue("(uint8_t){c_dotted(row[0], "p").text}[{c_index(row[1], b)}]", c_unary)
+    }
+    return CValue("letter_({row[0].text}, {row[1].text}, {c_where(n)})")
+  }
+  if form == .fixed {
+    if c_is_bare(a) && (c_is_changed || !c_order_shows(a, b)) { return c_out_of_c(c_bare(n), n) }
+    let row = c_is_changed ? [c_seen(a), c_aside(b)] : c_seen_row([a, b])
+    let is_simple = row[0].twice && row[1].twice && c_is_place_in(b, a)
+    return CValue("{c_dotted(row[0], "v").text}[{c_checked(row[1], b, a, "{c_length(a)}", n)}]",
+      twice: is_simple)
+  }
+  if c_is_place_in(b, a) && !c_on_chip && !c_says_sure {
+    let is_run = c_is_run(a) && c_view(a) == ""
+    let list = is_run ? CValue(c_run(a).first, twice: true) : c_dotted(c_looked_at(a), "p")
+    let i = c_aside(b)
+    let v = CValue("{list.text}[{c_index(i, b)}]", twice: list.twice && i.twice)
+    return is_run ? c_out_of_c(v, n) : v
+  }
+  let things = c_things(a)
+  let v = CValue("{things.first}[{c_checked(c_aside(b), b, a, things.count, n)}]")
+  return c_is_run(a) ? c_out_of_c(v, n) : v
+}
+fn c_aside(b: int) -> CValue {    // a number on the way to a place: it is only looked at
+  let was = c_is_changed
+  c_is_changed = false
+  let v = c_seen(b)
+  c_is_changed = was
+  return v
+}
+fn c_is_array(n: int) -> bool =
+  nodes[n].kind == .name && nodes[n].means == .local && c_locals[nodes[n].decl].form == .array
+fn c_index(v: CValue, b: int) -> text = nodes[b].type == long_type ? "near_int_({v.text})" : v.text
+fn c_checked(v: CValue, b, list: int, count: text, n: int) -> text {   // v: the C of b
+  let i = c_index(v, b)
+  let is_sure = c_is_place_in(b, list)
+  if is_sure && !c_says_sure { return i }
+  return "{(is_sure ? "sure_place_" : c_on_chip ? "place_" : "at_")}({i}, {count}, {c_where(n)})"
+}
+fn c_is_place_in(b, list: int) -> bool {               // surely?
+  if b in c_are_there { return true }
+  let bounds = c_bounds(b)
+  if bounds.low < 0 { return false }
+  if bounds.high < c_length(list) { return true }
+  for u in c_under(b) {
+    if u.by < 0 && c_same_place(u.list, list) { return !c_may_resize([b, c_before_place[b]], list) }
+  }
+  return false
+}
+fn c_part(n: int) -> CValue {     // a[from..to]
+  let a = nodes[n].a; let range = nodes[nodes[n].b]
+  let row = c_view(a) == "" ? c_seen_row([a, range.a, range.b])
+    : [c_looked_at(a)] + c_seen_row([range.a, range.b])
+  let to = range.sign == .up_to ? row[2].text : c_one_more(range.b, row[2])
+  let kind = nodes[a].type == text_type ? "Str" : c_type(nodes[n].type)
+  let is_fixed = types[nodes[a].type].form == .fixed
+  let list = is_fixed ? c_list_of_fixed(row[0], nodes[a].type, nodes[n].type) : row[0].text
+  return CValue("part_{kind}_({list}, {row[1].text}, {to}, {c_where(n)})")
+}
+fn c_one_more(n: int, v: CValue) -> text =
+  c_bounds(n).high < 2147483647 ? "{c_in(v, c_plus)} + 1" : "add_({v.text}, 1)"
+
+// ---- tables ----
+struct CFound { table, key, found: text }  // found: the variable with the number of the key
+fn c_find(n: int, is_key_read: bool) -> CFound {       // n: table[key]; is the key asked for once more?
+  let a = nodes[n].a; let b = nodes[n].b; let row = c_row([a, b], [.seen, .seen])
+  let table = c_simple(row[0], nodes[a].type, "table").text
+  let needs_name = is_key_read && !row[1].fixed
+  let key = needs_name ? c_simple(row[1], nodes[b].wanted, "key").text : row[1].text
+  return CFound(table, key, c_save("int", "found", "find_{c_type(nodes[a].type)}_({table}, {key})"))
+}
+fn c_table_read(n: int) -> CValue {  // as a T?, where nobody takes it apart: return table[key]
+  let t = nodes[n].type; let of = types[t].of; let a = nodes[n].a; let b = nodes[n].b
+  let row = c_row([a, b], [.seen, .seen])
+  let table = c_simple(row[0], nodes[a].type, "table").text
+  let key = c_simple(row[1], nodes[b].wanted, "key").text
+  let found = c_save("int", "found", "find_{c_type(nodes[a].type)}_({table}, {key})")
+  let there = c_owns(of) ? "copy_{c_type(of)}_({table}.v[{found}])" : "{table}.v[{found}]"
+  let none = "({c_type(t)})\{.why = no_{c_type(types[nodes[a].type].key)}_({key})}"
+  return CValue("{found} < 0 ? {none} : ({c_type(t)})\{.ok = true, .v = {there}}", c_ask, own: true)
+}
+
+// ---- to change a place ----
+// Names, fields and places are written the same way as they are read, but for this: nothing on the way may be
+// copied. What its indices do has been done before (write_places_first), so their order is no longer open.
+var c_is_changed = false
+fn c_place(n: int) -> CValue {
+  if c_is_camera_angle(n) { return c_dotted(c_place(nodes[n].a), "angle") }
+  let was = c_is_changed
+  c_is_changed = true
+  let place = c_made(n, false)
+  c_is_changed = was
+  return place
+}
+fn c_lent(n: int) -> CValue {     // &place, for a parameter with var
+  let a = nodes[n].kind == .lend ? nodes[n].a : n
+  if nodes[a].kind == .place && nodes[nodes[a].b].kind == .range {  // a part: it cannot grow
+    return CValue("&{c_save(c_type(nodes[a].type), "part", c_part(a).text)}", c_unary)
+  }
+  let ready = c_ready.count
+  if c_index_does(a) { write_places_first(a) }
+  let place = c_place(a); let type = "({c_type(nodes[a].type)} *)"
+  let is_int_of_c = nodes[a].type == int_type && nodes[a].kind == .field && is_of_c(nodes[nodes[a].a].type)
+  c_forget_ready(ready)
+  if c_is_bare(a) { return CValue("{type}{place.text}", c_unary) }
+  return CValue("{(is_int_of_c ? type : "")}{c_address(place)}", c_unary)
+}
+fn c_address(place: CValue) -> text {                  // &*p is p
+  let p = c_pointed(place.text)
+  return p != "" ? p : "&{place.text}"
+}

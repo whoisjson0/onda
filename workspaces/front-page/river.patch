@@ -1,0 +1,76 @@
+--- a/river.onda
++++ b/river.onda
+@@ -385,23 +385,19 @@
+ }
+ struct Band { points, marks: [vec3] }
+ let title_eye = eye_of(67)
+-let hand_high = .1165                             // a small letter, in heights of the picture
+-fn by_hand(u, v: float) -> vec2 = (.268 + (u + .12 * v) * hand_high, .656 - (v + .15 * sin(1.15 * u + .5) - .06 * sin(2.9 * u)) * hand_high)      // the line sways, no ruled sheet
++let hand_high = .185                              // a small letter, in heights of the picture
++fn by_hand(u, v: float) -> vec2 = (.375 + (u + .12 * v) * hand_high, .690 - (v + .15 * sin(1.15 * u + .5) - .06 * sin(2.9 * u)) * hand_high)      // the line sways, no ruled sheet
+ // (across, up, how much water): a small letter is 1 high, foot 0
+-let words_strokes: [[vec3]] = [
+-  [(-.55, 1.02, .85), (-.1, .98, .9), (.38, 1.0, 1), (.86, 1.07, .75)],                                                      // the river comes in: the bar of t
+-  [(.60, 1.86, .75), (.48, 1.4, .95), (.40, .9, 1.1), (.39, .38, 1.1), (.58, .03, 1), (.86, .10, .8), (1.10, .40, .7)],      // its stem, joined to o
+-  [(1.62, 1.0, 1), (1.27, .84, 1.1), (1.13, .45, 1.15), (1.32, .06, 1), (1.68, -.01, 1), (2.02, .26, 1.1), (2.08, .68, 1.1), (1.90, .96, 1), (1.62, 1.0, 1)],
+-  [(1.88, .97, .6), (2.22, .88, .58), (2.60, .84, .66), (2.95, .97, .62), (3.42, 1.0, 1), (3.86, 1.07, .75)],                 // between the words, and the bar of the second t
+-  [(3.62, 1.84, .75), (3.52, 1.4, .95), (3.45, .9, 1.1), (3.44, .36, 1.1), (3.62, .03, 1), (3.88, .08, .8), (4.10, .34, .65)],
+-  [(4.40, 2.02, .8), (4.29, 1.45, 1), (4.21, .85, 1.1), (4.17, .35, 1.1), (4.15, -.02, .95)],                                // h
+-  [(4.19, .40, .8), (4.38, .82, 1), (4.66, 1.0, 1), (4.90, .78, 1.1), (4.93, .34, 1.1), (5.06, .03, .9), (5.27, .12, .7),     // its arch, joined to e
+-    (5.52, .46, .8), (5.84, .55, .9), (6.10, .72, 1), (6.02, .96, 1), (5.78, 1.0, 1), (5.50, .78, 1.1), (5.44, .36, 1.15), (5.64, .03, 1), (5.96, .01, .9), (6.26, .22, .55)],
+-  [(6.26, .22, .5), (6.55, .50, .55), (6.88, .74, .62), (7.20, .84, .58), (7.42, .80, .6)],                                  // between the words
+-  [(7.98, .82, .8), (7.74, 1.0, 1), (7.44, .82, 1.1), (7.55, .56, 1.05), (7.84, .40, 1.05), (7.92, .15, 1.1), (7.64, -.01, 1), (7.28, .13, .8)],        // s
+-  [(7.88, .30, .5), (8.05, .16, .5), (8.24, .26, .6), (8.44, .47, .8), (8.76, .55, .9), (9.02, .72, 1), (8.94, .96, 1), (8.70, 1.0, 1), (8.42, .78, 1.1), (8.36, .36, 1.05), (8.56, .03, .85), (8.88, .02, .8), (9.18, .18, .5), (9.38, .42, .5)],
+-  [(10.12, .82, 1), (9.84, 1.0, 1), (9.54, .80, 1.05), (9.44, .38, 1.05), (9.64, .03, .85), (9.94, .14, .85), (10.12, .50, .85)],  // a
+-  [(10.20, 1.03, .9), (10.15, .60, 1.05), (10.17, .18, 1.05), (10.36, .04, .9), (10.66, .10, .85), (11.0, .15, .9)]              // out to the right
++let words_strokes: [[vec3]] = [                   // "onda", in the hand of "to the sea"
++  [(-.90, .90, .75), (-.35, .80, .75), (.10, .62, .8)],                                                                       // the river comes in
++  [(.52, 1.0, 1), (.17, .84, 1.1), (.03, .45, 1.15), (.22, .06, 1), (.58, -.01, 1), (.92, .26, 1.1), (.98, .68, 1.1), (.80, .96, 1), (.52, 1.0, 1)],      // o
++  [(.78, .97, .6), (1.10, .84, .58), (1.40, .90, .62), (1.56, 1.02, .9)],                                                     // joined to n
++  [(1.56, 1.02, 1), (1.50, .60, 1.1), (1.47, .30, 1.1), (1.45, -.02, .95)],
++  [(1.48, .42, .8), (1.68, .84, 1), (1.96, 1.0, 1), (2.20, .78, 1.1), (2.23, .34, 1.1), (2.36, .03, .9), (2.62, .10, .7), (2.90, .36, .6)],                // its arch, joined to d
++  [(3.62, .82, 1), (3.34, 1.0, 1), (3.04, .80, 1.05), (2.94, .38, 1.05), (3.14, .03, .9), (3.44, .14, .9), (3.62, .50, .9)],                              // d
++  [(3.84, 1.80, .85), (3.76, 1.4, 1), (3.69, .90, 1.1), (3.67, .36, 1.1), (3.85, .03, .95), (4.12, .10, .75), (4.40, .36, .6)],                           // its stem, joined to a
++  [(5.12, .82, 1), (4.84, 1.0, 1), (4.54, .80, 1.05), (4.44, .38, 1.05), (4.64, .03, .9), (4.94, .14, .9), (5.12, .50, .9)],                              // a
++  [(5.20, 1.03, .9), (5.15, .60, 1.05), (5.17, .18, 1.05), (5.36, .04, .9), (5.70, .10, .85), (6.10, .20, .9)]                                            // out to the right
+ ]
+ let before_words: [vec3] = [(2, 418, 1.6), (-20, 455, 1.2), (-95, 512, 1.25), (-215, 560, 1.3), (-300, 640, 1.2), (-296, 706, 1.05)]
+ let after_words: [vec3] = [(306, 650, 1.1), (376, 676, 1.3), (398, 790, 1.3), (318, 905, 1.3), (150, 985, 1.4), (20, 1040, 1.6), (-46, 1096, 2.2)]
+@@ -413,7 +409,7 @@
+   for i in 0..words_strokes.count {
+     var ps: [vec2] = []; var ws: [vec2] = []
+     if i == 0 { ps += [(p.x, p.y) for p in before_words]; ws += [(p.z, 0) for p in before_words] }
+-    for q in words_strokes[i] { let p = on_floor(by_hand(q.x, q.y), 47, title_eye); ps += [(p.x, p.z)]; ws += [(q.z, 0)] }
++    for q in words_strokes[i] { let p = on_floor(by_hand(q.x, q.y), 47, title_eye); ps += [(p.x, p.z)]; ws += [(1.5 * q.z, 0)] }
+     if i == words_strokes.count - 1 { ps += [(p.x, p.y) for p in after_words]; ws += [(p.z, 0) for p in after_words] }
+     all += arm_of(ps, ws, i)
+   }
+@@ -571,7 +567,7 @@
+ thing title_plants() {
+   var n = 0
+   for b, i in bits { n += 1
+-    let last = b.run == words_strokes.count - 1; let link = b.run in [3, 7] && b.half < 5.2 && (b.run == 7 ? b.s < 118 : b.s < 86); let first = b.run == 0
++    let last = b.run == words_strokes.count - 1; let link = b.run == 2 && b.half < 5.2; let first = b.run == 0
+     let far = b.way.x > 0 ? 1.0 : -1.0            // the side that lies farther from the lip
+     let steep = abs(b.way.y) > 2.2 * abs(b.way.x); let luck = rnd(i, 1, 76)
+     if link {                                     // between the words: a grove on both banks, the water shines through
+@@ -609,15 +605,15 @@
+ fn has_hedge(q: Plot, x, z: float) -> bool = rnd(q.seed, 3, 58) < .5 && noise(x / 13, z / 13, 59) > .3
+ // lanes: they come to the water, and go on behind a bridge or a ford
+ let lanes: [[vec2]] = [
+-  [(-420, 846), (-330, 800), (-250, 772), (-175, 760), (-108, 740), (-100, 722), (-96, 690), (-104, 640), (-60, 590), (20, 574), (72, 570), (150, 552), (238, 534), (330, 560), (470, 596)],
++  [(-420, 846), (-330, 800), (-262, 776), (-222, 768)],
++  [(-104, 612), (-60, 590), (20, 574), (72, 570), (150, 552), (238, 534), (330, 560), (470, 596)],
+   [(-420, 870), (-250, 900), (-80, 905), (60, 880), (180, 830), (262, 768), (330, 752), (420, 790), (520, 860)],
+-  [(66, 574), (62, 640), (70, 700), (84, 760), (62, 880)],
+   [(20, 574), (48, 540), (62, 500), (54, 462), (40, 436), (31, 422), (22, 413)]
+ ]
+ thing title_lanes() {
+   for l, i in lanes { let ps = curve(l, 14); ribbon([(p.x, height(p.x, p.y) + .13, p.y) for p in ps if !(abs(p.x) < 370 && bed_off(p.x, p.y) < .6)], 3.4, Lane(grain: .y, id: i)) }
+-  // two plank bridges over the arms between the words, one over the river behind them
+-  for q, i in [(-101, 712), (66, 672), (286, 762)] { let s = shore_at(q.x, q.y); let y = meadow_y(q.y) + .7
++  // a plank bridge over the river behind the word
++  for q, i in [(286, 762)] { let s = shore_at(q.x, q.y); let y = meadow_y(q.y) + .7
+     for k in [-1, 1] { box((q.x + 1.5 * k, y + .9, q.y), (.10, .10, 9), Wood(id: 900 + 4 * i + k)); for j in -2..=2 { box((q.x + 1.5 * k, y - .3, q.y + 4 * j), (.12, 1.2, .12), Wood(id: 930 + i)) } }
+     box((q.x, y, q.y), (1.6, .14, 9.4), Wood(id: 960 + i)) }
+   // tracks from the lane into the fields, a loaded wain with two oxen, stooks in rows on the wheat, a flock of sheep with its shepherd

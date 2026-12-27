@@ -1,0 +1,29 @@
+// shadowed.onda: is a place in shadow? The maps are drawn in raster.onda, or by the graphics chip;
+// shadowed.c keeps them and looks into them.
+use system
+
+// Where p lies on the map, in its points, and how far towards the sun.
+export fn project(m: ShadowMap, p: vec3, var x, y, d: float) {
+  let q = p - m.centre
+  x = (dot(q, m.right) / m.half + 1) * m.size * .5
+  y = (dot(q, m.up) / m.half + 1) * m.size * .5
+  d = dot(q, m.sun)
+}
+fn point_width(m: ShadowMap) -> float = m.half / m.size * 2
+
+// p lies on a surface that faces n. Going out from it by a little more than half the diagonal of
+// a map point clears the surface itself, however flat the light falls on it. What stands on the
+// ground must clear that too: one point of the big map covers so much of its rise to the sun.
+export fn shadowed(f: Frame, p, n: vec3, ground: int) -> int {
+  if f.shadows == 0 || f.inside != 0 { return 0 }
+  if covered(moving, p + n * point_width(moving), 0, 0) != 0 { return 1 }
+  let sun = still.sun; let wide = point_width(still); let q = p + n * wide
+  if still_ready == 0 || covered(still, q, 0, 0) == 0 { return 0 } // the rise only takes shadows away
+  return ground != 0 || covered(still, q, wide * .75 * hypot(sun.x, sun.z) / max(.15, sun.y), 0) != 0 ? 1 : 0
+}
+export fn shadowed_early(f: Frame, p: vec3, bias, slope: float) -> int {
+  if f.shadows == 0 || f.inside != 0 { return 0 }
+  // one point of the big map covers more height the flatter the light falls
+  let step = .9 * still.half / still.size * 2 / max(.12, slope)
+  return still_ready != 0 && covered(still, p, bias, step) != 0 || covered(moving, p, bias, 0) != 0 ? 1 : 0
+}

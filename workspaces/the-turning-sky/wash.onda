@@ -1,0 +1,83 @@
+// The wash: three sheets and a shirt on a line, as cloth: points that hold each other, in the wind. Worked out once.
+let line_from = at_home(5.35, 3.2, 3.3); let line_to = at_home(14.4, 3.1, 1.9)        // beside the house: seen from the field it stands free
+let line_pull = swung(9, -4, 9, .15, 131, .8)
+fn line_at(u, time: float) -> vec3 {
+  let f = kept(line_pull, time); let k = 4 * u * (1 - u)
+  return mix(line_from, line_to, u) + (0, -.22 * k * (1 - .5 * min(f, 1)), 0) + (east * .35 + north * -.0 + (0, .22, 0)) * (k * min(f, 1.6)) + north * (.07 * k * f * sin(time * 21))
+}
+struct Piece { from, to, long: float; shirt: bool; pegs: [float; 3] }          // where on the line; how long; when its pegs go
+let pieces = [Piece(.05, .29, 2.35, false, [staged(6.1), staged(7.0), 99]), Piece(.33, .57, 2.35, false, [6.25, 9.95, 10.3]),
+  Piece(.61, .85, 2.35, false, [staged(8.35), 99, 99]), Piece(.88, .985, .95, true, [99, 99, 99])]
+let wide = 11; let tall = 11                        // points of each piece
+fn peg_of(i: int) -> int = i == 0 ? 0 : i == 5 ? 1 : i == wide - 1 ? 2 : -1
+struct Bond { a, b: int; long: float }
+fn bonds_made() -> [Bond] {
+  var all: [Bond] = []; let w = 8.49
+  for i in 0..wide { for j in 0..tall {
+    let k = j * wide + i
+    if i + 1 < wide { all += [Bond(k, k + 1, 0)] } if j + 1 < tall { all += [Bond(k, k + wide, 1)] }
+    if i + 1 < wide && j + 1 < tall { all += [Bond(k, k + wide + 1, 2), Bond(k + 1, k + wide, 2)] }
+    if i + 2 < wide { all += [Bond(k, k + 2, 3)] } if j + 2 < tall { all += [Bond(k, k + 2 * wide, 4)] }
+  } }
+  return all
+}
+let bonds = bonds_made()
+let line_long = len(line_to - line_from)
+let pole = [at_home(17.5, 0, -2.3), at_home(17.5, 0, 1.1), at_home(20.9, 0, 1.1)]      // stumps of the mill, about 1 m high
+fn cloth_run(n: int) -> [vec3] {                    // all its points, picture after picture
+  let q = pieces[n]; let w = (q.to - q.from) * line_long / (wide - 1); let h = q.long / (tall - 1)
+  let rest = [w, h, hypot(w, h), 2 * w, 2 * h]
+  var p: [vec3] = []; for j in 0..tall { for i in 0..wide { p += [line_at(mix(q.from, q.to, i / (wide - 1.0)), begins) - (0, j * h, 0) + north * (.02 * sin(1.4 * i + n))] } }
+  var old = p; var all: [vec3] = []; let d = 1 / 192.0; var caught = -1; var hook = (0, 0, 0)
+  for step in 0..22720 {
+    let time = begins + step * d; if step % 8 == 0 { all += p }
+    let next = p; let early = time + .12; let wild = smooth(0, 1, since(9, -4, early) + .5); let s = downwind(p[60]); let c = aside(p[60]); let v = wind_at(s, c, early)
+    for j in 0..tall { for i in 0..wide {
+      let k = j * wide + i; let i0 = max(i - 1, 0); let i1 = min(i + 1, wide - 1); let j0 = max(j - 1, 0); let j1 = min(j + 1, tall - 1)
+      let face = norm(cross(next[j * wide + i1] - next[j * wide + i0], next[j1 * wide + i] - next[j0 * wide + i]) + (1e-6, 0, 0))
+      let own = (next[k] - old[k]) / d
+      let gust = east * (v * (1 + .45 * wander(time * 9 - .33 * i - .2 * j, 140 + n))) + north * (v * .85 * wander(time * 12 - .42 * i - .25 * j, 150 + n)) + (0, abs(v) * (.10 * wild + .60 * wander(time * 10.5 - .38 * j - .4 * i, 160 + n)), 0)
+      let through = gust - own; let hit = dot(face, through)
+      let a = face * (hit * abs(hit) * .42) + through * (len(through) * .035) - (0, 9.8, 0)
+      let drawn_in = n == 1 && time > 10.3 && caught < 0 && s < 17.5 ? 34 * (1.1 - c) : 0; let pressed = drawn_in == 0 ? 0 : 60 * min(.9 - p[60].y, 0)      // the eddy behind the stump takes it
+      let most = 900 / max(len(a), 900)
+      var to = next[k] + (next[k] - old[k]) * .996 + (a * most + north * drawn_in + (0, pressed, 0)) * (d * d)
+      if to.y < .03 { to = mix(to, next[k], .6); to.y = .03 }
+      p[k] = to
+    } }
+    old = next
+    if caught < 0 && n == 1 && time > 10.3 {
+      for k in 0..p.count { for o in pole { if caught < 0 && hypot(p[k].x - o.x, p[k].z - o.z) < .6 && p[k].y < 1.05 { caught = k; hook = (o.x, max(p[k].y, .4), o.z) } } }
+    }
+    for round in 0..7 {
+      for b in bonds {
+        let gap = p[b.b] - p[b.a]; let far = len(gap); let want = rest[int(b.long)]; if b.long >= 3 && far > want * .7 && far < want { continue }
+        let by = gap * ((far - want) / max(far, 1e-5) * (b.long >= 3 ? (far < want ? .08 : .5) : .5)); p[b.a] += by; p[b.b] -= by
+      }
+      for i in [0, 5, wide - 1] { if time < q.pegs[peg_of(i)] { p[i] = line_at(mix(q.from, q.to, i / (wide - 1.0)), time) } }
+      if caught >= 0 { p[caught] = hook }
+      if n == 1 && time > 10.3 { for k in 0..p.count { for o in pole {                   // it cannot go through a leg
+        let x = p[k].x - o.x; let z = p[k].z - o.z; let r = hypot(x, z); if r < .13 && p[k].y < 1.1 { p[k] += (x, 0, z) * ((.13 - r) / max(r, .001)) } } } }
+    }
+  }
+  return all
+}
+let cloth_way = cloth_run(0) + cloth_run(1) + cloth_run(2) + cloth_run(3)      // one after the other
+material Sheet 16 { ink = cloth; traits = [.local, .nearsize, .casts, .nocrease]; nib = 9
+  paint = abs(spot.light) + .22 * spot.luck > .26 ? cloth.lit : abs(spot.light) + .22 * spot.luck > .02 ? cloth.half : cloth.shade }
+fn hanging(row, column: int) -> vec3 = (column * .2, 2 - row * .2, 0)
+let sheet_marks = [hanging(div(k, wide), k % wide) for k in 0..wide * tall]
+thing wash() {
+  beam(line_to - (0, 3.1, 0), line_to + (0, .15, 0), .07, Wood(grain: .y, id: 90))
+  for i in 0..14 { line(line_at(i / 14.0, wt), line_at((i + 1) / 14.0, wt), .018, wood.lit, Pen(min: 1.2)) }
+  let k = int(clamp((wt - begins) * 24 + .01, 0, 2839)) * wide * tall
+  for n in 0..4 {
+    let ps = cloth_way[k + n * 2840 * wide * tall..k + (n * 2840 + 1) * wide * tall]
+    if !pieces[n].shirt { mesh(wide - 1, ps, Sheet(id: 400 + n), sheet_marks); continue }
+    for j in 0..tall - 1 { for i in 0..wide - 1 {     // the shirt is cut out of its cloth: a body and two sleeves
+      if (i in [0, 1, 8, 9]) && j > 3 || (i in [4, 5]) && j == 0 { continue }
+      let a = ps[j * wide + i]; let b = ps[j * wide + i + 1]; let c = ps[(j + 1) * wide + i + 1]; let d = ps[(j + 1) * wide + i]
+      quad(a, b, c, d, norm(cross(b - a, d - a) + (0, 1e-6, 0)), Sheet(id: 404))
+    } }
+  }
+}

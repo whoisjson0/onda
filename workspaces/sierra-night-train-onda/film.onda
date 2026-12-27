@@ -1,0 +1,78 @@
+// Sierra Night Train: a night train crosses the range, an avalanche chases it, and it comes out into the
+// morning.
+//
+//   film.onda         what the shots can set, and in which order all is drawn
+//   shots.onda        the 25 shots: where the camera is, the light, what happens only there
+//   looks.onda        the colours of night, sunrise and morning, the hour, the materials
+//   land.onda         the line, the mountains it runs through, what covers the ground
+//   woods.onda        bushes, trees and rocks
+//   train.onda        the train and its paint
+//   lamps.onda        the headlight, the glow of the windows, the sparks
+//   structures.onda   rails, wires, the viaduct, the trestle, the snow gallery
+//   tunnel.onda       its mouths, and the tunnel from inside
+//   break.onda        the slope wakes: loose snow, the crack, the slab
+//   avalanche.onda    the snow that runs, down the first slope and beside the train
+//
+// The line runs towards +z, uphill at first; the mountains are on the left, at -x. Lengths are metres.
+film "Sierra Night Train" { early = true; powder_ink = spray }
+
+// ---- the story at this moment. The shots set it, everything else reads it ----
+dial darkness: float = 1                          // 1 at night, 0 from sunrise on
+
+dial train_is_there: bool = false
+dial train_start: float = 0                       // z of its nose when the shot began,
+dial nose: float = 0                              // and now
+dial windows_run: bool = false                    // they pass too fast to be seen one by one
+dial headlight: float = 0                         // 0 to 1
+dial beam_is_soft: bool = false                   // at its edge
+dial beam_is_blocked: bool = false                // the ground can stand in its way
+dial lamp_is_far: bool = false                    // seen from miles off, always facing us
+dial sparks: int = 0                              // for each wheel that gives some
+dial spark_at: [float; 4] = [-1, -1, -1, -1]      // these wheels: metres behind the nose; below 0: none
+
+dial heave: float = 0                             // the track heaves by about so many metres
+dial heave_time: float = 0
+dial collapse: bool = false                       // the trestle falls behind the train
+dial tunnel_is_open: bool = false                 // the camera looks into it
+
+enum Snow { lies, on_the_first_slope, along_the_line }
+dial snow_runs: Snow = .lies
+dial slide_from: float = 0                        // on the first slope: metres down it at first,
+dial slide_speed: float = 0
+dial slide_pull: float = 0                        // acceleration,
+dial slide_start: float = 0                       // seconds until it starts
+dial wave_start: float = 0                        // along the line: the nose of the train that it follows,
+dial wave_from: float = -1000000000               // no snow before this z
+dial wave_is_wide: bool = false                   // it comes all the way from the bowl
+
+dial clear_trees: float = 18                      // so far round the way of the camera there are none
+dial clear_rocks: float = 40
+
+struct Rush { count: int; fade, radius, keep_w, keep_h: float; c: colour }
+dial rush: Rush = Rush(0, 0, 0, 0, 0, rgb(0, 0, 0))                    // air rushing past
+
+// ---- what there is. The order is part of the picture ----
+scenery {
+  if plan.mid.z > 6000 && plan.mid.z < 6760 { tunnel_brow() }
+  bushes()
+  trees()
+  rocks()
+}
+world {
+  if inside { tunnel_tube() }
+  else {
+    if tunnel_is_open { dark_of_the_tunnel() }
+    if snow_runs != .lies { hide_groups(snow_passed) }
+    structures()
+  }
+  if train_is_there { train() }
+}
+casters { structures() }                          // they throw their shadows far over the land
+over {
+  if rush.count > 0 {
+    draw_streaks(rush.count, rush.c, fade: rush.fade, radius: rush.radius, keep_w: rush.keep_w,
+      keep_h: rush.keep_h)
+  }
+  flying_sparks()
+  headlamps()
+}

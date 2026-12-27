@@ -1,0 +1,49 @@
+// check.onda: what onda check says besides the compiler: where a film in Onda prints something.
+use system
+
+// The lines with print(...) in code: not in a comment, nor in a text but for what stands there in { }.
+fn printing_lines(s: text) -> [int] {
+  var lines: [int] = []; var line = 1; var depth = 0                   // of { } inside the innermost text
+  var outer: [int] = []; var is_text = false; var i = 0                // outer: depths of the code around texts
+  while i < s.count {
+    let c = s[i]
+    if c == line_break { line += 1 }
+    if is_text {
+      if c == 92 { i += 1; if i < s.count && s[i] == line_break { line += 1 } }            // \ and what follows
+        else if c == 34 { is_text = false; depth = outer[outer.count - 1]; outer = outer[0..outer.count - 1] }
+        else if c == 123 { is_text = false; outer += [-1]; depth = 0 }                     // {
+      i += 1; continue
+    }
+    if c == 34 { outer += [depth]; is_text = true }                    // "
+      else if c == 47 && is_at(s, i, "//") { while i + 1 < s.count && s[i + 1] != line_break { i += 1 } }
+      else if c == 123 { depth += 1 }
+      else if c == 125 {                                               // }
+        if depth == 0 && outer.count > 0 && outer[outer.count - 1] == -1 {
+          outer = outer[0..outer.count - 1]; is_text = true
+        } else { depth -= 1 }
+      } else if is_at(s, i, "print") && !(i > 0 && is_in_name(s[i - 1])) {
+        var k = i + 5
+        while k < s.count && s[k] == space { k += 1 }
+        if k < s.count && s[k] == 40 && !(line in lines) { lines += [line] }               // (
+      }
+    i += 1
+  }
+  return lines
+}
+fn is_in_name(c: byte) -> bool = c in 97..=122 || c in 65..=90 || c in 48..=57 || c in [95, 46] || c >= 128
+
+// The compiler works out what stands still for the whole film, and shows what that prints. The rest is silent.
+export fn tell_prints() {
+  var places: [text] = []
+  for name in names_in(".") {
+    if !ends_with(name, ".onda") { continue }
+    let s = read_whole(name) else { continue }
+    for line in printing_lines(s) { places += ["{name}:{line}"] }
+  }
+  if places.count == 0 { return }
+  let most = 6; let some = join(places[0..min(places.count, most)], ", ")
+  let more = places.count > most ? " and {places.count - most} more" : ""
+  let verb = places.count == 1 ? "prints" : "print"
+  say("{some}{more} {verb}: what is worked out for a shot or a picture \
+    is seen with onda still. onda ask says any value without a print")
+}

@@ -1,0 +1,63 @@
+// texts.onda: small work on texts that the language has no word for.
+use system
+
+let space: byte = 32; let line_break: byte = 10; let hash_sign: byte = 35; let dash: byte = 45
+let slash: byte = 47; let tab: byte = 9; let dot: byte = 46; let semicolon: byte = 59
+
+fn is_at(s: text, i: int, part: text) -> bool {   // does it stand there? A cut s[i..j] may not part a letter
+  if i + part.count > s.count { return false }
+  for k in 0..part.count { if s[i + k] != part[k] { return false } }
+  return true
+}
+fn ends_with(s, end: text) -> bool = s.count >= end.count && is_at(s, s.count - end.count, end)
+fn is_digits(s: text) -> bool {
+  for i in 0..s.count { if !(s[i] in 48..=57) { return false } }
+  return true
+}
+fn place_in(s, part: text) -> int {               // where it begins; -1: nowhere
+  for i in 0..=s.count - part.count { if is_at(s, i, part) { return i } }
+  return -1
+}
+fn split(s: text, sign: byte) -> [text] {
+  var all: [text] = []; var from = 0
+  for i in 0..s.count { if s[i] == sign { all += [part(s, from, i)]; from = i + 1 } }
+  return all + [part(s, from, s.count)]
+}
+fn is_blank(c: byte) -> bool = c in [space, 9, 13]
+fn trimmed(s: text) -> text {
+  var from = 0; var end = s.count
+  while from < end && is_blank(s[from]) { from += 1 }
+  while end > from && is_blank(s[end - 1]) { end -= 1 }
+  return part(s, from, end)
+}
+fn replaced(s, mark, by: text) -> text {
+  var parts: [text] = []; var rest = s
+  while true {
+    let i = place_in(rest, mark)
+    if i < 0 { return join(parts + [rest], by) }
+    parts += [part(rest, 0, i)]; rest = part(rest, i + mark.count, rest.count)
+  }
+  return ""
+}
+fn whole_number(s: text, most: int) -> int {      // -1 if s is not a number from 0 to most
+  var x: long = 0
+  for i in 0..s.count {
+    if !(s[i] in 48..=57) { return -1 }
+    x = 10 * x + s[i] - 48
+    if x > most { return -1 }
+  }
+  return s.count == 0 ? -1 : int(x)
+}
+fn letters(s: text) -> [text] {                   // each whole, however many bytes it has
+  var all: [text] = []; var from = 0
+  for i in 1..=s.count {                          // a byte 10xxxxxx goes on with a letter of several only
+    if i == s.count || s[i] >> 6 != 2 || s[from] < 192 { all += [part(s, from, i)]; from = i }
+  }
+  return all
+}
+let small_letters = "abcdefghijklmnopqrstuvwxyz"
+fn in_small(s: text) -> text = join([small(c) for c in letters(s)], "")
+fn small(letter: text) -> text {                  // of A to Z
+  let n = letter[0] - 65
+  return n in 0..26 ? small_letters[n..n + 1] : letter
+}

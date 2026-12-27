@@ -1,0 +1,80 @@
+// eagle.onda: the golden eagle, 0:31 to 0:45. It takes the eye over from the leaf: comes from behind us low over the brook, climbs
+// into the first sun, goes round once before us, leads down the valley and is lost behind the first firs.
+// Measured on photographs: span 2.2 m, wing .55 deep, six open fingers, tail .36 long; drawn 1.5 times as large, as the leaf is.
+
+// ---- where it flies. (seconds, (metres ahead of us, metres to the right, metres over the lens)); round: how far it has gone round its circle
+let eagle_from = 31.0; let eagle_to = 46.0
+let eagle_way = [Key3(31.0, (-6, -7, -1.4)), Key3(31.6, (1.5, -5.2, -1.7)), Key3(32.1, (5.6, -4.4, -2.1)), Key3(32.7, (9.5, -4.0, -2.2)), Key3(33.4, (13.5, -5.4, -.6)), Key3(34.4, (16.5, -5, 2.6)), Key3(36.0, (16, -3.6, 4.3)),
+  Key3(37.4, (15.5, -2.4, 4.0)), Key3(38.4, (17, -4, 2.6)), Key3(39.6, (21, -5.2, 1.4)), Key3(40.8, (19, -4.6, 2.4)), Key3(41.8, (20, -.6, 3.1)), Key3(42.8, (25, 3.4, 3.4)), Key3(44, (39, 4, 3.4)), Key3(46, (74, -3, 3))]
+fn eagle_round(s: float) -> float = 360° * keys(s, [(33.3, 0), (34.1, .09), (37.6, .90), (38.5, 1)], ends: .resting)
+let eagle_wide = 7.5; let eagle_deep = 5.8
+fn level_(yaw: float) -> vec3 = (sin(yaw * 1°), 0, cos(yaw * 1°))
+fn eagle_at(s: float) -> vec3 {
+  let k = keys(s, eagle_way); let f = level_(view_at(s).x); let r = (f.z, 0, -f.x); let a = eagle_round(s); let o = eye_at(s)
+  return o + f * (k.x + eagle_deep * sin(a)) + r * (k.y + eagle_wide * (1 - cos(a))) + (0, k.z + .5 * sin(a), 0)
+}
+let eagle_p = eagle_at(t)
+// it lies on the air, and the air goes with us while it circles: so its head points where it moves before us, not over the ground
+fn eagle_air(s: float) -> vec3 { let v = (eagle_at(s + .08) - eagle_at(s - .08)) / .16; let ours = (eye_at(s + .08) - eye_at(s - .08)) / .16; return v - ours * (.86 * smooth(33.2, 34.6, s) * smooth(39.4, 38.0, s)) }
+let eagle_v = eagle_air(t)
+let eagle_f = norm(eagle_v); let eagle_flat = norm((eagle_f.z, 0, -eagle_f.x))
+let eagle_bank = clamp(dot(eagle_air(t + .22) - eagle_air(t - .10), eagle_flat) / .32 / 9.81 * .62, -.90, .90)     // it leans into the turn
+let eagle_r = norm(eagle_flat * cos(eagle_bank) - (0, 1, 0) * sin(eagle_bank)); let eagle_u = cross(eagle_f, eagle_r)
+let eagle_size = 1.5
+fn on_eagle(q: vec3) -> vec3 = eagle_p + (eagle_r * q.x + eagle_u * q.y + eagle_f * q.z) * eagle_size
+// how it beats: strong strokes when it climbs, then it only sails; -1 wings down, 1 up
+let eagle_works = keys(t, [(31, .5), (32.2, .9), (34.6, 1), (35.2, 0), (37.9, 0), (38.4, .8), (39.6, .8), (40.2, 0), (42.2, 0), (42.7, .8), (46, .8)])
+let eagle_turns = keys(t, [(31, 0), (32.2, 2.4), (35.2, 9.6), (46, 37)], way: .straight)
+let eagle_sun = smooth(34.4, 36.0, t)             // the first sun reaches it before the land
+
+material Eagle 249 { haze = .999; ink = wood; traits = [.soft, .lifts, .local, .nocrease]; gap = 0; nib = 5; length = 6; outline = .8; paint = eagle_colour() }
+// local: wing (metres out from the body, metres behind the front edge, 10 on top, 20 below); a finger 30; body (round, from the tail, 0); tail (out, back, 40 or 50)
+fn eagle_colour() -> colour {
+  let l = spot.local; let sort = int(floor(l.z / 10 + .5)); let luck = .07 * spot.luck
+  let lit_ = dot(spot.n, sun_now) + .30 * spot.luck; let v = mix(lit_ > .30 ? .30 : -.05, lit_ > .05 ? .9 : lit_ > -.35 ? .30 : -.05, eagle_sun)
+  let gold = mix(crop.lit, wood.lit, .45); let brown = of_three(v, mix(wood.lit, crop.half, .30), wood.half, wood.shade); let dark = of_three(v, mix(wood.half, wood.lit, .2), wood.shade, wood.shade * .8)
+  if spot.id == 41 { return l.y > .050 ? wood.shade * .5 : crop.lit }          // beak
+  if spot.id == 42 { return wood.shade * .4 }
+  if sort == 0 { return l.y > .62 + luck ? of_three(v + .15, mix(gold, crop.lit, .4), mix(gold, wood.half, .35), mix(wood.half, wood.shade, .3)) : brown }          // the golden nape
+  if sort == 3 { return l.y > .10 + luck ? wood.shade * .75 : dark }
+  if sort == 4 || sort == 5 { return l.y > .27 + luck ? wood.shade * .8 : l.y > .10 + luck ? of_three(v + .1, wall.lit, wall.half, mix(wall.shade, wood.half, .4)) : brown }          // a young bird: white in the tail
+  let back = l.y / max(.30 + .16 * smooth(.1, .45, l.x), .1); let quill = abs((l.x * 13 + l.y * 2) % 1 - .5) < .10
+  if sort == 1 { return back < .22 + luck ? brown : back < .46 + luck ? of_three(v + .1, mix(gold, wood.lit, .3), mix(wood.lit, wood.half, .4), wood.half) : back > .9 ? wood.shade * .8 : quill ? wood.shade : dark }
+  if l.x > .52 + luck && back > .42 + luck && back < .86 { return of_three(v + .1, wall.lit, wall.half, mix(wall.shade, wood.half, .3)) }          // white at the root of the fingers, from below
+  return back < .45 + luck ? brown : back > .9 ? wood.shade * .8 : quill ? wood.shade : of_three(v, mix(wood.lit, wall.half, .35), mix(wood.half, wall.shade, .3), wood.shade)
+}
+struct Rib2_ { x, lead, trail: float }             // out, front edge, back edge
+let wing_plan = [Rib2_(0, .15, -.27), Rib2_(.10, .17, -.31), Rib2_(.24, .185, -.37), Rib2_(.38, .22, -.385), Rib2_(.52, .27, -.36), Rib2_(.62, .27, -.32), Rib2_(.72, .235, -.27), Rib2_(.80, .20, -.21), Rib2_(.845, .165, -.13)]
+let fingers = [(.76, .205, 1.02, .17), (.80, .165, 1.12, .06), (.81, .110, 1.13, -.075), (.80, .040, 1.08, -.20), (.77, -.045, .99, -.30), (.72, -.135, .87, -.365)]          // root out, root ahead, tip out, tip ahead
+// the wing bends at the shoulder, more at the wrist, and its tips are lifted by the air
+fn wing_place(x, z, y, arm, hand, s: float) -> vec3 {
+  let a = min(x, .46); let b = max(x - .46, 0); let c = a * cos(arm) + b * cos(hand); let h = a * sin(arm) + b * sin(hand) + .32 * b * b; return on_eagle((s * (.055 + c), .02 + h + y, z + .06))
+}
+thing eagle() {
+  if t < eagle_from || t > eagle_to || !seen(eagle_p, 2.4) { return }
+  let beat = sin(360° * eagle_turns); let slow = sin(360° * eagle_turns - 55°)          // the hand follows the arm
+  let arm = mix(9° + 2° * sin(t * 1.7), 8° + 30° * beat, eagle_works); let hand = mix(5° + 2° * sin(t * 2.1), 2° + 50° * slow, eagle_works); let pull = .06 * eagle_works * max(cos(360° * eagle_turns), 0)
+  let part = Eagle(id: 40)
+  for s in [-1, 1] {
+    var ps: [vec3] = []; var ms: [vec3] = []
+    for w in wing_plan { let deep = w.lead - w.trail; let thick = .030 * (1 - .8 * w.x)
+      for j in 0..=8 { let u = [1.0, .62, .30, .08, 0, .08, .30, .62, 1.0][j]; let y = [0.0, .75, 1.0, .6, 0, -.3, -.3, -.15, 0][j] * thick + .05 * deep * sin(180° * u) * (1 - .5 * w.x)
+        ps += [wing_place(w.x, w.lead - u * deep - pull * smooth(.4, 1, w.x), y, arm, hand, s)]; ms += [(w.x, u * deep, j < 4 ? 10 : 20)] } }
+    mesh(8, ps, part, ms)
+    for f, i in fingers { var qs: [vec3] = []; var ns: [vec3] = []
+      for k in 0..=4 { let u = k / 4.0; let x = mix(f.x, f.z, u); let z = mix(f.y, f.w, u) - pull; let wide = [.052, .056, .044, .036, .006][k]; let up = .10 * u * u * (1 - .10 * i); let dx = f.z - f.x; let dz = f.w - f.y; let l = hypot(dx, dz)
+        for m in [-1.0, 0, 1] { qs += [wing_place(x - dz / l * wide * m, z + dx / l * wide * m, up + .006 * (1 - abs(m)) - .004 * i, arm, hand, s)]; ns += [(x, .32 * u, 30)] } }
+      mesh(2, qs, part, ns) } }
+  // the tail, spread in the turn
+  let fan = 1.25 + .7 * min(abs(eagle_bank), .8) + .5 * eagle_works; let twist = -.35 * eagle_bank
+  for up in [1, -1] { var ps: [vec3] = []; var ms: [vec3] = []
+    for i in 0..=4 { let u = i / 4.0; for j in 0..=8 { let w = j / 4.0 - 1; let out = w * mix(.055, .150 * fan, u); ps += [on_eagle((out, .012 - .025 * u + .010 * up * (1 - u) - .10 * w * w * u * .4 + out * twist, -.26 - .36 * u + .05 * u * w * w))]; ms += [(out, .36 * u, up > 0 ? 40 : 50)] } }
+    mesh(8, ps, part, ms) }
+  // body, neck, head, beak: one skin
+  var rings: [Ring_c] = []
+  for q in [(-.34, .02, .02, .0), (-.26, .060, .045, .0), (-.10, .100, .085, -.01), (.06, .120, .105, -.015), (.20, .100, .092, -.005), (.29, .070, .070, .012), (.35, .060, .062, .022), (.41, .056, .056, .022), (.455, .036, .038, .014), (.47, .018, .024, .008)] {
+    rings += [Ring_c(on_eagle((0, q.w, q.x)), eagle_r, eagle_u, q.y * eagle_size, q.z * eagle_size, q.z * eagle_size, q.x + .34)] }
+  loft(rings, 9, 0, part)
+  loft([Ring_c(on_eagle((0, q.w, q.x)), eagle_r, eagle_u, q.y * eagle_size, q.z * eagle_size, q.z * eagle_size, q.x - .455) for q in [(.455, .022, .030, .008), (.49, .018, .025, .004), (.515, .010, .016, -.010), (.522, .002, .004, -.030)]], 6, 0, Eagle(id: 41))
+  for s in [-1, 1] { lump(on_eagle((.050 * s, .036, .425)), .012 * eagle_size, Eagle(id: 42), around: 6, down: 4) }
+}

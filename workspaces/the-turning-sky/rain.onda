@@ -1,0 +1,51 @@
+// ---- rain: level. Veils that chase past, sheets one behind the other, each full of holes
+let thinned = 1 - .85 * smooth(7.9, 8.2, wt) * smooth(9.75, 9.45, wt)          // the rain tears open while the mill falls
+let depths = [-25.5, -19, -13.5, 9.5, 24, 55]
+fn veil_at(i, j, n: int) -> vec3 = at_home(-110 + 230 * j, 17 * i, depths[n])
+material Veil 19 (n: int) { ink = rain; traits = [.noedge, .nocrease]; nib = 4; length = 42; gap = .3; haze = 0
+  flow = level(n); fade = 1 - thick_now(n); paint = spot.luck > .42 ? rain.lit : spot.luck > -.1 ? rain.half : mix(rain.half, rain.shade, .6) }
+fn level(n: int) -> Course { let s = downwind(spot.p); return Course(s: s - 52 * wt + 37 * n, t: spot.p.y + .07 * s, seed: n) }
+fn thick_now(n: int) -> float {                     // 0 to 1: how much of it is there
+  let s = downwind(spot.p); let c = depths[n]; let x = since(s, c, wt) - .35; if x < 0 { return 0 }
+  let run = s - 50 * wt; let y = spot.p.y
+  let g = gusting(s, c, wt); let wide = smooth(.30, .62, noise(run / 48, .3 * n, 51 + n)); let torn = .45 + .8 * noise(run / 7, y / 2.6, 61 + n)
+  let low = .55 + .75 * exp(-y / 3.5); let sheet = pow(g, 1.9) * torn * (.45 + .75 * wide)
+  return clamp(smooth(0, .4, x) * raging * low * (.035 + 1.5 * sheet) * smooth(13, 6, y) * (n < 3 ? .50 : .75) * thinned, 0, n < 3 ? .5 : .75)
+}
+thing veil_sheet(n: int) { let a = at_home(-110, 0, depths[n]); let b = at_home(120, 0, depths[n]); let h = (0, 17, 0); quad(a, b, b + h, a + h, -north, Veil(n, id: 30 + n)) }
+thing mist() {                                      // the bodies of the veils: soft, 30 to 80 m wide, they chase along with the gusts
+  if raging <= 0 { return }
+  for i in 0..150 {
+    let c = [-19, -9, 9, 26, 48][i % 5] + 5 * rnd(i, 1, 91); let s = wrapped(170 * rnd(i, 2, 91) + 50 * t, 170) + 10; let g = gusting(s, c, wt)
+    let r = 3.5 + 4.5 * rnd(i, 3, 91); let p = at_home(s, r * (.3 + .7 * rnd(i, 4, 91)), c); let off = len(p - cam.o)
+    let k = pow(g, 1.9) * raging * smooth(1.2 * r, 3.2 * r, off) * smooth(85, 60, abs(s - 10)) * (i % 5 < 2 ? .34 : .52) * thinned; if k < .03 || !seen(p, 1.5 * r) { continue }
+    powder(p, r * 1.25, k, i, .9 * t + rnd(i, 5, 91))
+  }
+}
+fn wrapped(x, size: float) -> float = x - size * floor(x / size + .5)
+thing drops(count: int, box, tall, long, wide, fade, least: float, c: colour, seed: int, speed, most: float) {
+  let s0 = downwind(cam.o); let c0 = aside(cam.o); let way = norm(east - (0, .07, 0)) * long
+  for i in 0..count {
+    let s = s0 + wrapped(rnd(i, 1, seed) * box + speed * wt - s0, box); let a = c0 + rnd(i, 2, seed) * box * .6 + 1.2
+    if since(s, a, wt) < .1 || rnd(i, 5, seed) > raging * (.26 + .9 * gusting(s, a, wt)) { continue }
+    let y = (rnd(i, 3, seed) * tall - 3.4 * wt) % tall; let p = at_home(s, y, a); if !seen(p, long) { continue }
+    line(p, p - way * (.6 + .8 * rnd(i, 4, seed)), wide, i % 10 == 0 ? rgb(.80, .88, .93) : c, Pen(min: least, fade: fade, most: most))
+  }
+}
+let edges = [(-5.6, 5.35, -4.3, 0), (5.6, 5.35, -4.3, 0), (5.7, 9.3, 0, 1)]
+thing spray() {                                     // torn off ridge and eaves, it smokes away to the lee
+  for i in 0..420 {
+    let k = rnd(i, 1, 71); let ridge = i % 3 != 0; let o = ridge ? (-5.6 + 11.4 * k, 9.45, 0) : (5.75, 5.6 + 3.7 * k, -4.0 * (1 - k))
+    let age = (wt * 2.6 + rnd(i, 2, 71)) % 1; let born = wt - age / 2.6; let f = force_at(o.x, o.z, born); if since(o.x, o.z, born) < .5 { continue }
+    let go = 24 * f * age * (.35 + .65 * age); let p = at_home(o.x + go, o.y + .9 * sin(age * 3) * rnd(i, 3, 71) - .5 * age, o.z + 1.4 * age * (rnd(i, 4, 71) - .5))
+    line(p, p - east * (.5 + 2.2 * age), .05 + .20 * age, rain.lit, Pen(fade: 1 - raging * (.55 - .5 * age), min: 1))
+  }
+}
+thing rain_now() {
+  if raging <= 0 { return }
+  for n in 0..6 { veil_sheet(n) }
+  drops(620, 60, 14, 1.8, .010, .50, .8, rain.half, 81, 50, 3)
+  drops(240, 24, 6, 1.9, .010, .20, 1.5, rain.lit, 82, 54, 5)
+  drops(60, 15, 3.6, 3.4, .012, 0, 3, rain.lit, 83, 62, 8)
+  spray()
+}

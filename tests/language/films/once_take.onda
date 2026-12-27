@@ -1,0 +1,18 @@
+// once_take.onda: a take of two shots. The camera needs far and high, which stand still in a shot; wind is
+// worked out for each picture, behind them, and says so (tests/language.sh, "once").
+film "A take" { }
+look day {
+  grass .62 .60 .30 | .38 .42 .30 | .16 .20 .28
+  sky 1 .72 .44 | .99 .66 .48 | .90 .56 .52 | .70 .48 .56 | .46 .40 .56 | .30 .32 .52 | .20 .26 .46
+  sun 1 .84 .55; haze .86 .62 .56; under .32 .12 .22
+}
+ink grass
+material Ground 1 { ink = grass }
+dial wind: float = 1
+let far = { print("far in {shot.number}"); return shot.number * 1.0 }
+let high = 20 + far
+fn told(x: float) -> float { print("told {x} in {shot.number}"); return x }
+mood high_up() { camera = Camera(from: (far, high, -40), to: (0, 0, 0)); wind = told(high) }
+shot "One" 1s { take = 1; use high_up() }
+shot "Two" 1s { take = 1; use high_up() }
+world { print("wind {wind}") }

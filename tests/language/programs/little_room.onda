@@ -1,0 +1,11 @@
+// A machine that gives no 4 GB of addresses for one list: there is less then. language.sh sets that limit.
+use system
+var many: [int] = []
+var names: [text] = []
+// = 1000000 499999500000 1000 999000
+export fn little_room() {
+  var sum: long = 0
+  for i in 0..1000000 { many += [i]; if i % 1000 == 0 { names += ["{i}"] } }
+  for x in many { sum += x }
+  print("{many.count} {sum} {names.count} {names[999]}")
+}

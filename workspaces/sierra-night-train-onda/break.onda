@@ -1,0 +1,103 @@
+// The slope wakes: loose snow trickles, a crack runs along the bowl, and the slab lets go.
+
+// ---- the line where the slab parts ----
+fn crack_point(i: int, a: float) -> vec3 {
+  let z = bowl_z - 235 + 470 * a + 7 * (rnd(i, 2, 140) - .5)
+  let x = bowl_x + 30 - 16 * sin(a * 3.1416) + 9 * (rnd(i, 1, 140) - .5) + 5 * sin(a * 31)
+  return on_land(x, z, 2.2)
+}
+thing crack(done, open: float) {                  // done: 0 to 1, how far it has run; open: how wide it gapes
+  let steps = 60
+  for i in 1..=steps {
+    let a = float(i) / steps; let before = float(i - 1) / steps
+    // it starts at .42 and runs both ways
+    if abs(a - .42) > done * .62 || abs(before - .42) > done * .62 { continue }
+    let from = crack_point(i - 1, before); let to = crack_point(i, a)
+    let wide = (3.4 + open * 15) * sin(a * 3.1416) + .8; let aside = (1.5, .6, 0)
+    line(from, to, wide + 2.6, spray.lit, Pen(min: 2.2, fade: .01, taper: true))
+    line(from + aside, to + aside, wide, rgb(.20, .10, .50), Pen(min: 2))
+  }
+}
+
+// ---- loose snow trickling down before the break ----
+fn trickle_path(i: int, length: float) -> [vec3] {                     // from a random place downhill
+  let step = 5.0; let z = bowl_z - 165 + 330 * rnd(i, 2, 141)
+  let x = bowl_x - 10 + 90 * rnd(i, 3, 141) * rnd(i, 4, 141)
+  var p = on_land(x, z); var path: [vec3] = []
+  while path.count * step < length && path.count < 33 {
+    path += [p + (0, 1.3, 0)]
+    let n = path.count; let slope = ground_normal(p.x, p.z, step)
+    p += norm((slope.x + .12 * (rnd(i, n, 142) - .5) + .05, 0, slope.z + .25 * (rnd(i, n, 143) - .5)))
+      * (step * .8)
+    p.y = height(p.x, p.z)
+  }
+  return path
+}
+thing trickle_head(i: int, time, age: float, path: [vec3]) {
+  let n = path.count; let head = path[n - 1]
+  for j in 0..5 {
+    let from = path[n - 1 - (j < n ? div(j, 2) : 0)]
+    let aside = ((rnd(i, j, 144) - .5) * 4, 1.5 + 2.2 * rnd(i, j, 145), (rnd(i, j, 146) - .5) * 6)
+    powder(from + aside, (1.8 + 3.2 * rnd(i, j, 147)) * min(1, age), .55, i * 7 + j, age)
+  }
+  for j in 0..7 {                                 // crumbs jumping ahead of it
+    let q = (time * 1.8 + rnd(i, j, 148)) % 1
+    let b = head + (q * 9, 3.2 * q * (1.3 - q) * 2 + .4, (rnd(i, j, 149) - .5) * 8)
+    line(b, b + (.9, -.2, 0), .28, spray.lit, Pen(min: 1.4, fade: .01, taper: true))
+  }
+}
+thing sift(time: float, runs: int) {
+  let shift = (.4, -.5, .8)                       // to the shaded side of each trickle
+  for i in 0..runs {
+    let age = time - rnd(i, 1, 141) * 2.4
+    if age < 0 { continue }
+    let path = trickle_path(i, age * (16 + 20 * rnd(i, 5, 141)) + 4 * age * age); let n = path.count
+    for j in 1..n {
+      let wide = (.7 + 2.0 * float(j) / n) * (.6 + .8 * rnd(i, 6, 141))                // wider downhill
+      line(path[j - 1] + shift, path[j] + shift, wide * 1.25, spray.shade, Pen(fade: .03))
+      line(path[j - 1], path[j], wide, spray.lit, Pen(min: 1.3, fade: .03))
+    }
+    if n > 1 { trickle_head(i, time, age, path) }
+  }
+}
+
+// ---- the slab ----
+thing slab_piece(foot, n: vec3, seed: int, time, down: float) {
+  let loose = smooth(12, 90, down)                // it moves as one sheet before it breaks up
+  let p = foot + n * (1.0 + loose * 1.6 * abs(sin(time * 3 + seed)))
+  let level = norm(cross(n, (0, 0, 1))); let downhill = level.x < 0 ? level * -1 : level
+  let turn = loose * (rnd(seed, 4, 150) - .5) * 2.2 * time
+  let tilt = loose * .34 * sin(time * 2.4 + seed)
+  let heading = downhill * cos(turn) + cross(n, downhill) * sin(turn); let across = cross(n, heading)
+  let up = n * cos(tilt) + heading * sin(tilt); let tilted = cross(across, up)
+  let ahead = dot(tilted, downhill) < 0 ? tilted * -1 : tilted
+  let worn = 1 - .62 * smooth(40, 260, down)
+  slab(p, ahead * (15.4 * worn), up * 6.5, across * (17.4 * worn * (.9 + .1 * rnd(seed, 5, 150))),
+    Slab(grain: .path, id: 6200 + seed))
+}
+thing slab_powder(x0, z0: float, seed: int, time, down: float) {
+  let grown = smooth(2, 95, down)
+  for j in 0..5 {
+    let a = (time * .8 + rnd(seed, j, 151)) % 1
+    let x = x0 - 10 * a - down * .10 * a; let z = z0 + (rnd(seed, j, 152) - .5) * 34
+    let r = (2.0 + 15 * grown) * (.45 + .8 * a) * (.6 + .6 * rnd(seed, j, 153))
+    let y = height(x, z) + r * .4 + grown * 20 * a * rnd(seed, j, 154)
+    powder((x, y, z), r, (.25 + .75 * grown) * sin(a * 3.1416), seed * 7 + j, time * .5)
+  }
+}
+thing breaking_slab(time: float) {
+  let rows = 9; let columns = 15
+  for row in 0..rows {
+    for c in -2..columns - 2 {
+      let seed = row * columns + c + 2
+      // the lowest row and the middle go first
+      let wait = .10 * abs(c - 4.5) + .05 * (rows - 1 - row) + .25 * rnd(seed, 1, 150)
+      let k = max(0, time - wait); let down = .5 * (16.5 + 3 * rnd(seed, 2, 150)) * k * k
+      let x = bowl_x + 20 + row * 30 + 15 + down
+      let z = bowl_z - 170 + c * 34 + 22 * sin(down / 170) * smooth(0, 120, down)
+        + 8 * (rnd(seed, 3, 150) - .5) * k
+      slab_piece(on_land(x, z), ground_normal(x, z, 14), seed, k, down)
+      if down > 2 { slab_powder(x, z, seed, k, down) }
+    }
+  }
+}

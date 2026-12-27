@@ -1,0 +1,433 @@
+// check_film.onda: what only a film has: inks, looks, materials, dials, ground, world and scenery, light.
+use system
+
+fn gather_film() {                                // first of all: numbers and types of what is declared
+  for n in tops {
+    let kind = nodes[n].kind
+    refuse_border(n)
+    if library_of(n) > 0 { refuse_in_library(n); continue }
+    if kind == .film { film.node = only_one(film.node, n, spelled_as(.film)) }
+    if kind == .ground { film.ground = only_one(film.ground, n, spelled_as(.ground)) }
+    if kind == .light { film.light = only_one(film.light, n, spelled_as(.light)) }
+    if kind == .draws && nodes[n].sign == .world { film.world = only_one(film.world, n, spelled_as(.world)) }
+    if kind == .draws && nodes[n].sign == .casters {
+      film.casters = only_one(film.casters, n, spelled_as(.casters))
+    }
+    if kind == .draws && nodes[n].sign == .scenery {
+      film.scenery = only_one(film.scenery, n, spelled_as(.scenery))
+    }
+    if kind == .draws && nodes[n].sign == .over { film.over = only_one(film.over, n, spelled_as(.over)) }
+  }
+  film.inks = all_of(.ink_name); film.materials = all_of(.material)
+  for d, i in film.inks { decls[d].type = ink_type; decls[d].number = i }
+  for d, i in all_of(.look) { decls[d].type = look_type; decls[d].number = i }
+  tell_too_many([d for d in film.inks if decls[d].library == 0], most_inks, "inks")
+  for d in film.materials {                       // 0: it gets its place in give_places()
+    decls[d].type = material_type
+    decls[d].number = decls[d].library == 0 ? max(nodes[node_of(d)].number, 0) : 0
+  }
+}
+fn only_one(first, n: int, name: text) -> int {
+  if first == 0 { return n }
+  let block = name == spelled_as(.casters) ? "{name} block" : name
+  tell_token(nodes[n].from, "there is a {block} already ({where_is(first)}). \
+    A film has one; put what you need there, or into a thing that it calls")
+  return first
+}
+fn refuse_border(n: int) {                        // in a film
+  let mark = nodes[n].mark; let how = "only for files that say `{spelled_as(.use)} {spelled_as(.system)}`"
+  if is_own(n) { return }
+  if mark == .extern_ {
+    tell_token(nodes[n].from, "{spelled_as(mark)} is {how}; a film has nothing outside itself")
+  }
+  if mark == .given {
+    tell_token(nodes[n].from, "{spelled_as(mark)} is {how}: a film speaks only with the engine")
+  }
+  if mark == .export && library_of(n) == 0 { tell_token(nodes[n].from, for_libraries()) }
+}
+fn refuse_film_words() {                          // in system files
+  for f, i in files {
+    if i == 0 || f.own { continue }
+    var said = false; var first = 0
+    for n in tops {
+      if tokens[nodes[n].token].file != i { continue }
+      if first == 0 { first = n }
+      said = said || nodes[n].kind == .use_system
+    }
+    if !said && first > 0 {
+      tell_node(first,
+        "other files here begin with `{spelled_as(.use)} {spelled_as(.system)}`, and {f.name} does not")
+    }
+  }
+  for n in tops {
+    if nodes[n].kind in [.film, .ink, .look, .material, .dial, .mood, .shot, .ground, .light, .draws,
+                         .use_library] && !is_own(n) {
+      tell_token(nodes[n].from, "{name_at(nodes[n].from)} belongs to films, and these are system files")
+    }
+  }
+}
+var rate_outside = 0                              // frames a second as onda.conf says it; 0: it says nothing
+fn check_film_facts() {                           // tempo and rate first: 4beats and 50frames need them
+  if rate_outside > 0 { film.rate = rate_outside }
+  if film.node == 0 { return }
+  for n in kids_of(nodes[film.node].b) {
+    let a = nodes[n].a; let b = nodes[n].b; let w = as_word(nodes[a].word)
+    if nodes[n].kind != .set || nodes[a].kind != .name || !(w in [.tempo, .rate]) { continue }
+    begin(film.node, new_piece()); asks_facts = false
+    let t = value(b); let k = known(b)
+    if !is_numeric(t) { continue }                // told where all settings are looked at
+    if w == .rate {
+      let is_good = k.known && k.is_whole && int(k.whole) in 12..=60 && !asks_facts
+      let rate = spelled_as(w)
+      if !is_good { tell_node(n, "{rate} is a whole number from 12 to 60"); continue }
+      film.rate = int(k.whole)
+      if rate_outside > 0 && film.rate != rate_outside {
+        tell_node(n, "the film says {rate} = {film.rate}, but onda.conf says fps = {rate_outside}: \
+          write the same in both, or leave {rate} out here")
+      }
+    } else if k.known && as_float(k) > 0 && !asks_facts {
+      film.tempo = as_float(k)
+      tempo_digits = nodes[b].kind == .number ? words[nodes[b].word] : "{film.tempo:.30}"
+    } else if !k.known {
+      tell_node(n, "{spelled_as(w)} must be known beforehand. It is a plain number, in beats a minute")
+    } else { tell_node(n, "{spelled_as(w)} is a plain number above 0, in beats a minute") }
+  }
+}
+
+// ---- dials ----
+fn check_dials() {
+  for d in all_of(.dial) {
+    let n = node_of(d)
+    decls[d].piece = new_piece()
+    begin(n, decls[d].piece)
+    if nodes[n].b > 0 { need(nodes[n].b, nodes[nodes[n].a].type, name_of(decls[d].word)) }
+  }
+}
+
+// ---- materials ----
+fn check_materials() {
+  check_left_out(.material)
+  for d in film.materials { check_material(node_of(d), d) }
+}
+fn check_values_of_part(n: int) {                 // material Lamp 9 (warm: colour)
+  for p in kids_of(n) {
+    let t = written_type(nodes[p].a); let name = name_of(nodes[p].word)
+    nodes[p].type = t
+    if nodes[p].b > 0 { nodes[p].piece = new_piece() }
+    if as_word(nodes[p].word) in [.id, .grain, .traits, .material] {
+      tell_node(p, "every part has {name} already")
+    } else if nodes[p].mark == .var_ || !is_simple(t) {
+      tell_node(p, "a value that a part carries is a number, a place, a colour or a struct of these, \
+        and {name} is {a_type(t)}")
+    } else if holds(t).part {
+      tell_node(p, "a part cannot carry another part")
+    }
+  }
+}
+fn check_material(n, d: int) {
+  let number = nodes[n].number; let fields = fields_named(.material_type); var seen: [int] = []
+  var is_misspelled = false
+  for o in film.materials {
+    if o == d { break }
+    if number > 0 && nodes[node_of(o)].number == number && decls[o].library == decls[d].library {
+      tell_token(nodes[n].token,
+        "the number {number} belongs to {name_of(decls[o].word)} ({where_is(node_of(o))}). \
+          It is the seed of the strokes: give this one a new number")
+    }
+  }
+  if !(number in 1..=254 || number < 0) {
+    tell_token(nodes[n].token, "the number of a material goes from 1 to 254")
+  }
+  begin(n, 0)
+  for p in kids_of(n) { let l = add_local(p, nodes[p].type); locals[l].view = true; locals[l].carried_by = d }
+  for s in kids_of(nodes[n].b) {
+    if s == 0 { continue }
+    if nodes[s].kind in [.let_, .var_] { check_block_let(s, "In a material"); continue }
+    let a = nodes[s].a; let word = nodes[a].word
+    let which = field_in(fields, word); let name = name_of(word)
+    if nodes[s].kind != .set || nodes[a].kind != .name || nodes[s].sign != .becomes {
+      is_misspelled = true
+      tell_node(s, "in a material stand only field {spelled_as(.becomes)} value and {spelled_as(.let_)}")
+    } else if which < 0 {
+      let all = fields_of(fields)
+      is_misspelled = true
+      tell_node(s, "a material has no field {name}{hint_and(nearest(name, all), "It has {join(all, " ")}")}")
+    } else if !is_set_twice(kids_of(nodes[n].b), s) {
+      seen += [word]
+      check_material_field(s, a, fields, which)
+    }
+  }
+  let has_ink = int(Word.ink) in seen || int(Word.paint) in seen
+  let has_along = int(Word.along) in seen; let has_across = int(Word.across) in seen
+  if is_damaged(nodes[n].b) { return }
+  if is_misspelled { return }
+  if decls[d].number == 1 && int(Word.fade) in seen {
+    tell_token(nodes[n].token, "the ground cannot have {spelled_as(.fade)}: there is nothing behind it")
+  }
+  if int(Word.flow) in seen && (has_along || has_across) {
+    tell_token(nodes[n].token, "{spelled_as(.flow)} says itself how the strokes run: \
+      leave out {spelled_as(.along)} and {spelled_as(.across)}")
+  } else if has_along != has_across {
+    tell_token(nodes[n].token, "{spelled_as(.along)} and {spelled_as(.across)} belong together: \
+      the directions along and across the strokes")
+  }
+  if !has_ink {
+    tell_token(nodes[n].token,
+      "a material needs its colours: {spelled_as(.ink)} = name, or {spelled_as(.paint)} = ...")
+  }
+}
+fn check_material_field(s, a, fields, which: int) {
+  let f = kid(node_of(fields), which)
+  nodes[s].piece = new_piece()
+  now.piece = nodes[s].piece
+  now.fixed = nodes[f].mark != .stroke
+  name_field(a, fields, which)
+  need(nodes[s].b, nodes[f].type, name_of(nodes[a].word))
+}
+fn fields_set(material: int) -> [int] =           // the lines field = value; its lets are none
+  [s for s in kids_of(nodes[material].b) if nodes[s].kind == .set]
+fn is_let_of_material(l: int) -> bool =
+  nodes[locals[l].owner].kind == .material && nodes[locals[l].node].kind == .let_
+// Does the local l hold what one part brings along, or was it worked out from that?
+fn is_of_one_part(l: int) -> bool =
+  locals[l].carried_by > 0 || is_let_of_material(l) && names_one_part(nodes[locals[l].node].b)
+fn names_one_part(n: int) -> bool {
+  if nodes[n].kind == .name && nodes[n].means == .local && is_of_one_part(nodes[n].decl) { return true }
+  for k in parts_of(n) { if names_one_part(k) { return true } }
+  return false
+}
+// ink tower = lit | half | shade: worked out for each look that has no row for it (work.onda)
+fn check_inks() {
+  for d in film.inks {
+    let n = node_of(d); let name = name_of(decls[d].word)
+    if nodes[n].count == 0 {
+      if decls[d].library > 0 {
+        tell_node(n, "an ink of a library brings its colours along, made of those of the film: \
+          {spelled_as(.ink)} {name} = {spelled_as(.look)}.{spelled_as(.sun)} | {spelled_as(.look)}.\
+          {spelled_as(.haze)} | {spelled_as(.look)}.{spelled_as(.under)}")
+      }
+      continue
+    }
+    decls[d].piece = new_piece()
+    begin(n, decls[d].piece)
+    for k in kids_of(n) { need(k, colour_type, "each colour of {name}") }
+  }
+}
+fn field_in(fields, word: int) -> int {           // which field it is, from 0; -1: none
+  for k, i in kids_of(node_of(fields)) { if nodes[k].word == word { return i } }
+  return -1
+}
+fn name_field(a, fields, which: int) {            // the name before = is a field of film, ground or material
+  let t = nodes[kid(node_of(fields), which)].type
+  nodes[a].means = .field; nodes[a].decl = fields; nodes[a].which = which
+  nodes[a].type = t; nodes[a].wanted = t
+}
+fn is_damaged(b: int) -> bool = 0 in kids_of(b)   // a line of the block could not be read
+
+// ---- blocks that draw, and the light ----
+fn check_blocks() {
+  let drawn = [film.scenery, film.world, film.casters, film.over]
+  for n in drawn { if n > 0 { check_drawing(n, nodes[n].sign) } }
+  let n = film.light
+  if n == 0 { return }
+  nodes[n].piece = new_piece()
+  begin(n, nodes[n].piece)
+  bring(kid(n, 0), colour_type)
+  now.gives = .value; now.type = colour_type
+  check_body(nodes[n].b)
+  if !leaves(nodes[n].b) { tell_no_return(n, nodes[n].b, spelled_as(.light)) }
+}
+fn check_drawing(n: int, sign: Word) {
+  nodes[n].piece = new_piece()
+  begin(n, nodes[n].piece)
+  now.gives = .nothing; now.draws = sign
+  check_body(nodes[n].b)
+}
+
+// ---- the ground ----
+fn check_ground() {
+  let n = film.ground; let fields = fields_named(.ground_fields)
+  var has_bed = false; var has_one = false
+  if n == 0 { return }
+  begin(n, new_piece())
+  for s in kids_of(nodes[n].b) {
+    let a = nodes[s].a; let which = field_in(fields, nodes[a].word); let name = name_of(nodes[a].word)
+    if s == 0 { continue }
+    if nodes[s].kind != .set || nodes[a].kind != .name || which < 0 {
+      tell_node(s, "the ground takes its functions, and {join(fields_of(fields), ", ")} = number")
+      continue
+    }
+    has_bed = has_bed || nodes[a].word == int(Word.bed)
+    name_field(a, fields, which)
+    if want(nodes[s].b, float_type, name) != wrong_type && !known(nodes[s].b).known {
+      tell_node(s, "{name} must be a plain number")
+    }
+  }
+  for d in film.materials { has_one = has_one || decls[d].number == 1 }
+  if has_ground_function(.height) && !has_one && !is_lost(.material) {
+    tell_token(nodes[n].token, "the ground needs a material with the number 1: \
+      {spelled_as(.material)} Ground 1 \{ {spelled_as(.ink)} = ... }. \
+      Or leave {spelled_as(.ground)} \{ } out: then there is none")
+  }
+  if has_bed && !has_ground_function(.path_x) {
+    tell_token(nodes[n].token, "{spelled_as(.bed)} is half the width of a way: \
+      say where it runs with {spelled_as(.fn_)} {ground_head(.path_x)}")
+  }
+}
+fn has_ground_function(w: Word) -> bool {
+  for f in kids_of(film.ground) { if nodes[f].word == int(w) { return true } }
+  return false
+}
+fn ink_of_ground() -> int {                       // the ink of material 1, for all of it; 0: it says none
+  for d in film.materials {
+    if decls[d].number != 1 { continue }
+    for s in kids_of(nodes[decls[d].node].b) {
+      if nodes[s].kind == .set && nodes[nodes[s].a].word == int(Word.ink) { return nodes[s].b }
+    }
+  }
+  return 0
+}
+fn ground_head(w: Word) -> text {                 // as the engine expects it: fn height(x, z: float) -> float
+  let float_ = spelled_as(.float); let vec3_ = spelled_as(.vec3); let ink_ = spelled_as(.ink_type)
+  let takes = w == .height ? "x, z: {float_}" : w == .kind ? "p, n: {vec3_}" : w == .lie ? "here: {ink_}"
+    : w == .hole ? "a, b, c, d: {vec3_}, cell: {float_}" : "z: {float_}"
+  let gives = w == .kind ? ink_ : w == .lie ? spelled_as(.lie_type) : w == .hole ? spelled_as(.bool) : float_
+  return "{spelled_as(w)}({takes}) {spelled_as(.evenly)} {gives}"
+}
+var ground_is_misspelled = false
+fn check_ground_head(n: int, name: text, takes: [int], gives: int) {
+  let w = as_word(nodes[n].word); let v = vec3_type; let f = float_type
+  let wanted = w == .height ? [f, f, f] : w == .kind ? [v, v, ink_type]
+    : w == .lie ? [ink_type, struct_of_onda(.lie_type)]
+    : w == .hole ? [v, v, v, v, f, bool_type] : w in [.path_x, .path_y] ? [f, f] : []
+  let given = takes + [gives]
+  if wanted.count == 0 {
+    let all = join([ground_head(g) for g in [Word.height, .kind, .lie, .hole, .path_x, .path_y]], ",  ")
+    let near = nearest(name, [spelled_as(g) for g in [Word.height, .kind, .lie, .hole, .path_x, .path_y]])
+    ground_is_misspelled = ground_is_misspelled || near != ""
+    tell_token(nodes[n].token,
+      "the ground knows no {name}{hint_and(near, "It takes {all}. Other functions stand outside the block")}")
+    return
+  }
+  var same = given.count == wanted.count
+  if same { for t, i in given { same = same && (t == wanted[i] || t == wrong_type) } }
+  if !same { tell_token(nodes[n].token, "{name} has another head than the engine expects: {ground_head(w)}") }
+}
+fn struct_of_onda(name: Word) -> int {            // its type
+  let d = in_onda.values[int(name)]
+  return d > 0 ? decls[d].type : wrong_type
+}
+
+// ---- looks ----
+fn check_looks() {
+  let all = all_of(.look); var used = [false for d in decls]
+  for d in all { for k in kids_of(node_of(d)) { check_row(k) } }
+  for d in all { check_rows_once(node_of(d)); film.looks += [look_colours(d)] }
+  for n in nodes { if n.kind == .name && n.means == .top { used[n.decl] = true } }  // [day, dusk]
+  if film.shots.count > 0 && all.count == 0 && !is_lost(.look) {
+    tell_token(nodes[film.shots[0].node].token, no_look())
+  }
+  for l in film.looks { if used[l.decl] || all.count == 1 { check_complete(l) } }
+}
+fn no_look() -> text = "the film has no colours yet: {spelled_as(.look)} NAME \{ ... }"
+fn check_row(k: int) {
+  let word = nodes[k].word; let w = as_word(word)
+  let name = name_of(word); let d = find_film(word)
+  if nodes[k].kind == .rest {
+    if d > 0 && decls[d].kind in [.look, .wrong] { nodes[k].decl = d }
+    else { tell_node(k, "there is no look {name}") }
+    return
+  }
+  if k == 0 || is_of_all(w) || d > 0 && decls[d].kind in [.ink_name, .wrong] { nodes[k].decl = d; return }
+  tell_no_ink(k,
+    nearest(name, names_of_inks() + [spelled_as(other) for other in [Word.sky, .sun, .haze, .under]]))
+}
+fn is_of_all(w: Word) -> bool = w in [.sky, .sun, .haze, .under, .lit]  // a row that is no ink's
+fn names_of_inks() -> [text] =                    // that can be seen from here
+  [name_of(x.word) for x in all_names_here() if decls[x.decl].kind == .ink_name]
+var no_inks: [int] = []                           // the words that were told so
+fn tell_no_ink(n: int, near: text) {
+  let name = name_of(nodes[n].word); let its = hint_here(nodes[n].word, "")
+  no_inks += [nodes[n].word]
+  let more = its != "" ? its : hint_and(near, "Inks are declared with: {spelled_as(.ink)} {name}")
+  tell_token(nodes[n].token, "there is no ink {name}{more}")
+}
+fn find_film(word: int) -> int = word < seen_from[0].values.count ? seen_from[0].values[word] : 0
+// The rows of the look itself, then what rest takes from others. Two looks may fill each other's gaps.
+fn check_rows_once(n: int) {
+  for k, i in kids_of(n) {
+    if nodes[k].kind != .row { continue }
+    for other in kids_of(n)[0..i] {
+      if nodes[other].kind == .row && nodes[other].word == nodes[k].word {
+        tell_token(nodes[k].token,
+          "{name_of(nodes[k].word)} has its colours already, in line {place_of(nodes[other].token).line}")
+        break
+      }
+    }
+  }
+}
+fn look_colours(d: int) -> LookColours {
+  var l = LookColours(d, [-1 for ink in film.inks]); var seen = [d]
+  take_rows(&l, d, &seen)
+  return l
+}
+fn take_rows(var l: LookColours, d: int, var seen: [int]) {
+  let rows = kids_of(node_of(d))
+  for k in rows {
+    if nodes[k].kind != .row { continue }
+    let first = nodes[k].first; let w = as_word(nodes[k].word); let ink = nodes[k].decl
+    if ink > 0 && decls[ink].kind == .ink_name {
+      if l.inks[decls[ink].number] < 0 { l.inks[decls[ink].number] = first }
+    } else if w == .sky && l.sky < 0 {
+      l.sky = first
+    } else if w == .sun && l.sun < 0 {
+      l.sun = first
+    } else if w == .haze && l.haze < 0 {
+      l.haze = first
+    } else if w == .under && l.under < 0 {
+      l.under = first
+    } else if w == .lit && l.lit < 0 {
+      l.lit = first
+    }
+  }
+  for k in rows {
+    let from = nodes[k].decl
+    if nodes[k].kind == .rest && from > 0 && !(from in seen) { seen += [from]; take_rows(&l, from, &seen) }
+  }
+}
+fn check_complete(l: LookColours) {
+  let n = node_of(l.decl); let name = name_of(decls[l.decl].word); var inks: [text] = []
+  var others: [text] = []
+  for first, i in l.inks {
+    let ink = nodes[node_of(film.inks[i])]
+    let is_lacking = first < 0 && ink.count == 0 && decls[film.inks[i]].library == 0
+    if is_lacking { inks += [name_of(ink.word)] }
+  }
+  if l.sky < 0 { others += [spelled_as(.sky)] }
+  if l.sun < 0 { others += [spelled_as(.sun)] }
+  if l.haze < 0 { others += [spelled_as(.haze)] }
+  if l.under < 0 { others += [spelled_as(.under)] }
+  var seen: [int] = []
+  if is_look_damaged(l.decl, &seen) { return }
+  if inks.count > 0 {
+    tell_token(nodes[n].token, "look {name} has no colours for {join(inks, ", ")}. \
+      Give them, or take them over: {spelled_as(.rest)} {spelled_as(.from)} ANOTHER_LOOK")
+  }
+  if others.count > 0 {
+    tell_token(nodes[n].token,
+      "look {name} has no {join(others, " and no ")}. A look needs {spelled_as(.sky)} (7 colours), \
+        {spelled_as(.sun)}, {spelled_as(.haze)} and {spelled_as(.under)}")
+  }
+}
+fn is_look_damaged(d: int, var seen: [int]) -> bool {  // some rows, its own or taken over, are wrong
+  if d in seen { return false }
+  seen += [d]
+  if decls[d].kind == .wrong { return true }
+  for k in kids_of(node_of(d)) {
+    if k == 0 || nodes[k].kind == .row && nodes[k].decl == 0 && !is_of_all(as_word(nodes[k].word)) {
+      return true
+    }
+    if nodes[k].kind == .rest && (nodes[k].decl == 0 || is_look_damaged(nodes[k].decl, &seen)) { return true }
+  }
+  return false
+}

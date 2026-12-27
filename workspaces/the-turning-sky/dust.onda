@@ -1,0 +1,132 @@
+// The front: a wall of dust that breaks over the farm like a wave. It reaches the house at 1:18.0 (wt = first), with 44 m/s
+// along `east`. Three skins, one behind and above the other, each round a crown that leans over its foot. What lies on a skin
+// comes from behind over the crown and down its front, quicker than the front itself comes (`tumble`). Then we are in it (`choke`).
+let dust_at = (wt - first) * runs - 3               // metres downwind of the house: how far its foot has come
+let dust_there = smooth(-22, -14, wt); let dust_risen = pow(smooth(-22, -3, wt), 1.3); let heads = smooth(-4.5, -.8, wt);       // far off a torn band, near the billows
+let dust_shown = smooth(-13, -3.5, wt); let dust_smokes = smooth(-4.5, -1.5, wt)
+// Far off it lies along the whole horizon, under the shelf; each piece of it comes from there to its place in the front
+let dust_away = pow(1 - smooth(-21, -1.5, wt), 2); let dust_line = 9000.0
+fn dust_point(off, y, c: float) -> vec3 {           // off: metres downwind of its foot line; c: metres along it
+  let near = at_home(dust_at + off, y * dust_risen, c); if dust_away < .0001 { return near }
+  let u = pow(clamp((c - c_from) / (c_to - c_from), 0, 1), .667)
+  return mix(near, home + (mix(-1.3, 1.3, u) * dust_line, y * dust_risen, dust_line - off), dust_away)
+}
+let dust_over = smooth(3.45, 3.85, wt);       // it goes while nothing is to be seen
+let dust_far = smooth(-60, -170, dust_at)
+let tumble = -26 * t                                // metres that its skin has rolled: over the crown, down the front
+let dust_tones = [rgb(.50, .46, .35), rgb(.42, .395, .32), rgb(.345, .325, .28), rgb(.25, .225, .225)]      // the ochre of the dry field, with grey in it; the last only in clefts
+
+// ---- one billow, cut across: (metres before its foot line, height), from the tongue on the field over the crown to the torn back. For a height of 1
+let wave_cut = [(.55, 0), (.22, .03), (.02, .12), (-.04, .27), (.04, .45), (.17, .62), (.22, .77), (.13, .91), (-.08, .99), (-.36, 1.0), (-.72, .95), (-1.15, .87), (-1.7, .80), (-2.3, .76)]
+fn cut_at(v: float) -> vec2 { let x = clamp(v, 0, .9999) * (wave_cut.count - 1); let i = int(x); let f = x - i                // smooth through all of them
+  let a = wave_cut[max(i - 1, 0)]; let b = wave_cut[i]; let c = wave_cut[i + 1]; let d = wave_cut[min(i + 2, wave_cut.count - 1)]
+  return (b * 2 + (c - a) * f + (a * 2 - b * 5 + c * 4 - d) * (f * f) + (b * 3 - a - c * 3 + d) * (f * f * f)) * .5 }
+let cut_long = { var all = [0.0]; for i in 1..=60 { all += [all[i - 1] + len(cut_at(i / 60.0) - cut_at((i - 1) / 60.0))] } return all }       // metres along it
+struct Roller { back, high, wide: float }            // how far behind the edge, how high on average, how wide its billows are
+let rollers = [Roller(0, 11, 19), Roller(10, 21, 30), Roller(30, 33, 44)]
+let dust_columns = 170; let dust_rows = 40
+let c_from = -62 - .35 * max(-dust_at, 0); let c_to = 210 + .9 * max(-dust_at, 0)
+struct Grit { p, mark: vec3 }                        // a point of the skin; metres along the front, metres along the cut, 0 in a cleft to 1 on a billow
+fn swell_at(n: int, c: float) -> float = domes(c / rollers[n].wide + 40 + 7 * n, .5 + .13 * t, 61 + n, 1.1 * t)
+fn high_at(n: int, c, swell: float) -> float = rollers[n].high * (.30 + .95 * swell * swell) * (.72 + .56 * noise(c / 58 + 60, n * 3.3, 63))      // unequal humps
+fn grit_at(n, i, j: int) -> Grit {
+  let r = rollers[n]; let u = i / float(dust_columns); let c = mix(c_from, c_to, pow(u, 1.5)); let v = j / float(dust_rows)
+  let swell = swell_at(n, c); let high = high_at(n, c, swell) * mix(1, smooth(1, .72, u), clamp(6 * dust_away, 0, 1))
+  let q = cut_at(v); let e = cut_at(min(v + .02, 1)) - cut_at(max(v - .02, 0)); let out = norm((e.y, -e.x))     // which way the skin faces
+  let way = mix(cut_long[int(v * 59.99)], cut_long[int(v * 59.99) + 1], (v * 59.99) % 1) * r.high; let run = way - tumble
+  let big = smooth(.12, .98, domes((c + .55 * run) / (.52 * r.wide) + 60, run / (.40 * r.wide) + 900, 71 + n)); let small = domes(c / 3.4 + 60, run / 4.6 + 900, 81 + n)
+  let crown = smooth(.35, .55, v) * smooth(.95, .7, v); let up = smooth(.05, .3, v)
+  let d = up * min(1.2 * high / r.high, 1) * (.34 * r.wide * (big - .5) + 2.2 * mix(.35, 1, crown) * (small - .5))
+  let s = 0 - .14 * runs * wander(c / 31, 5) - r.back + .9 * r.wide * (swell - .75) * up + q.x * high * (v < .1 ? .6 + 1.3 * noise(c / 5 + 50, .8 * t, 91 + n) : 1) + out.x * d
+  return Grit(dust_point(s, max((q.y * high + out.y * d) * mix(.35, 1, heads), .05 * v), c), (c, way, mix(.6, (.72 * big + .28 * small) * smooth(.45, .95, swell), up)))
+}
+thing roller(n: int) {
+  var ps: [vec3] = []; var marks: [vec3] = []
+  for j in 0..=dust_rows { for i in 0..=dust_columns { let g = grit_at(n, i, j); ps += [g.p]; marks += [g.mark] } }
+  mesh(dust_columns, ps, Dust(rollers[n].high, id: n), marks)
+}
+material Dust 2 (high: float) { ink = dust; traits = [.noedge, .nocrease]; nib = 9; length = 7; gap = 0; haze = .3
+  flow = Course(s: spot.local.y - tumble, t: spot.local.x, seed: spot.id); paint = dust_colour(); fade = dust_torn(high) }
+fn dust_colour() -> colour {                        // it has no far side: dark only in the clefts and under the overhang
+  let v = spot.local.y / high_of(spot.id); let hollow = smooth(.05, .28, v) * smooth(.85, .5, v)
+  let streak = noise(spot.local.x / 1.1 + 60, (spot.local.y - tumble) / 11 + 900, 96) - .5
+  let l = .24 + .50 * spot.n.y + 1.15 * (spot.local.z - .45) - .12 * hollow - dust_far * (.42 * smooth(1.35, .6, v) + .26) + .07 * streak + .14 * spot.luck + .10 * smooth(.3, 1, v)
+  return mix(mix(wheat.half, wheat.lit, clamp(.45 + .8 * l, 0, 1)), dust_tones[l > .66 ? 0 : l > .46 ? 1 : l > .10 ? 2 : 3], dust_shown)
+}
+fn high_of(n: int) -> float = rollers[n].high
+fn dust_torn(high: float) -> float {                // no outline is closed: long strokes that are torn off backwards, thin tongues at the foot
+  let v = spot.local.y / high; let facing = abs(dot(spot.n, norm(spot.p - cam.o)))
+  let strand = noise(spot.local.x / 4.5 + 60, (spot.local.y - tumble) / 9 + 900, 95)
+  let back = smooth(1.55, 2.5, v); let foot = smooth(.45, .05, v)
+  let thin = max(max(.95 * back, .85 * foot), .8 * smooth(.26, .03, facing) * smooth(1.25, 1.6, v))
+  let gone = max(1 - smooth(-5, -1.8, wt), max(dust_over, smooth(9, 5, spot.dist)))
+  return clamp(max(thin * (.45 + 1.1 * strand) + .25 * spot.luck * (thin > .02 ? 1 : 0), gone * 1.2 - .1 + .2 * spot.luck), 0, 1)
+}
+
+// ---- far off: a low torn band. Its upper edge is drawn out into streaks that lean the way it runs
+let band_far = smooth(-21, -13, wt) * smooth(-.6, -3, wt)
+thing band(n: int) {
+  var ps: [vec3] = []; var marks: [vec3] = []
+  for j in 0..=8 { for i in 0..=dust_columns { let c = mix(c_from, c_to, pow(i / float(dust_columns), 1.5)); let y = j / 8.0
+    ps += [dust_point(-8.0 - 45 * n, y * (20 + 9 * n) * (.6 + .8 * noise(i / 23.0 + 9 * n, .1 * t, 65)), c)]; marks += [(i * 1.0, y, n)] } }
+  mesh(dust_columns, ps, DustBand(id: n), marks)
+}
+fn band_way() -> float = 1.4 * (spot.p.x - home.x) + .2 * (spot.p.z - home.z)
+material DustBand 35 { ink = dust; traits = [.noedge, .nocrease]; nib = 7; length = 24; gap = 0; haze = .3
+  flow = Course(s: band_way() - 60 * t, t: spot.p.y - .10 * band_way(), seed: spot.id); fade = band_torn()
+  paint = mix(mix(wheat.half, wheat.lit, .5 + .3 * spot.luck), dust_tones[spot.local.y + .5 * spot.luck > .5 ? 1 : 2], dust_shown) }
+fn band_torn() -> float {
+  let y = spot.local.y; let streak = noise((spot.local.x - 3 * y - 1.2 * t) / 5 + 60, y * 1.5 + 5, 66 + spot.id) - .5
+  return clamp(max(smooth(.25, .95, y + .9 * streak + .18 * spot.luck), 1.15 * (1 - band_far) + .3 * spot.luck * (1 - band_far)), 0, 1)
+}
+
+// ---- in it: sheets of flying dust between us and the house, shut for a moment. The lamp is the last that one sees
+let choke_at = [-27.5, -23, -17, -11]
+let choked = smooth(3.02, 3.42, wt) * smooth(4.55, 3.9, wt); let lamp_glows = smooth(3.05, 3.2, wt) * keys(wt, [(3.2, 1), (3.42, .75), (3.48, .30), (3.55, .62), (3.85, 0)])
+let lamp_at = at_home(3.2, 1.7, -3.7)
+thing choke(n: int) { let a = at_home(-70, -1, choke_at[n]); let b = at_home(80, -1, choke_at[n]); let h = (0, 34, 0); quad(a, b, b + h, a + h, -north, Choke(id: n)) }
+material Choke 34 { ink = dust; traits = [.noedge, .nocrease]; nib = 11; length = 17; gap = 0; haze = 0
+  flow = racing(); paint = choke_colour(); fade = downwind(spot.p) > dust_at + 6 * spot.luck ? 1 : clamp(1.25 - 1.4 * choked * (.75 + .5 * choke_noise(5)) + .2 * spot.luck, 0, 1) }
+fn racing() -> Course { let s = downwind(spot.p); return Course(s: s - 58 * t, t: spot.p.y - .10 * s + 1.5 * sin(s / 14 - 3 * t), seed: spot.id) }
+fn choke_noise(seed: int) -> float { let s = downwind(spot.p) - 50 * t; return noise(s / 17 + 9000, spot.p.y / 5 + 20, seed + spot.id) }
+fn choke_colour() -> colour {
+  let k = choke_noise(8) + .22 * spot.luck; let c = dust_tones[k > .62 ? 1 : k > .34 ? 2 : 3]
+  let way = spot.p - cam.o; let q = cam.o + way * ((aside(lamp_at) - aside(cam.o)) / aside_of(way))      // what of the wall one would see here
+  let blur = .5 * spot.luck; let x = abs(downwind(q) - 3.2 + blur) / .78; let y = abs(q.y - 1.7 + .3 * blur) / .92; let out = max(x, y)
+  let glow = lamp_glows * smooth(1.55, .85, out)
+  return mix(mix(c, rain.shade, .6 * smooth(3.8, 4.4, wt)), mix(rgb(.60, .37, .20), rgb(.86, .52, .20), smooth(.45, .9, glow)), glow > .12 ? .35 + .5 * glow : 0)
+}
+fn aside_of(way: vec3) -> float = dot(way, north)
+
+// ---- loose: smoke that is torn off the crowns, dust about the foot
+thing dust_loose() {
+  for i in 0..90 {                                  // about the foot; not close to us, where the wall would cut it off straight
+    if wt > 2.4 { break }
+    let c = mix(c_to, c_from, sqrt(i / 90.0)); let s = 3 - 5 * rnd(i, 1, 46); if dust_at + s > 80 { continue }
+    let r = (1.3 + 1.9 * rnd(i, 2, 46)) * mix(1, 2.2, smooth(-40, -220, dust_at)); let p = dust_point(s, .3 + 1.6 * rnd(i, 3, 46), c); if !seen(p, 1.5 * r) { continue }
+    powder(p, r * 1.3, .38 * dust_smokes * smooth(2.4, 1.5, wt) * smooth(1.2 * r, 3 * r, len(p - cam.o)) * smooth(80, 50, dust_at + s), 200 + i, .9 * t + i)
+  }
+  for i in 0..84 {                                  // smoke off the crowns: strings of it that lie back along the wind, thinner and wider to their ends
+    let life = 1.3 + .8 * rnd(i, 5, 47); let all = t / life + rnd(i, 6, 47); let k = all % 1; let n = i * 60 + int(all); let m = i % 3; let q = rollers[m]
+    let c = mix(c_from, c_to, pow(rnd(n, 1, 47), 1.5)); let swell = swell_at(m, c); let h = high_at(m, c, swell)
+    let s0 = -.14 * runs * wander(c / 31, 5) - q.back + .9 * q.wide * (swell - .75) - .2 * h - 14 * k
+    for a in 0..5 {
+      let r = (.09 + .05 * rnd(n, 4, 47)) * h * (1 + .30 * a) * (.7 + .6 * k); let s = s0 - 1.1 * a * r; if dust_at + s > 80 { continue }
+      let p = dust_point(s, h * 1.0 + .13 * q.wide * swell + .10 * h * k + .35 * a * r, c + 1.2 * r * (rnd(n, a, 48) - .5)); if !seen(p, 1.5 * r) { continue }
+      powder(p, 1.5 * r, .55 * (1 - .15 * a) * dust_smokes * smooth(0, .25, k) * smooth(1, .45, k) * smooth(1.5 * r, 3 * r, len(p - cam.o)), 400 + (n + a) % 90, .8 * t + i)
+    }
+  }
+  for i in 0..260 {                                 // long threads off the crowns
+    let life = 1.1 + .8 * rnd(i, 5, 43); let all = t / life + rnd(i, 6, 43); let k = all % 1; let n = i * 60 + int(all)
+    let c = mix(200, -56, rnd(n, 1, 43)); let s = -8 - 26 * k - 14 * rnd(n, 2, 43); if dust_at + s > 80 { continue }
+    let p = dust_point(s, 16 + 17 * rnd(n, 3, 43) + 3 * k, c); if !seen(p, 9) || len(p - cam.o) < 12 { continue }
+    let d = norm(east - (0, .12 + .3 * (rnd(n, 4, 43) - .3), 0)) * (2 + 4 * rnd(n, 7, 43))
+    line(p - d, p + d, .3 + .8 * rnd(n, 8, 43), dust_tones[1 + n % 2], Pen(fade: 1 - .7 * dust_smokes * smooth(0, .25, k) * smooth(1, .5, k), taper: true))
+  }
+}
+thing front_wall() {
+  if wt < -22 { return }
+  if wt < -.6 { for n in 0..3 { band(n) } }
+  if dust_over < 1 && wt > -5 { for n in 0..3 { roller(n) } dust_loose() }
+  if choked > .001 { for n in 0..4 { choke(n) } }
+}

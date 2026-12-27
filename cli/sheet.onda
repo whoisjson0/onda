@@ -1,0 +1,263 @@
+// sheet.onda: onda sheet: one picture with many moments of the film, and what jumps between two pictures.
+use system
+
+struct Moment { shot, picture: int }              // place in the list of shots; picture of that shot, from 0
+struct Size { w, h: int }
+
+fn drawings(s: Shot) -> int = div(s.end - s.first + s.hold - 1, s.hold)
+fn moment_of(shots: [Shot], shot, drawing: int) -> Moment =
+  Moment(shot, clamp(drawing, 0, drawings(shots[shot]) - 1) * shots[shot].hold)
+fn as_word(shots: [Shot], m: Moment) -> text = "{shots[m.shot].number}:{shots[m.shot].before + m.picture}"
+fn clock(shots: [Shot], m: Moment, rate: int) -> text = start_of(shots[m.shot].first + m.picture, rate)
+
+// The shots of a stretch, the first and the last cut. from, end: pictures of the film.
+fn stretch(all: [Shot], from, end: int) -> [Shot] {
+  var some: [Shot] = []
+  for s in all {
+    if s.end <= from || s.first >= end { continue }
+    let before = div(max(0, from - s.first), s.hold) * s.hold          // whole drawings
+    some += [Shot(s.number, s.first + before, min(s.end, end), s.hold, s.name, before)]
+  }
+  return some
+}
+
+// ---- which moments
+let usual_count = 12                              // of one shot
+let most_moments = 200
+
+fn choose_moments(shots: [Shot], wanted: int) -> [Moment] {
+  let count = min(wanted > 0 ? wanted : shots.count == 1 ? usual_count
+    : shots.count <= 6 ? 3 * shots.count : shots.count, most_moments)
+  var all: [Moment] = []
+  if shots.count == 1 {                           // from its first drawing to its last
+    let n = drawings(shots[0]); let many = min(count, n)
+    if many == 1 { return [moment_of(shots, 0, div(n, 2))] }
+    return [moment_of(shots, 0, round(i * (n - 1) / float(many - 1))) for i in 0..many]
+  }
+  if count < shots.count {                        // evenly over the time
+    let from = shots[0].first; let long = shots[shots.count - 1].end - from
+    var shot = 0
+    for i in 0..count {
+      let frame = from + int((i + .5) * long / count)
+      while shots[shot].end <= frame { shot += 1 }
+      all += [moment_of(shots, shot, div(frame - shots[shot].first, shots[shot].hold))]
+    }
+    return all
+  }
+  let many = share_out(shots, count)
+  for s, i in shots {
+    for k in 0..many[i] { all += [moment_of(shots, i, int((k + .5) * drawings(s) / many[i]))] }
+  }
+  return all
+}
+fn every_nth(shots: [Shot], step: int) -> [Moment] {                  // a held drawing once
+  var all: [Moment] = []; var shot = 0; let from = shots[0].first; let end = shots[shots.count - 1].end
+  let most = div(end - from + step - 1, step)
+  if most > most_moments {
+    wrong_use("that would be {most} pictures, and a sheet holds {most_moments}. \
+      Take a shorter stretch, or --every {div(end - from + most_moments - 1, most_moments)}")
+  }
+  for i in 0..most {
+    let frame = from + i * step
+    while shots[shot].end <= frame { shot += 1 }
+    let m = moment_of(shots, shot, div(frame - shots[shot].first, shots[shot].hold))
+    let last = all.count - 1
+    if last < 0 || all[last].shot != m.shot || all[last].picture != m.picture { all += [m] }
+  }
+  return all
+}
+fn share_out(shots: [Shot], count: int) -> [int] {                     // one each, the rest by their lengths
+  var many = [1 for s in shots]
+  for i in shots.count..count {
+    var next = -1; var most = 0.0
+    for s, k in shots {
+      let need = (s.end - s.first) / (2.0 * many[k] + 1)
+      if need > most && many[k] < drawings(s) { next = k; most = need }
+    }
+    if next < 0 { break }                         // each drawing is on the sheet
+    many[next] += 1
+  }
+  return many
+}
+
+// ---- how they lie on the sheet
+let usual_side = 480                              // of a picture, its longer one
+let most_side = 4000                              // of the sheet
+
+struct Layout {
+  cell, whole: Size
+  columns, column: int                            // how many, and how wide: a label may be wider
+  dot, gap, label: int                            // dot: of a sign; label: its height
+}
+fn layout(cell: Size, columns, count: int, widest: text) -> Layout {   // widest: of the labels
+  let dot = max(1, div(cell.w, 120)); let gap = 2 * dot; let label = 12 * dot
+  let rows = div(count + columns - 1, columns)
+  let column = max(cell.w, width_of("{widest}  ", dot))    // two signs between labels
+  return Layout(cell, Size(columns * (column + gap) + gap, rows * (cell.h + label + gap) + gap),
+    columns, column, dot, gap, label)
+}
+fn longer(s: Size) -> int = max(s.w, s.h)
+fn scaled(s: Size, k: float) -> Size = Size(max(16, round(s.w * k)), max(16, round(s.h * k)))
+// fixed: so many columns; 0: as the sheet comes nearest to a square
+fn best_layout(cell: Size, count: int, widest: text, fixed: int) -> Layout {
+  if fixed > 0 { return layout(cell, fixed, count, widest) }
+  var best = layout(cell, 1, count, widest)
+  for columns in 2..=count {
+    let other = layout(cell, columns, count, widest)
+    if longer(other.whole) < longer(best.whole) { best = other }
+  }
+  return best
+}
+fn fitting_layout(wanted: Size, count: int, widest: text, fixed: int = 0) -> Layout {
+  var best = best_layout(wanted, count, widest, fixed); var k = 1.0
+  while longer(best.whole) > most_side && k > .01 {
+    k *= min(.99, float(most_side) / longer(best.whole))
+    best = best_layout(scaled(wanted, k), count, widest, fixed)
+  }
+  return best
+}
+
+// ---- drawing: tasks of moments in a row, one film program for each
+var told_logs: [text] = []
+var made_now = "sheet"                            // what fails if a drawing fails
+var is_search = false                             // for jumps, in hundreds of small pictures: then what the
+                                                  // film says is shown only if it fails
+
+fn cut(all: [Moment], pieces: int) -> [[Moment]] =
+  [all[div(i * all.count, pieces)..div((i + 1) * all.count, pieces)] for i in 0..pieces]
+
+// take gets the picture number `picture` of a task; done is called when it has all. All as picture 0: then
+// strokes and paper stay as they are, and what changes is the film's doing. Only 0 leaves f->clock right.
+fn draw_moments(shots: [Shot], tasks: [[Moment]], r: Request, size: Size, take: fn(int, int, [byte]),
+  done: fn(int)) {
+  let jobs = min(jobs_for(r, size), tasks.count)
+  var command = [r.program]
+  if on_chip(r) { command += ["-chip"] }
+  command += ["{size.w}", "{size.h}", "{r.stage}", "-as", "0", "{r.set.fps}"]
+  var task_of: [int] = []; var states: [State] = []                    // by the number of the program
+  var first = -1                                  // that number for the first task
+  var given = [0 for t in tasks]; var ended = 0; var live = 0
+  var waits = [true for t in tasks]; var waiting = tasks.count; var m = watch_of(jobs)
+  var again = [0 for t in tasks]
+  while ended < tasks.count {
+    if r.jobs == 0 { let _ = look(&m, &states, first, tasks.count, memory_of_film, end_film) }
+    while waiting > 0 && live < m.most && seconds() >= m.rest {
+      let i = first_that(waits); let rest = tasks[i][given[i]..tasks[i].count]
+      let number = start_film(command + [as_word(shots, one) for one in rest], size.w * size.h * 3)
+      if first < 0 { first = number }
+      task_of += [i]; states += [.drawing]; waits[i] = false; waiting -= 1; live += 1
+    }
+    let number = next_picture()
+    if number < 0 { continue }
+    let task = task_of[number - first]
+    let points = picture_of(number)
+    if points.count > 0 { take(task, given[task], points); given[task] += 1; continue }
+    let has_all = given[task] == tasks[task].count; let was_ended = states[number - first] == .ended
+    let was_stopped = !has_all && film_may_again(number) && again[task] < most_again
+    if was_stopped && !was_ended { again[task] += 1; after_stop(&m, live) }
+    live -= 1; states[number - first] = .over
+    if was_ended || was_stopped { let _ = log_of(number) } else { check_end(number, has_all, on_chip(r)) }
+    if !has_all { waits[task] = true; waiting += 1; continue }              // it goes on from there
+    ended += 1; done(task)
+  }
+}
+fn check_end(number: int, has_all, chip: bool) {
+  var wrong = how_it_went(number); let log = log_of(number)
+  if wrong == "" && !has_all { wrong = "the film ended by itself. Does its code call exit()?" }
+  if wrong != "" { warn("the {made_now} failed: {wrong}") }
+  if log != "" && !(log in told_logs) && (wrong != "" || !is_search) { told_logs += [log]; show_lines(log) }
+  if wrong == "" { return }
+  if chip { give_up("if the graphics chip is at fault: --engine c draws without it") }
+  give_up("no {made_now} was made")
+}
+
+// ---- the sheet
+var drawn_moments: [[Picture]] = []               // for each task
+var drawn_size = Size(0, 0)
+var shown_part = Area(0, 0, 0, 0)                 // of what is drawn
+
+fn take_moment(task, picture: int, points: [byte]) {
+  let all = Picture(drawn_size.w, drawn_size.h, points); let a = shown_part
+  drawn_moments[task] += [halved(a.w == all.w && a.h == all.h ? all : cut_out(all, a.x, a.y, a.w, a.h))]
+}
+fn nothing_more(task: int) { }
+
+struct Wish { name: text; is_sized, has_shots: bool; count: int }      // has_shots: labels name them
+
+fn label_of(shots: [Shot], m: Moment, rate: int, has_shots: bool) -> text {
+  let here = clock(shots, m, rate)
+  return has_shots ? "shot {shots[m.shot].number}  {here}" : here
+}
+fn usual_cell(size: Size, longest: int) -> Size = scaled(size, float(longest) / longer(size))
+// How large a picture stands on the sheet. usual: without --size and --crop.
+fn wanted_cell(r: Request, is_sized: bool, usual: Size) -> Size {
+  let size = Size(r.set.w, r.set.h); let crop = r.crop
+  if crop.w == 0 { return is_sized ? size : usual }
+  if crop.x + crop.w > size.w || crop.y + crop.h > size.h {
+    wrong_use("--crop {crop.x},{crop.y},{crop.w},{crop.h} leaves the picture, which is {size.w}x{size.h}")
+  }
+  let most = min(1, 8192.0 / longer(size))        // twice that is the most the engine draws
+  let part = Size(int(crop.w * most), int(crop.h * most))              // rounded down: never more than that
+  if min(part.w, part.h) < 16 {
+    let least = int(16 / most) + 1
+    wrong_use("a part of {crop.w}x{crop.h} is too small in a picture of {size.w}x{size.h}. \
+      Take at least {least}x{least}, or a smaller --size")
+  }
+  return part
+}
+// Twice as wide and high as it will stand there. Of a part the whole picture is drawn: strokes go by its size.
+fn set_drawn(r: Request, cell: Size) {
+  let crop = r.crop
+  drawn_size = Size(2 * cell.w, 2 * cell.h); shown_part = Area(0, 0, drawn_size.w, drawn_size.h)
+  if crop.w == 0 { return }
+  let k = float(cell.w) / crop.w
+  drawn_size = Size(max(shown_part.w, 2 * round(r.set.w * k)), max(shown_part.h, 2 * round(r.set.h * k)))
+  shown_part.x = min(round(2 * crop.x * k), drawn_size.w - shown_part.w)
+  shown_part.y = min(round(2 * crop.y * k), drawn_size.h - shown_part.h)
+}
+fn draw_all(shots: [Shot], moments: [Moment], r: Request) -> [Picture] {                   // as large as a cell
+  let tasks = cut(moments, min(jobs_for(r, drawn_size), moments.count))
+  drawn_moments = [[] for t in tasks]
+  draw_moments(shots, tasks, r, drawn_size, take_moment, nothing_more)
+  var all: [Picture] = []
+  for some in drawn_moments { all += some }
+  drawn_moments = []
+  return all
+}
+fn widest_of(labels: [text]) -> text {
+  var widest = ""
+  for label in labels { if label.count > widest.count { widest = label } }
+  return widest
+}
+fn write_sheet(name: text, plan: Layout, pictures: [Picture], labels: [text]) {
+  var all = empty_picture(plan.whole.w, plan.whole.h, 24)
+  for p, i in pictures {
+    let x = plan.gap + i % plan.columns * (plan.column + plan.gap)
+    let y = plan.gap + div(i, plan.columns) * (plan.cell.h + plan.label + plan.gap)
+    put(&all, p, x + div(plan.column - plan.cell.w, 2), y)
+    write_signs(&all, labels[i], x + div(plan.column - width_of(labels[i], plan.dot), 2),
+      y + plan.cell.h + 3 * plan.dot, plan.dot, 236)
+  }
+  write_png(name, all.w, all.h, all.points)
+  let count = pictures.count == 1 ? "1 picture" : "{pictures.count} pictures"
+  say("done: {shown("{name}.png")} ({count} of {plan.cell.w}x{plan.cell.h}, {all.w}x{all.h})")
+}
+fn make_sheet(shots: [Shot], r: Request, w: Wish) {
+  let moments = r.every > 0 ? every_nth(shots, r.every) : choose_moments(shots, w.count)
+  let wanted = wanted_cell(r, w.is_sized, usual_cell(Size(r.set.w, r.set.h), usual_side))
+  let labels = [label_of(shots, m, r.set.fps, w.has_shots) for m in moments]
+  let plan = fitting_layout(wanted, moments.count, widest_of(labels))
+  set_drawn(r, plan.cell)
+  write_sheet(w.name, plan, draw_all(shots, moments, r), labels)
+}
+
+export fn make_whole_sheet(is_sized: bool, count: int) {               // --size was given; --count, or 0
+  var r = asked(); let name = "out/{folder_of_film()}-sheet{range_of(r)}{stage_part(r)}"
+  will_make("{name}.png")
+  let _ = ffmpeg_version()
+  let f = open_film(&r, true); let span = span_of(f, &r)
+  prepare()
+  make_sheet(stretch(f.shots, span.first, span.end), r, Wish(name, is_sized, f.shots.count > 1, count))
+  find_jumps(r.until > 0 ? f.shots : f.shots[r.from - 1..r.to], r, span.first, span.end)
+  tell_faults(f, r, span.first, span.end)
+}

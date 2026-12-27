@@ -1,0 +1,38 @@
+// back.onda: C calls back while a list is looked at (driver.c), and the list has become shorter then. Each list here is changed
+// in one way only, and no function takes another one: that would hide what is looked for.
+use system
+extern fn ask_back(h: fn(int) -> int, k: int) -> int
+extern fn call_back(k: int) -> int
+
+var some_left: [int] = [3, 4, 5]
+fn leave_one(k: int) -> int { some_left = [some_left[k]]; return k }
+// = 3 0
+// stop +2: there is no [1]: the list has 1, counted from 0
+export fn handed_to_c() {
+  for i in 0..some_left.count {
+    print("{some_left[i]} {ask_back(leave_one, i)}")
+  }
+}
+// stop +3: there is no [2]: the list has 1, counted from 0
+export fn handed_behind_a_let() {
+  let k = 11 % some_left.count
+  let _ = ask_back(leave_one, 0)
+  some_left[k] = 7
+}
+
+var none_left: [int] = [6, 7, 8]
+  export fn leave_none(k: int) -> int { none_left = []; return k }
+// = 6 0
+// stop +2: there is no [1]: the list is empty
+export fn called_back() {
+  for i in 0..none_left.count {
+    print("{none_left[i]} {call_back(i)}")
+  }
+}
+// = 8
+// stop +3: there is no [1]: the list is empty
+export fn called_back_beside_a_place() {
+  let n = none_left.count
+  print("{none_left[n - 1]}")
+  none_left[7 % none_left.count] = call_back(0)
+}

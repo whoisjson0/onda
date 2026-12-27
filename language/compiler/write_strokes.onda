@@ -1,0 +1,445 @@
+// write_strokes.onda: materials, and what the engine asks for each stroke: paint, glow, plain, light, the
+// ground
+//
+// The graphics chip runs these functions, too, so they are written in the C that its bridge can read: no
+// jump, no statement inside an expression, no pointer to a function. What only the processor can do hides in
+// onda-film.h
+use system
+
+var c_on_chip = false             // what is being written may run on the graphics chip
+var c_parts_carry = false         // some material has values that its parts bring along
+let c_not_on_chip_yet = [Word.seen_ever, .camera_near, .stroke_size, .colour_at, .distance_at]
+
+
+// ---- why the graphics chip cannot draw this film ----
+struct CReason { node: int = 0; why: text = "" }  // node 0: nothing is known against it
+struct CStrokeCall { node, what: int }  // in the film's files, for a stroke: a call of a function of Onda
+var c_found_reason = CReason()    // the first one
+var c_stroke_calls: [CStrokeCall] = []
+
+fn c_say_no_chip(n: int, why: text) {
+  if c_found_reason.node == 0 { c_found_reason = CReason(n, why) }
+}
+// A reason in one of Onda's own files is told where the film calls what leads there.
+fn c_no_chip() -> CReason {
+  let n = c_found_reason.node; var why = c_found_reason.why
+  if n == 0 || !c_is_in_own_file(n) { return c_found_reason }
+  let inside = c_function_around(n); var by = CStrokeCall(0, 0)
+  for c in c_stroke_calls {
+    let leads_there = c.what == inside || inside in [u.decl for u in uses_from(decls[c.what].piece, false)]
+    if leads_there && (by.node == 0 || nodes[c.node].token < nodes[by.node].token) { by = c }
+  }
+  if by.node == 0 { return c_found_reason }
+  let is_named = by.what == inside && nodes[n].kind == .param  // the reason begins with its name
+  if !is_named { why += " (in {name_of(decls[by.what].word)})" }
+  return CReason(by.node, why)
+}
+fn c_is_in_own_file(n: int) -> bool = files[tokens[nodes[n].token].file].own
+fn c_function_around(n: int) -> int {  // the one in whose text n stands: the last that begins before
+  var found = 0; var from = 0
+  for d, i in decls {
+    let begin = nodes[d.node].token
+    if d.kind == .function && begin <= nodes[n].token && begin > from { found = i; from = begin }
+  }
+  return found
+}
+
+fn c_find_no_chip(decl: int) {  // a list is handed over as a pointer, and the chip follows none
+  for p in kids_of(decls[decl].node) {
+    let form = nodes[p].kind == .param ? types[nodes[p].type].form : .nothing
+    if form in [.list, .function] {
+      let what = "{name_of(decls[decl].word)} takes a {(form == .list ? "list" : "function")}"
+      c_say_no_chip(p, "{what}, and that cannot be handed over for a stroke yet")
+    }
+  }
+}
+
+// ---- which functions run on the chip: what strokes call, and three of the ground ----
+var c_runs_on_chip: [bool] = []   // by decl
+fn c_find_on_chip() {
+  c_runs_on_chip = [d.on_chip && !film.system for d in decls]
+  for name in [Word.kind, .path_x, .path_y] {
+    let f = c_ground_function(name)
+    if f == 0 { continue }
+    c_runs_on_chip[f] = true
+    for u in uses_from(decls[f].piece, false) {
+      if decls[u.decl].kind == .function { c_runs_on_chip[u.decl] = true }
+    }
+  }
+}
+
+// ---- spot is handed on to the functions that lean on it ----
+var c_spot_known: [int] = []      // by decl: 0 not asked yet, 1 no, 2 yes
+fn c_takes_spot(decl: int) -> bool {
+  if film.system { return false }
+  while c_spot_known.count < decls.count { c_spot_known += [0] }
+  if c_spot_known[decl] == 0 {
+    let spot = in_onda.values[int(Word.spot)]; var leans = false
+    for l in leans_of(decls[decl].piece) { leans = leans || l.dial == spot }
+    c_spot_known[decl] = leans ? 2 : 1
+  }
+  return c_spot_known[decl] == 2
+}
+
+// ---- lists in strokes: no memory of their own and no pointer that the chip would have to follow ----
+var c_flat: [int] = []            // decls: lists that lie in a plain table for the chip
+let c_flat_room = 65536           // of a list whose length is known only when the film runs
+fn c_stroke_things(n: int) -> CThings {
+  let node = nodes[n]
+  if node.kind in [.each, .filled] || is_reversed(n) {
+    let name = c_made_up_name("list")
+    write_array_of(n, "{c_type(types[node.type].of)} {name}", name)
+    return CThings(name, "{known_length(n)}")
+  }
+  if node.kind == .name && node.means == .top {
+    let d = node.decl; let name = c_top(d)
+    if decls[d].value > 0 && decls[d].length > 0 && !c_is_small(types[node.type].of) {
+      c_need_value(d)
+      return CThings("{name}_list_", "{decls[d].length}")
+    }
+    if !(d in c_flat) { c_flat += [d] }
+    if decls[d].kind != .dial { c_need_value(d) }
+    return CThings("{name}_p_", "{name}_n_")
+  }
+  if node.kind == .place && nodes[node.b].kind == .range {                                 // xs[from..to]
+    let whole = c_things(node.a); let range = nodes[node.b]; let row = c_seen_row([range.a, range.b])
+    let last = range.sign == .up_to ? row[1] : CValue(c_one_more(range.b, row[1]), c_plus)
+    let to = c_simple(last, int_type, "to").text
+    let from = c_save("int", "from", "part_from_({row[0].text}, {to}, {whole.count}, {c_where(n)})")
+    let count = c_save("int", "count", "clamp_({to}, {from}, {whole.count}) - {from}")
+    return CThings("({whole.first} + {from})", count)
+  }
+  c_say_no_chip(n, "a list is read here in a way that the graphics chip cannot follow")
+  return c_things_of(c_simple(c_seen(n), node.wanted, "list"), n)
+}
+// the chip reads them wrongly in a table
+fn c_is_small(t: int) -> bool = types[t].form in [.yes_no, .byte, .short]
+fn write_stroke_list(n: int) {    // let xs = a list
+  let node = nodes[n]; let l = node.decl; let name = c_local_name(l)
+  if c_is_written_out(node.b) { write_array(n); return }
+  let from = c_things(node.b); let i = c_made_up_name("i")
+  write_line("{c_type(types[locals[l].type].of)} {name}[{max(locals[l].length, 1)}];")
+  write_line("for (int {i} = 0; {i} < {locals[l].length}; {i}++)")
+  write_line("  {name}[{i}] = {from.first}[{i}];")
+  c_locals[l].form = .array
+}
+fn c_stroke_has(a, b: int) -> CValue {                 // a in b
+  let t = nodes[a].wanted; let x = c_simple(c_seen(a), t, "value"); let list = c_things(b)
+  let found = c_save("bool", "found", "false"); let i = c_made_up_name("i")
+  write_line("for (int {i} = 0; {i} < {list.count} && !{found}; {i}++)")
+  write_line("  {found} = {c_equal_to(t, x, CValue("{list.first}[{i}]"), false).text};")
+  return CValue(found, twice: true)
+}
+fn c_stroke_of_list(n: int, sign: Word, list: int) -> CValue {         // min(xs) max(xs) sum(xs)
+  let things = c_things(list); let t = nodes[n].type
+  let i = c_made_up_name("i"); let name = c_made_up_name("value")
+  let first = c_length(list) > 0 ? "0" : "place_(0, {things.count}, {c_where(n)})"
+  write_line("{c_type(t)} {name} = {(sign == .sum ? "0" : "{things.first}[{first}]")};")
+  write_line("for (int {i} = {(sign == .sum ? 0 : 1)}; {i} < {things.count}; {i}++)")
+  let one = CValue("{things.first}[{i}]"); let so_far = CValue(name, twice: true)
+  let next = sign == .sum ? types[t].form == .fraction ? "{name} + {one.text}" : "add_({name}, {one.text})"
+    : c_least(sign == .min ? "min_" : "max_", t, [so_far, one]).text
+  write_line("  {name} = {next};")
+  return so_far
+}
+fn write_flat_lists() {           // the chip follows no pointer: what strokes read lies in plain tables, too
+  if c_flat.count == 0 { return }
+  write_line("#if ONDA_CHIP // it follows no pointer: lists that strokes read lie in plain tables, too")
+  for d in c_flat {
+    let name = c_top(d); let of = types[decls[d].type].of
+    let room = decls[d].length > 0 ? decls[d].length : c_flat_room
+    write_line("static {(c_is_small(of) ? "int" : c_type(of))} {name}_flat_[{room}];")
+    write_line("static UNUSED_ int {name}_flat_n_;")
+  }
+  write_open("HERE_ void fill_flat_(void) \{")
+  for d in c_flat { write_line("FLAT_({c_top(d)}, {c_list_name(d)}, {c_where(decls[d].node)})") }
+  write_close()
+  write_line("#endif")
+  write_line("#if ONDA_CHIP == 2")
+  for d in c_flat {
+    let name = c_top(d)
+    write_line("#define {name}_p_ {name}_flat_")
+    write_line("#define {name}_n_ {name}_flat_n_")
+  }
+  write_line("#else")
+  for d in c_flat {
+    let name = c_top(d)
+    write_line("#define {name}_p_ {c_list_name(d)}.p")
+    write_line("#define {name}_n_ {c_list_name(d)}.n")
+  }
+  write_line("#endif")
+  write_line("#if !ONDA_CHIP")
+  write_line("#define fill_flat_() (void)0")
+  write_line("#endif")
+}
+fn c_list_name(d: int) -> text = decls[d].kind == .dial ? c_dial(d).text : c_value_name(d)
+
+// ---- { ...; return x } in a stroke: a block that is left with break ----
+fn c_stroke_body(n: int) -> CValue {
+  let t = nodes[n].type; let name = c_made_up_name("value"); let outer = c_return; let was_end = c_is_end
+  write_line("{c_type(t)} {name};")
+  let mark = c_here
+  c_return = CReturn(t, name, c_made_up_name("done"), owner: n)
+  c_is_end = true
+  write_open("\{")
+  let head = c_here
+  write_statements(n)
+  if c_return.leaves { c_lines[head].text = "do \{" }
+  write_close(c_return.leaves ? "} while (0);" : "}")
+  if c_return.jumps { write_behind(mark, "bool {c_return.label} = false;") }
+  c_return = outer; c_is_end = was_end
+  return CValue(name, twice: true)
+}
+fn write_stroke_return() {        // the value is there
+  if c_return.loops > 0 { write_line("{c_return.label} = true;"); c_return.jumps = true }
+  if !c_is_end { write_line("break;"); c_return.leaves = true }
+}
+
+// ---- what a material says ----
+fn c_setting_of(block: int, name: Word) -> int = c_value_set(block, int(name))
+fn c_value_set(block, word: int) -> int {              // the node of the value; 0: it says nothing about it
+  if block == 0 { return 0 }
+  for s in kids_of(nodes[block].b) {
+    if nodes[s].kind == .set && nodes[nodes[s].a].word == word { return nodes[s].b }
+  }
+  return 0
+}
+let c_told_by_paint = [Word.glow, .plain, .fade]       // fields of Spot in C, which its paint sets
+fn c_has_strokes(m: int) -> bool {                     // is something worked out for each stroke?
+  for name in c_told_by_paint { if c_setting_of(decls[m].node, name) > 0 { return true } }
+  return c_setting_of(decls[m].node, .paint) > 0
+}
+fn c_ground_function(name: Word) -> int {              // in decls; 0: the film does not have it
+  for d, i in decls { if d.ground && as_word(d.word) == name { return i } }
+  return 0
+}
+
+// ---- turned(way): how a thing is turned in its place (...) { } lies in a table, by the id of the part ----
+var c_has_places = false          // else nothing of all that is written
+var c_turning: [int] = []         // in decls: materials whose strokes ask for it
+fn c_find_turning() {
+  c_has_places = false; c_turning = []
+  for n in nodes { c_has_places = c_has_places || n.kind == .stands }
+  let turned = in_onda.functions[int(Word.turned)]
+  for m in film.materials {
+    if !c_has_places || turned == 0 { return }
+    let asks = [f for f in [c_called_function(k) for k in c_all_below(decls[m].node)] if f > 0
+      && (f == turned || turned in [u.decl for u in uses_from(decls[f].piece, false)])]
+    if asks.count > 0 { c_turning += [m] }
+  }
+}
+fn write_turned() {
+  if !c_has_places { return }
+  write_line("// a direction of the thing, as it lies in the world")
+  write_open("static UNUSED_ V turned_(UNUSED_ const Spot *spot, V way) \{")
+  for m in c_turning {
+    let name = c_top(m)
+    write_line("if (spot->mat == {name}_mat_)")
+    write_line("  return by_turn_(BY_ID_({name}_turns, spot->id), way);")
+  }
+  write_line("return way;")
+  write_close()
+  write_line("")
+}
+
+// ---- the values that parts bring along: they lie in a table, by the id of the part ----
+fn c_carried(l: int) -> text =
+  "BY_ID_({c_top(locals[l].carried_by)}_parts, spot->id).{c_name(locals[l].word)}"
+fn write_carrying_part() {
+  var all: [text] = []
+  for m in film.materials { for p in kids_of(decls[m].node) { write_inner_type(nodes[p].type) } }
+  c_go_to_end(c_structs)
+  for m in film.materials {
+    if params_of(m) == 0 { continue }
+    let name = c_top(m)
+    write_open("typedef struct \{")
+    for p in kids_of(decls[m].node) {  // small numbers in a table are read wrongly by the chip: int
+      write_line("{(nodes[p].type == bool_type ? "int" : c_type(nodes[p].type))} {c_name(nodes[p].word)};")
+    }
+    write_close("} {name}_values_;")
+    all += ["{name}_values_ {name};"]
+  }
+  write_open("struct O_Part \{")
+  write_line("int mat, grain, id, flags, by;         // by: the material that gave it the values,")
+  write_line("const char *where;                     // and where")
+  if all.count > 0 { write_line("union \{ {join(all, " ")} } with;") }
+  write_close("};")
+}
+fn write_carried_tables() {
+  var cases: [text] = []
+  for m in film.materials {
+    let name = c_top(m); var enters = ""
+    if params_of(m) > 0 {
+      write_line("BY_ID_TABLE_({name}_values_, {name}_parts)")
+      enters = " ENTER_({name}, {c_quoted(words[decls[m].word])})"
+    }
+    if m in c_turning {
+      write_line("BY_ID_TABLE_(V4, {name}_turns)")
+      enters += " TURNS_({name}, {c_quoted(words[decls[m].word])})"
+    }
+    if enters != "" { cases += ["case {name}_mat_:{enters} break;"] }
+  }
+  let carries = c_type(decls[c_part_struct()].type)
+  write_line("// puts what the part brings along where its paint finds it")
+  write_open("static UNUSED_ Part entered_({carries} p) \{")
+  write_line("switch (p.mat) \{")
+  for c in cases { write_line(c) }
+  write_line("}")
+  write_line("return (Part)\{p.mat, p.grain, p.id, p.flags};")
+  write_close()
+  write_line("")
+}
+
+// ---- the functions that the engine calls for a stroke ----
+fn write_paints() {
+  c_on_chip = true
+  for m in film.materials {
+    if c_setting_of(decls[m].node, .flow) > 0 { write_flow(m) }
+    if c_has_strokes(m) { write_paint(m) }
+  }
+  if film.light > 0 {
+    let l = nodes[kid(film.light, 0)].decl
+    c_begin_function(colour_type, film.light)
+    write_open("static V light_(UNUSED_ const Frame *f_, UNUSED_ const Spot *spot, {c_declared(l, "V")}) \{")
+    write_statements(nodes[film.light].b)
+    write_close()
+    write_line("")
+  }
+  c_on_chip = false; c_token = 0
+}
+fn c_begin_function(of, n: int) {
+  c_made_up = 0; c_token = nodes[n].token
+  c_return = CReturn(of, owner: n)
+  c_is_end = true
+}
+// The lets of a material that these values need, once for all of them
+fn write_lets_for(m: int, all: [int]) {
+  let body = nodes[decls[m].node].b; var needed: [int] = []; var next = 0; var values_ = all
+  while next < values_.count {
+    for k in c_all_below(values_[next]) {
+      let l = nodes[k].kind == .name && nodes[k].means == .local ? nodes[k].decl : 0
+      if l == 0 || !is_let_of_material(l) || locals[l].node in needed { continue }
+      needed += [locals[l].node]; values_ += [nodes[locals[l].node].b]
+    }
+    next += 1
+  }
+  let outer = c_block; let outer_at = c_block_at; let token = c_token
+  for s, i in kids_of(body) {
+    if !(s in needed) { continue }
+    c_block = body; c_block_at = i + 1; c_token = nodes[s].token
+    write_let(s)
+  }
+  c_block = outer; c_block_at = outer_at; c_token = token
+}
+fn write_paint(m: int) {
+  let n = decls[m].node; let paint = c_setting_of(n, .paint)
+  c_begin_function(colour_type, n)
+  write_open("static V paint_{c_top(m)}_(UNUSED_ const Frame *f_, UNUSED_ Spot *spot) \{")
+  write_lets_for(m, [c_setting_of(n, name) for name in c_told_by_paint] + [paint])
+  for name in c_told_by_paint {
+    let b = c_setting_of(n, name)
+    if b > 0 { c_token = nodes[b].token; write_line("spot->{spelled_as(name)} = {c_value(b).text};") }
+  }
+  if paint > 0 { write_result(paint) } else { write_line("return {c_plain_paint(m)};") }
+  write_close()
+  c_token = 0
+  write_line("")
+}
+fn write_result(n: int) {         // paint = a value, or { ...; return a value }
+  if nodes[n].kind == .body { c_return.owner = n; write_statements(n); return }
+  c_token = nodes[n].token
+  write_line("return {c_value(n).text};")
+}
+fn write_flow(m: int) {           // strokes that bend
+  let n = decls[m].node; let flow = c_setting_of(n, .flow); let name = c_top(m)
+  c_begin_function(nodes[flow].wanted, n)
+  write_open("static Course course_{name}_(UNUSED_ const Frame *f_, UNUSED_ const Spot *spot) \{")
+  write_lets_for(m, [flow])
+  write_result(flow)
+  write_close()
+  c_token = 0
+  write_open("static void flow_{name}_(const Frame *f_, const Spot *s, Course *w) \{")
+  write_line("const Spot spot = with_width_(s, w->width);")
+  write_line("flows_(w, course_{name}_(f_, &spot));")
+  write_close()
+  write_line("")
+}
+fn c_plain_paint(m: int) -> text {                     // the ink of the material, by tone
+  let kind = c_ground_function(.kind); let ink = c_setting_of(decls[m].node, .ink)
+  if decls[m].number == 1 && kind > 0 {
+    return "dial_.ink[{c_use_function(kind)}(spot->p, spot->n)][spot->tone]"
+  }
+  return "dial_.ink[{(ink > 0 ? c_value(ink).text : "0")}][spot->tone]"
+}
+
+// ---- the table of the materials. The bridge reads it, so it has to be known beforehand ----
+var c_has_late_materials = false
+fn write_materials() {
+  var rows: [text] = []; var later: [int] = []         // later: settings that only the running film knows
+  for m in film.materials {
+    let n = decls[m].node; let name = c_top(m)
+    var fields = [".name = {c_quoted(words[decls[m].word])}"]
+    let more = c_more_flags(n); let seed = seed_of(m)
+    if seed > 0 { fields += [".seed = {seed}"] }
+    if more != "" && c_setting_of(n, .traits) == 0 { fields += [".flags = {more}"] }
+    for p, i in kids_of(c_material_fields()) {
+      let word = nodes[p].word; let field = as_word(word); let b = c_value_set(n, word)
+      if b == 0 || field in [.paint, .flow, .shadow_only] || field in c_told_by_paint { continue }
+      if is_asked() && field != .traits { continue }   // these say something about the way of the camera
+      let is_tabled = c_leans_on_table(b)
+      let v = is_tabled ? 0 : value_of(b); let c_field = field == .traits ? "flags" : words[word]
+      let also = field == .traits && more != "" ? " | {more}" : ""
+      if v > 0 { fields += [".{c_field} = {c_not_nothing(field, values[v])}{also}"]; continue }
+      later += [b]
+      if is_tabled { continue }
+      let what = "{words[word]} of {name_of(decls[m].word)} is known only when the film runs"
+      c_say_no_chip(b, "{what}, and the graphics chip has to know it before")
+    }
+    if is_asked() {
+      if c_setting_of(n, .flow) > 0 { fields += [".flow = no_flow_"] }
+      rows += ["[{name}_mat_] = \{{join(fields, ", ")}},"]
+      continue
+    }
+    if c_has_strokes(m) { fields += [".paint = paint_{name}_"] }
+    if c_setting_of(n, .flow) > 0 { fields += [".flow = flow_{name}_"] }
+    rows += ["[{name}_mat_] = \{{join(fields, ", ")}},"]
+  }
+  if film.materials.count == 0 { rows = ["\{0},"] }
+  write_open("static {(later.count == 0 || c_with_numbers ? "const " : "")}Material materials_[] = \{")
+  for row in rows { write_line(row) }
+  write_close("};")
+  if later.count == 0 { return }
+  c_has_late_materials = !c_with_numbers; c_made_up = 0
+  if c_with_numbers { write_edge("#if ONDA_ONCE != 2") }
+  write_open(c_with_numbers ? "void onda_film_set_materials(Material *materials_) \{"         // engine/main.c
+    : "static void prepare_materials_(void) \{")
+  for m in film.materials { write_later(m, [b for b in later if b in c_values_of(m)]) }
+  write_close()
+  if c_with_numbers { write_edge("#endif") }
+  c_token = 0
+}
+fn c_values_of(m: int) -> [int] = [nodes[s].b for s in fields_set(decls[m].node)]
+fn write_later(m: int, all: [int]) {
+  if all.count == 0 { return }
+  let made = c_made_up            // they count on: a label holds for the whole function
+  c_begin_function(nothing_type, decls[m].node); c_made_up = made
+  write_open("\{")
+  write_lets_for(m, all)
+  for p in kids_of(c_material_fields()) {
+    let b = c_value_set(decls[m].node, nodes[p].word); let field = as_word(nodes[p].word)
+    if !(b in all) { continue }
+    c_token = nodes[b].token
+    let value = c_value(b).text; let least = c_least_of(field)
+    let clipped = least == "" ? value : "at_least_({value}, {least})"
+    let more = field == .traits ? c_more_flags(decls[m].node) : ""
+    let c_field = field == .traits ? "flags" : words[nodes[p].word]
+    let whole = more == "" ? clipped : "({clipped}) | {more}"
+    write_line("materials_[{c_top(m)}_mat_].{c_field} = {whole};")
+  }
+  write_close()
+}
+fn c_more_flags(n: int) -> text = c_setting_of(n, .fade) > 0 ? "FADES" : ""          // that a setting brings
+fn c_material_fields() -> int = decls[fields_named(.material_type)].node
+fn c_least_of(field: Word) -> text = field == .gap ? "-1.f" : field in [.outline, .haze] ? "1e-9f" : ""
+fn c_not_nothing(field: Word, x: Value) -> text =      // 0 means to the engine that nothing is said
+  c_least_of(field) != "" && !(x.x > 0) ? c_least_of(field) : c_constant(x, x.type)

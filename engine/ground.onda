@@ -1,0 +1,145 @@
+// ground.onda: the ground mesh and the places of the strokes that lie on it.
+// Both are made once per shot, finest where the camera comes closest. f is the Frame of C, handed on.
+use system
+
+let finest_cell = 3.0                             // metres
+let finest_mark = 1.0
+let ground = Piece(1, grain_y, 1, 0)              // GROUND
+
+// Does the camera ever see this square of land? The ball round it allows for steep ground.
+fn is_in_sight(f: long, x, z, size: float) -> bool =
+  is_ever_seen((x, land_at(f, x, z), z), size * (is_early() ? 1.1 : 1.5) + 60)
+
+// ---- mesh -----------------------------------------------------------------------
+let cells = 16                                    // cells along one side of a patch
+struct Spot { p, n, local: vec3 }                 // a corner of a cell
+
+fn add_patch(f: long, x0, z0, cell: float) {
+  var h: [float] = []                             // one row more on every side, for the normals
+  for j in -1..cells + 2 {
+    for i in -1..cells + 2 { h += [land_at(f, x0 + i * cell, z0 + j * cell)] }
+  }
+  var spots: [Spot] = []
+  for j in 0..=cells {
+    for i in 0..=cells {
+      let here = (j + 1) * (cells + 3) + i + 1
+      let p = (x0 + i * cell, h[here], z0 + j * cell)
+      let up = norm((h[here - 1] - h[here + 1], 2 * cell, h[here - cells - 3] - h[here + cells + 3]))
+      spots += [Spot(p, up, (size_of_stroke(f, p), 0, 0))]
+    }
+  }
+  let wide = cells + 1
+  for j in 0..cells {
+    for i in 0..cells {
+      let a = spots[j * wide + i]; let b = spots[j * wide + i + 1]
+      let c = spots[(j + 1) * wide + i]; let d = spots[(j + 1) * wide + i + 1]
+      if is_hole(a.p, b.p, c.p, d.p, cell) { continue }
+      add_tri(f, a.p, b.p, d.p, a.n, b.n, d.n, a.local, b.local, d.local, ground)
+      add_tri(f, a.p, d.p, c.p, a.n, d.n, c.n, a.local, d.local, c.local, ground)
+    }
+  }
+  if cell <= finest_cell * 1.5 { return }
+  // a skirt round the edge hides the gaps to finer neighbours
+  let down = (0, -1.2 * cell, 0)
+  for edge in 0..4 {
+    let first = [0, cells * wide, 0, cells][edge]; let step = edge < 2 ? 1 : wide
+    for i in 0..cells {
+      let a = spots[first + i * step]; let b = spots[first + (i + 1) * step]
+      add_tri(f, a.p, b.p, b.p + down, a.n, b.n, b.n, a.local, b.local, b.local, ground)
+      add_tri(f, a.p, b.p + down, a.p + down, a.n, b.n, a.n, a.local, b.local, a.local, ground)
+    }
+  }
+}
+
+fn add_square(f: long, x, z, size: float) {
+  let cell = size / 16; let d = max(nearest(x, z) - size * .71, 0)
+  if !is_in_sight(f, x, z, size) { return }
+  if cell > finest_cell * 1.5 && d < 44 * cell {
+    for k in 0..4 { add_square(f, x + to_side(k & 1, size), z + to_side(k >> 1, size), size / 2) }
+    return
+  }
+  add_patch(f, x - size / 2, z - size / 2, cell)
+}
+// from the middle of a square to that of its first or second half
+fn to_side(half: int, size: float) -> float = half == 1 ? size / 4 : -(size / 4)
+
+export fn add_ground(f: long) {
+  let c = land_centre()
+  add_square(f, c.x, c.z, land_width())
+}
+
+// ---- marks ----------------------------------------------------------------------
+struct Square {                                   // of a quadtree. It holds one stroke, somewhere in it
+  x, z, size: float
+  level, ix, iz: int                              // which one it is
+}
+fn quarter(s: Square, k: int) -> Square =
+  Square(s.x + to_side(k & 1, s.size), s.z + to_side(k >> 1, s.size), s.size / 2,
+    s.level + 1, s.ix * 2 + (k & 1), s.iz * 2 + (k >> 1))
+fn stroke_x(s: Square) -> float = s.x + (rnd(s.ix, s.iz, s.level + 200) - .5) * s.size * .95
+fn stroke_z(s: Square) -> float = s.z + (rnd(s.ix, s.iz, s.level + 300) - .5) * s.size * .95
+fn is_on_land(x, z: float) -> bool {
+  let c = land_centre()
+  return abs(x - c.x) <= land_width() / 2 && abs(z - c.z) <= land_width() / 2
+}
+
+// Only squares whose stroke has a useful size on screen keep it, and at both ends of that range it
+// fades.
+fn place_mark(f: long, s: Square) {
+  let least = 25.0                                // stroke units
+  if s.size / least_stroke(s.x, s.z, s.size) < least { return }
+  let x = stroke_x(s); let z = stroke_z(s)
+  if !is_on_land(x, z) { return }
+  let p = (x, land_at(f, x, z), z)
+  let unit = size_of_stroke(f, p); let units = s.size / unit
+  if units < least || units > least * 4 { return }
+  let alpha = smooth(least, least * 1.4, units) * smooth(least * 4, least * 2.9, units)
+  if alpha < .05 || is_on_path(x, z) || !is_ever_seen(p, s.size * .3) { return }
+  let e = max(s.size * .25, 2)
+  let up = norm((-(land_at(f, x + e, z) - land_at(f, x - e, z)) / (2 * e), 1,
+    -(land_at(f, x, z + e) - land_at(f, x, z - e)) / (2 * e)))
+  add_mark(p, up, s.size, alpha, unit, hash(s.ix, s.iz, s.level), kind_at(f, p, up))
+}
+
+fn mark_square(f: long, s: Square) {
+  if !is_in_sight(f, s.x, s.z, s.size) { return }
+  if s.size / least_stroke(s.x, s.z, s.size * .71) > 50 && s.size > finest_mark * 1.5 {
+    for k in 0..4 { mark_square(f, quarter(s, k)) }
+  }
+  place_mark(f, s)
+}
+
+// The marks of a LIFTS ground. What is seen of one follows from the distance now (mark_lifts() in
+// both/lifts.onda), so every mark is kept that has a useful size at any moment, and nothing else about it
+// depends on the shot.
+let finest_lifted = .25
+
+fn keep_mark(f: long, s: Square, near: [int]) {
+  let x = stroke_x(s); let z = stroke_z(s)
+  if is_on_path(x, z) || !is_on_land(x, z) { return }
+  let p = (x, land_at(f, x, z), z); let unit = stroke_unit()
+  if !is_any_near(near, p, s.size, s.size / (100 * unit), s.size / (25 * unit)) { return }
+  add_mark(p, normal_at(x, z, max(s.size * .25, 2)), s.size, 0, 0, hash(s.ix, s.iz, s.level), 0)
+}
+
+fn keep_square(f: long, s: Square, among: [int]) {
+  // the corners of steep land lie farther away than those of flat land
+  let p = (s.x, land_at(f, s.x, s.z), s.z)
+  let near = pieces_near(among, p, s.size * 1.6 + 8, 0, s.size / (25 * stroke_unit()))
+  if near.count == 0 { return }
+  if s.size > finest_lifted * 1.5 {
+    for k in 0..4 { keep_square(f, quarter(s, k), near) }
+  }
+  keep_mark(f, s, near)
+}
+
+export fn add_marks(f: long) {
+  // a power of two, so it halves down to 1 m; one such square does not cover all the land
+  let size = from_bits(bits(land_width()) >> 23 << 23); let c = land_centre()
+  for k in 0..9 {
+    let ix = k % 3 - 1; let iz = div(k, 3) - 1
+    if is_early() && (ix != 0 || iz != 0) { continue }
+    let s = Square(c.x + ix * size, c.z + iz * size, size, 0, ix, iz)
+    if is_lifted() { keep_square(f, s, all_pieces()) } else { mark_square(f, s) }
+  }
+}

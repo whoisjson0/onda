@@ -1,0 +1,38 @@
+film "Lighthouse" { powder_ink = sea; haze_range = Haze(near: 300, far: 5000, most: .7) }
+use beam
+
+ink sea, rock, wall, roof
+ground {
+  size = 24576
+  fn height(x, z: float) -> float {                   // the island, and a rock in the sea on either side
+    let one = smooth(20, 12, hypot(x + 92, z + 62) + 8 * noise(x / 9, z / 9, 5))
+    let two = smooth(26, 15, hypot(x - 105, z + 20) + 8 * noise(x / 9, z / 9, 6))
+    let island = smooth(95, 45, hypot(x - 10, z) + 22 * noise(x / 34, z / 34, 3))
+    return max(mix(-4, 12 + 5 * noise(x / 30, z / 30, 1), island), max(-4 + 40 * one, -4 + 36 * two))
+  }
+  fn kind(p, n: vec3) -> Ink = p.y < -2 ? sea : rock
+}
+material Ground 1 { ink = sea; traits = [.soft]; gap = 0 }
+material Wall 2 { ink = wall; traits = [.casts] }
+material Roof 3 { ink = roof; traits = [.casts] }
+look night {
+  sea    .20 .32 .46 | .11 .20 .33 | .06 .11 .22
+  rock   .32 .36 .50 | .18 .21 .35 | .09 .10 .21
+  wall   .74 .76 .84 | .42 .46 .62 | .20 .22 .38
+  roof   .56 .22 .24 | .36 .13 .20 | .18 .07 .15
+  sky    .24 .32 .46 | .18 .25 .40 | .13 .19 .34 | .10 .14 .28 | .07 .10 .22 | .05 .07 .17 | .04 .05 .13
+  sun    .74 .80 .92; haze .16 .22 .36; under .08 .08 .18
+}
+let lamp = (0, 46, 0); let turn = 60° * t
+let way = norm((cos(turn), -.12, sin(turn))); let back = norm((-cos(turn), -.12, -sin(turn)))
+light(c) { return beam_light(beam_light(c, lamp, lamp + way * 420), lamp, lamp + back * 420) }
+world {
+  revolve((0, 8, 0), [(5, 0), (3.6, 34), (4.6, 34.5), (4.6, 36)], Wall(), sides: 24)
+  revolve((0, 8, 0), [(3.4, 41), (.2, 45)], Roof(), sides: 24)
+  for i in 0..6 { box((3 * cos(60° * i), 46.5, 3 * sin(60° * i)), (.12, 2.6, .12), Roof(id: i)) }
+  beam(lamp, lamp + way * 420)
+  beam(lamp, lamp + back * 420, seed: 1); glow(lamp, 1.6)
+}
+shot "Night" 6s {
+  camera = Camera(from: (-60, 14, -190), to: (-14, 30, 0), angle: 44°); sun = (-.5, .5, -.6); stars = 1
+}

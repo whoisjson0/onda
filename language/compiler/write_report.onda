@@ -1,0 +1,23 @@
+// write_report.onda: the C tells the engine which thing makes the triangles that come next, and at which line
+// of the film (own/onda-film.h, "who makes what"; engine/report.c), for onda what, onda why and --without.
+use system
+
+var c_tells_lines = false          // while something that draws is written
+
+fn c_begin_telling(name: text, n: int) {               // a thing, or a block such as world
+  c_tells_lines = true
+  let library = files[tokens[nodes[n].token].file].library
+  write_line("DOES_({c_quoted(name)}, {c_quoted(library > 0 ? libraries[library].name : "")});")
+}
+fn c_end_telling() { c_tells_lines = false }
+fn write_line_told(n: int) {       // before a statement that may make something
+  if !c_tells_lines { return }
+  let p = place_of(nodes[n].token)
+  write_line("AT_({c_quoted("{c_file(p.file)}:{p.line}")});")
+}
+fn c_things_told() -> text {       // the names, so that one that makes nothing now can be told from a slip
+  let things = [d for d, i in decls if d.kind == .function && is_in_film(i) && nodes[d.node].sign == .thing_]
+  let all = join([c_quoted(name_of(d.word)) for d in things] + ["0"], ", ")
+  let head = "const char *const *onda_film_things(void) \{\n  static const char *const all[]"
+  return "\n#if ONDA_ONCE != 2\n{head} = \{{all}};\n  return all;\n}\n#endif\n"
+}

@@ -1,0 +1,241 @@
+// write_film.onda: what only films have, in values: dials, inks, looks, materials and their parts, glides,
+// moments
+use system
+
+// ---- the structs of film.onda ----
+// These the engine has itself; the others stand in onda-film.h as O_Name.
+let c_engine_structs = ["Cam", "Spot", "Pen", "Lie", "Haze", "Part", "Course"]
+struct CRenamed { of, field, name: text }
+let c_renamed = [                 // where the engine calls a field otherwise
+  CRenamed("Cam", "ahead", "F"), CRenamed("Cam", "right", "R"), CRenamed("Cam", "up", "U"),
+  CRenamed("Cam", "zoom", "f"),
+  // with_width_()
+  CRenamed("Spot", "light", "nl"), CRenamed("Spot", "luck", "jn"), CRenamed("Spot", "width", "s"),
+  CRenamed("Part", "material", "mat"), CRenamed("Part", "traits", "flags")
+]
+let c_header_types = [            // written by hand in onda-film.h, with all that can be done with them
+  "O_Camera", "O_Shot", "O_Ring", "O_Flare", "O_Flash", "O_Focus", "O_Cell", "O_Picture", "O_Plan",
+  "Cam", "Spot", "Pen", "Lie", "Haze", "Part", "Course",
+  "A_V_2", "A_V_3", "A_V_7", "L_O_Cell", "L_O_Ring", "L_Cam"
+]
+fn c_field_name(decl, word: int) -> text {             // decl: the struct
+  if decls[decl].own {
+    for r in c_renamed { if r.of == words[decls[decl].word] && r.field == words[word] { return r.name } }
+  }
+  return nodes[decls[decl].node].mark == .extern_ ? words[word] : c_name(word)
+}
+fn c_is_own_struct(t: int, name: Word) -> bool =
+  types[t].form == .struct_ && decls[types[t].decl].own && as_word(decls[types[t].decl].word) == name
+
+// ---- names ----
+fn c_film_name(n: int) -> CValue {
+  let d = nodes[n].decl; let kind = decls[d].kind; let name = c_top(d)
+  if kind == .ink_name { return CValue("{name}_ink_", twice: true) }
+  if kind == .material { return CValue("{name}_mat_", twice: true) }
+  if kind == .look { return CValue("look_({name}_look_)") }
+  if kind == .dial { return c_dial(d) }
+  stop("a {kind} is no value")
+}
+fn c_dial(d: int) -> CValue {
+  let word = decls[d].word; let name = as_word(word)
+  if !decls[d].own { return CValue("film_.{c_free(c_top(d))}", twice: true) }
+  if name == .t { return CValue("t_", twice: true) }
+  if name == .rings { return CValue("rings_", twice: true) }
+  if name == .spot { return CValue("(*spot)", twice: true) }
+  if name in [.shot, .plan, .picture] { return CValue("the_{words[word]}_()") }
+  return CValue("dial_.{words[word]}", twice: true)
+}
+fn c_given_dial(n: int) -> Word {  // .shot ... if n is the name of one of Onda's own dials
+  if nodes[n].kind != .name || nodes[n].means != .top { return .no_word }
+  let d = nodes[n].decl
+  return decls[d].kind == .dial && decls[d].own ? as_word(decls[d].word) : .no_word
+}
+
+// ---- fields ----
+fn c_is_film_field(n: int) -> bool {                   // of a struct that Onda itself offers
+  let t = nodes[nodes[n].a].type
+  return types[t].form == .struct_ && decls[types[t].decl].own
+}
+fn c_film_field(n: int) -> CValue {
+  let a = nodes[n].a; let word = nodes[n].word; let name = as_word(word); let dial = c_given_dial(a)
+  if dial == .shot {
+    if name == .number { return CValue("shot_ + 1", c_plus) }
+    if name == .start { return CValue("first_ / (float)RATE_", c_times) }
+    if name == .frame { return CValue("frame_()") }
+    return CValue(name == .length ? "seconds_" : "{words[word]}_", twice: true)
+  }
+  if dial == .plan { return CValue(name == .cams ? "the_cams_()" : "F->plan->{words[word]}") }
+  if dial == .picture { return CValue("canvas.{words[word]}", twice: true) }
+  let field = c_dotted(c_seen(a), c_field_name(types[nodes[a].type].decl, word))
+  return c_is_camera_angle(n) ? CValue("{field.text} / 57.2958f", c_times) : field
+}
+
+// ---- the angle of the camera: in degrees for the engine, exactly as they are written ----
+fn c_is_camera_angle(n: int) -> bool =
+  nodes[n].kind == .field && as_word(nodes[n].word) == .angle
+    && c_is_own_struct(nodes[nodes[n].a].type, .camera_type)
+fn c_has_degrees(n: int) -> bool {
+  let node = nodes[n]
+  if node.kind == .number { return node.sign == .degrees }
+  if node.kind == .name && node.means == .top && decls[node.decl].kind == .top_let {
+    let b = nodes[decls[node.decl].node].b
+    return nodes[b].kind in [.number, .minus] && c_has_degrees(b)
+  }
+  if node.kind == .two && node.sign in [.times, .over_sign] {            // 5° * sin(t), but not 5° / 2°
+    return c_has_degrees(node.a) != c_has_degrees(node.b) && (node.sign == .times || c_has_degrees(node.a))
+  }
+  if node.kind in [.minus, .glide, .two] {
+    return c_has_degrees(node.a) || node.b > 0 && c_has_degrees(node.b)
+  }
+  if node.kind == .call && node.means == .always && node.sign in [.mix, .clamp, .min, .max, .abs] {
+    for i in 0..node.count { if !c_is_share(n, i) && c_has_degrees(nodes[kid(n, i)].b) { return true } }
+    return false
+  }
+  return node.kind == .choice && (c_has_degrees(node.b) || c_has_degrees(node.c))
+}
+fn c_is_share(n, i: int) -> bool = nodes[n].sign == .mix && i == 2     // of a call: how much of the second
+fn c_degrees(n: int) -> CValue {
+  let node = nodes[n]
+  if c_has_degrees(n) {
+    if c_is_tabled(n) { return c_place_of_number(n, true) }
+    if node.kind == .number { return CValue(c_float_digits(words[node.word]), twice: true) }
+    if node.kind == .name { return c_degrees(nodes[decls[node.decl].node].b) }
+    if c_is_minus_number(n) { return c_place_of_number(n, true) }
+    if node.kind == .minus { return CValue("-{c_in(c_degrees(node.a), c_unary)}", c_unary) }
+    if node.kind == .glide {
+      let all = c_of_glide(n)
+      return c_glided(n, float_type, c_degrees_row(all, [i < 2 for i in 0..all.count]))
+    }
+    if node.kind == .two {
+      let is_product = node.sign in [.times, .over_sign]
+      let both = [node.a, node.b]
+      let row = c_degrees_row(both, [!is_product || c_has_degrees(k) for k in both])
+      return c_plain(node.sign, row[0], row[1])
+    }
+    if node.kind == .call {
+      let all = [nodes[k].b for k in kids_of(n)]
+      let row = c_degrees_row(all, [!c_is_share(n, i) for i in 0..all.count])
+      if node.sign in [.min, .max] { return c_least(node.sign == .min ? "min_" : "max_", float_type, row) }
+      let name = node.sign == .mix ? "lerp_" : node.sign == .clamp ? "clamp_float_" : "abs_float_"
+      return CValue("{name}({c_args(row)})")
+    }
+    if node.kind == .choice { return c_choice(n, false, in_degrees: true) }
+  }
+  return CValue("{c_in(c_seen(n), c_times)} * 57.2958f", c_times)
+}
+fn c_degrees_row(all: [int], are_angles: [bool]) -> [CValue] {         // as c_row
+  var out: [CValue] = []
+  for n, i in all {
+    let v = are_angles[i] ? c_degrees(n) : c_seen(n)
+    out += [c_waits(all, i) ? c_waiting(n, v, .seen) : v]
+  }
+  return out
+}
+
+// ---- inks and looks ----
+fn c_film_piece(n: int) -> CValue {
+  let a = nodes[n].a; let sign = nodes[n].sign
+  if nodes[a].type == ink_type {
+    let tone = sign == .lit ? 0 : sign == .half ? 1 : 2
+    return CValue("dial_.ink[{c_seen(a).text}][{tone}]", twice: nodes[a].kind == .name)
+  }
+  let piece = words[nodes[n].word]
+  let is_look = nodes[a].kind == .name && nodes[a].means == .top && decls[nodes[a].decl].kind == .look
+  if is_look && !(sign in [.sky, .lit]) {              // a lit may be left out, a sky has seven
+    return CValue("looks_[{words[nodes[a].word]}_look_].{piece}", twice: true)
+  }
+  return CValue("look_{piece}_({c_seen(a).text})")
+}
+fn c_film_place(n: int) -> CValue {                    // grass[spot.tone]
+  let row = c_seen_row([nodes[n].a, nodes[n].b])
+  return CValue("dial_.ink[{row[0].text}][{row[1].text}]")
+}
+fn c_film_mix(all: [int]) -> CValue = CValue("mix_looks_({c_args(c_seen_row(all))})")  // mix(day, dusk, .5)
+let c_trait_names = [             // as onda.h calls them
+  "NEARSIZE", "RIDES", "CASTS", "ROUND", "LOCAL", "STEADY", "HAZENOW", "NOEDGE", "NOCREASE", "UNSMEARED",
+  "FACETS", "OWNLIGHT", "GLEAMS", "EVEN", "LIFTS", "THROUGH"
+]
+fn c_traits(n: int) -> CValue {                        // [.soft, .casts]
+  let all = kids_of(n)
+  if all.count == 0 { return CValue("0", twice: true) }
+  var names: [text] = []
+  for k in all {
+    names += [nodes[k].means == .member ? c_trait_names[nodes[k].which] : "1 << ({c_seen(k).text} + 2)"]
+  }
+  return CValue(join(names, " | "), names.count == 1 ? c_shift : c_bits_or)
+}
+
+// ---- values that only films have ----
+fn c_film_value(n: int, keep: bool) -> CValue {
+  let node = nodes[n]
+  if node.kind == .glide { return c_glided(n, node.type, c_seen_row(c_of_glide(n))) }
+  if node.kind == .moment { return c_moment(n, keep) }
+  stop("{where_is(n)}: there is no C for a {node.kind}")
+}
+fn c_of_glide(n: int) -> [int] {   // its ends, and those of the part of the shot that it takes
+  let part = nodes[nodes[n].c]
+  return [nodes[n].a, nodes[n].b] + (nodes[n].c > 0 ? [part.a, part.b] : [])
+}
+fn c_glided(n, t: int, row: [CValue]) -> CValue {      // a ~> b with soft ends, a -> b evenly
+  let is_soft = nodes[n].sign == .soft; let part = nodes[n].c
+  let share = part > 0 ? c_done_of_part(part, is_soft, row[2], row[3]) : is_soft ? "e_" : "u_"
+  let glide = t == float_type ? "lerp" : "glide_{c_type(t)}_"
+  return CValue("{glide}({row[0].text}, {row[1].text}, {share})")
+}
+fn c_done_of_part(n: int, is_soft: bool, from, to: CValue) -> text {   // from 10% to 80%   from 1s to gone
+  let a = nodes[n].a; let b = nodes[n].b; let in_shares = is_share(a) && is_share(b)
+  let ends = [is_share(k > 0 ? b : a) && !in_shares ? "{c_in(v, c_times)} * seconds_" : v.text
+    for v, k in [from, to]]
+  let x = known(a); let y = known(b)
+  let in_order = x.known && y.known && is_share(a) == is_share(b) && as_float(x) < as_float(y)
+  let name = !is_soft ? "even_part_" : in_order ? "smooth" : "soft_part_"
+  return "{name}({ends[0]}, {ends[1]}, {(in_shares ? "u_" : "t_")})"
+}
+fn c_moment(n: int, keep: bool) -> CValue {            // b at a
+  let node = nodes[n]; let t = node.type; let gives = !(t in [nothing_type, never_type]); let of = c_type(t)
+  let name = gives ? c_made_up_name("value") : ""; let time = c_seen(node.a).text; let want = c_wanted_at(n)
+  if gives { write_line("{(c_owns(t) && !keep ? "OWN_({of})" : of)} {name}{(c_owns(t) ? " = \{0}" : "")};") }
+  write_open("\{")
+  var was = ""
+  if want == "" { was = c_save("Time_", "was", "go_({time})") }
+  else {
+    was = c_made_up_name("was")
+    write_line("Moment_ {was};")
+    write_line("go_far_(&{was}, {time}, {want}[shot_], {c_where(n)});")
+  }
+  if gives { write_line("{name} = {c_kept(node.b)};") } else { write_done(c_made(node.b, true).text) }
+  write_line(want == "" ? "back_({was});" : "back_far_(&{was});")
+  write_close()
+  return CValue(name, own: c_owns(t) && keep, twice: true)
+}
+// a moment has written its lines already
+fn write_done(line: text) { if line != "" { write_line("{line};") } }
+
+// ---- a part: Rock(rgb(1, 0, 0), id: 3) ----
+fn c_film_call(n: int, keep: bool) -> CValue {
+  let m = nodes[n].decl; let own = params_of(m); let part = c_part_struct()
+  if decls[m].kind != .material { stop("{where_is(n)}: there is no C for this call") }
+  var nodes_: [int] = []; var names: [text] = []       // in the order in which they are worked out
+  var is_given = [false for i in 0..own]
+  for k in kids_of(n) {
+    let which = nodes[k].which
+    nodes_ += [nodes[k].b]
+    if which < own {
+      is_given[which] = true; names += ["with.{c_top(m)}.{c_name(nodes[param(m, which)].word)}"]
+    }
+    else { names += [c_field_name(part, nodes[param(part, which - own)].word)] }
+  }
+  for i in 0..own {
+    if !is_given[i] {
+      nodes_ += [nodes[param(m, i)].b]
+      names += ["with.{c_top(m)}.{c_name(nodes[param(m, i)].word)}"]
+    }
+  }
+  let row = c_seen_row(nodes_)
+  var fields = [".mat = {c_top(m)}_mat_"]
+  if own > 0 { fields += [".by = {c_top(m)}_mat_"] }
+  if own > 0 || m in c_turning { fields += [".where = {c_where(n)}"] }
+  for name, i in names { if !c_is_zero(nodes_[i]) { fields += [".{name} = {row[i].text}"] } }
+  return CValue("({c_type(nodes[n].type)})\{{join(fields, ", ")}}")
+}
+fn c_part_struct() -> int = in_onda.values[int(Word.part_type)]        // in decls

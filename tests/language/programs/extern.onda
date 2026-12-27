@@ -1,0 +1,358 @@
+// extern.onda: structs and variables that C declares (extern.h, extern.c).
+use system
+
+extern struct Face { p, local: [vec3; 3]; mat, bits: byte; id: short }
+extern struct Things {
+  faces: [Face; n_faces]
+  n_faces, most: int
+  heights: [float; n_heights]; n_heights: int
+  marks: [int; n_marks]; n_marks: int
+}
+extern struct Eye { o, F: vec3; f: float }
+extern struct Moment {
+  things: &Things                 // in any order
+  t: float; ink: [[vec3; 3]; 4]; inside: int; eye: Eye; eyes: [Eye; 2]
+  bits: int; counts: [int; 3]; seed: long; open: bool
+}
+extern struct Way { along: vec3; s, t: float }
+extern struct Trip { there, back: Way; number: long; on: bool; gap: [byte; 7] }
+extern struct Grid { a: [[float; 2]; 2]; n: [int; 3]; tail: [byte; 4] }
+extern struct Point { place: vec3; tone, seen: int; far: [float; 2] }
+extern struct Material { flags: int; nib: float }
+
+extern var moment: Moment
+extern var all_things: Things
+extern var stock: [Material; 4]
+extern let samples: [Material; 2] // C leaves them as they are
+extern let primes: [int; 4]
+extern let half: float
+extern let NEAR_PLANE: float
+extern let LOCAL: int
+extern let WIDE: int
+extern var counter: int
+extern var limits: [int; 3]
+extern var scale: [[float; 2]; 2]
+extern fn count_up() -> int
+extern fn set_counter(n: int)
+extern fn change_all()
+extern fn way_of(m: Moment, s: float) -> Way
+extern fn reach_of(w: Way) -> float
+extern fn move_point(var p: Point, by: float)
+extern fn ask_onda()
+
+fn total(xs: [vec3]) -> vec3 { var all = (0, 0, 0); for x in xs { all += x }; return all }
+fn middle(xs: [vec3; 3]) -> vec3 = (xs[0] + xs[1] + xs[2]) / 3
+fn sum_of(xs: [float]) -> float { var all = 0.0; for x in xs { all += x }; return all }
+
+// ---- reading ----
+// = 1.5 -3 (1, 2, 3) (0, 0, 1) 50 1099511627776 true
+// = 128 60000 -1 true
+export fn fields() {
+  print("{moment.t} {moment.inside} {moment.eye.o} {moment.eye.F} {moment.eye.f} {moment.seed} {moment.open}")
+  let f = moment.things.faces[0]
+  print("{f.bits} {f.id} {moment.bits} {moment.bits < 0}")
+}
+// = (6, 6, 6) 0.25 (15, 15, 15) (5, 5, 5) 4 3 8
+// = -2 5 6 -2 9 3
+export fn lists_in_a_struct() {
+  var i = 1; let row = moment.ink[i]
+  let far = moment.eyes[1]
+  print("{moment.ink[1][i + 1]} {moment.ink[2][1].y} {total(row)} {middle(moment.ink[1])} {moment.ink.count} {moment.ink[0].count} {far.o.x}")
+  var all = 0
+  for n in moment.counts { all += n }
+  print("{moment.counts[0]} {moment.counts[i]} {max(moment.counts)} {min(moment.counts)} {all} {moment.counts.count}")
+}
+// = 3 1 2 3 (1, 4, 1) 0 1 3 2
+// = 4.5 2.5 -1 -1 3 23
+export fn lists_that_lie_elsewhere() {
+  let things = moment.things; var mats: [int] = []
+  for f in things.faces { mats += [f.mat] }
+  let last = things.faces[1..things.n_faces]
+  print("{things.faces.count} {mats[0]} {mats[1]} {mats[2]} {things.faces[1].p[2]} {things.faces[0].p[0].x} {last.count - 1} {last[1].mat} {things.most}")
+  print("{sum_of(things.heights)} {max(things.heights)} {things.marks[0]} {min(things.marks)} {sum(things.marks[1..3]) - 12} {sum(things.marks)}")
+}
+// A list of C, looked at in a loop that also changes one of ours
+// = 4.5 4 2.5 | 3 1
+export fn parts_of_it_in_a_loop() {
+  var sums: [float] = []; var some = [1]
+  for i in 0..3 { some[0] += i; sums += [sum_of(all_things.heights[i..3])]; if i == 2 { some = [3, 1] } }
+  print("{sums[0]} {sums[1]} {sums[2]} | {some[0]} {some[1]}")
+}
+// stop +1: there is no [3]: the list has 3, counted from 0
+export fn no_such_face() {
+  var i = 3; print("{moment.things.faces[i].mat}")
+}
+// stop +1: there is no [4]: the list has 4, counted from 0
+export fn no_such_ink() {
+  var i = 4; print("{moment.ink[i][0]}")
+}
+// = 3 1 8 6 (1, 1, 1) 28
+export fn through_functions() {
+  let things = moment.things
+  print("{nearest(things.faces, 12)} {id_at(things, 1) - 10} {wide(things.faces[2])} {wide(things.faces[1])} {first_of(things.faces[1])} {asked_of(wide, things.faces)}")
+}
+fn nearest(all: [Face], id: int) -> int { for f in all { if f.id == id { return f.mat } }; return 0 }
+fn id_at(things: Things, i: int) -> int = things.faces[i].id
+fn wide(f: Face) -> float = f.local[1].x
+fn first_of(f: Face) -> vec3 = f.p[0]
+fn asked_of(ask: fn(Face) -> float, all: [Face]) -> float { var sum_ = 0.0; for f in all { sum_ += ask(f) * f.mat }; return sum_ - 9 }
+
+// ---- changing ----
+// = 1 5 1 5
+// = 1 7
+export fn a_name_shows_what_it_was() {
+  var way = Way((1, 0, 0), 1, 2); let before = way; way.s = 5
+  let after = way
+  print("{before.s} {way.s} {before.along.x} {after.s}")
+  let b = stock[0]; stock[0].flags = 7
+  print("{b.flags} {stock[0].flags}")
+}
+// = 7 (1, 2, 3) 2.5 9 6 2 3
+// = 8 -1 4 5 2
+export fn places_in_a_struct() {
+  var p = point_of((1, 2, 3)); let q = p
+  p.tone = 7; p.far[1] = 2.5
+  print("{p.tone} {q.place} {p.far[1]} {add_to(&p.seen, 9)} {tripled(&p.far)} {p.far[0]} {q.far[0]}")
+  p.tone += 1; p.seen = -1; p.far = [4, 5]
+  print("{p.tone} {p.seen} {p.far[0]} {p.far[1]} {p.far.count}")
+}
+fn point_of(place: vec3) -> Point { var p = one_point(); p.place = place; return p }
+extern fn one_point() -> Point
+fn add_to(var n: int, by: int) -> int { n += by; return n }
+fn tripled(var xs: [float; 2]) -> float { xs[0] = 2; xs[1] = 3 * xs[0]; return xs[1] }
+// = 5 1 (3, 2, 3)
+// = 0 3 -1
+export fn lent_to_c_and_back() {
+  var p = point_of((1, 2, 3)); p.tone = 4
+  move_point(&p, 2)
+  let was = p; marked(&p); marked(&p)
+  print("{was.tone} {p.tone - 6} {p.place}")
+  var many = [p, p]; many[1].tone = 0; for x, i in many { many[i].tone = 3; if i == 1 { print("{x.tone} {many[1].tone} {x.seen}") } }
+}
+fn marked(var p: Point) { p.tone += 1; p.seen = -1 }
+// = 1 2 3 | 9 9 3
+export fn a_loop_over_what_changes() {
+  var some: [Face] = []; for f in moment.things.faces { some += [f] }
+  var seen: [int] = []
+  for f in some { some[0].mat = 9; some[1].mat = 9; seen += [f.mat] }
+  print("{seen[0]} {seen[1]} {seen[2]} | {some[0].mat} {some[1].mat} {some[2].mat}")
+}
+
+// ---- variables of C ----
+// = 3 4 5 | 3 40 5 | 10 20 30 | 60
+// = 1 4 | 7 8 4 | 8 11
+// = -1 3 | 8 2
+export fn variables() {
+  let l = limits; limits[1] = 40; let m = limits
+  limits = [10, 20, 30]
+  print("{l[0]} {l[1]} {l[2]} | {m[0]} {m[1]} {m[2]} | {limits[0]} {limits[1]} {limits[2]} | {sum(limits)}")
+  let s = scale[0][0]; let t = scale[1]; scale[1] = [7, 8]
+  print("{s} {t[1]} | {scale[1][0]} {scale[1][1]} {t[1]} | {sum_of(scale[1]) - 7} {scale[0][0] + scale[0][1] + 8}")
+  let flags = stock[1].flags; stock[2].flags = 8; var nibs = 0.0
+  for x in stock { nibs += x.nib }
+  print("{flags} {all_things.faces.count} | {stock[2].flags} {nibs - 6}")
+}
+// = 64 -1 0.25 0.5 | 7 17 4 | 64 128
+export fn constants() {
+  var i = 3; var all = 0; let some = primes
+  for p in primes { all += p }
+  print("{LOCAL} {WIDE} {NEAR_PLANE} {half} | {primes[i]} {all} {some.count} | {200 & LOCAL} {LOCAL * some[0]}")
+}
+// = 34 4
+// = 5 6 5 7
+// = 72 9
+export fn from_left_to_right() {
+  set_counter(3)
+  print("{counter * 10 + count_up()} {counter}")
+  set_counter(5)
+  print("{counter} {count_up()} {counter - 1} {count_up()}")
+  set_counter(7)
+  let x = counter * 10 + two_now()
+  counter = 8
+  print("{x} {count_up()}")
+}
+fn two_now() -> int { counter = 2; return counter }
+// = 0 1 2 3 | 4
+export fn an_end_that_c_moves() {
+  set_counter(4); var seen: [int] = []
+  for i in 0..counter { seen += [i]; set_counter(100) }
+  print("{seen[0]} {seen[1]} {seen[2]} {seen[3]} | {seen.count}")
+}
+
+// = 1 101 | 50 150 | 4 104 | 1 101 | 3 103 | (4, 4, 4) (104, 4, 4) | 3 2
+export fn c_changes_what_a_name_shows() {
+  let one = stock[0]; let eye = moment.eye; let row = moment.ink[1]; let face = moment.things.faces[0]
+  let all = limits; let many = all_things.faces
+  change_all()
+  print("{one.flags} {stock[0].flags} | {eye.f} {moment.eye.f} | {row[0].x} {moment.ink[1][0].x} | {face.mat} {moment.things.faces[0].mat} | {all[0]} {limits[0]} | {row[0]} {moment.ink[1][0]} | {many.count} {all_things.faces.count}")
+}
+// = 1 4294967395 3 4 | 401
+// = 10 20 | 30
+export fn c_changes_what_a_loop_goes_over() {
+  var seen: [int] = []; var sum_ = 0
+  for x in stock { change_all(); seen += [x.flags] }
+  print("{seen[0]} {long(seen[1]) + 4294967396} {seen[2]} {seen[3]} | {stock[0].flags}")
+  for x in samples { change_all(); sum_ += x.flags }
+  print("{samples[0].flags} {flags_of(samples[1])} | {sum_}")
+}
+fn flags_of(m: Material) -> int { change_all(); return m.flags }
+
+// ---- making ----
+let nowhere = Way((0, 0, 0), 0, 0)
+let far_away = Way((0, 0, 1000), t: 2, s: 1 + 1)
+let grid = Grid([[1, 2], [3, 4]], [5, 6, 7], [1, 2, 3, 255])
+let ways = [far_away, nowhere, Way((1, 1, 1), 1, 1)]
+// = 0 1000 2 2 | 4 7 255 | 2 1
+// = 321 501 | 3 2 1 6 | 3 (1, 2, 3)
+export fn made_here() {
+  print("{nowhere.s} {far_away.along.z} {far_away.s} {far_away.t} | {grid.a[1][1]} {grid.n[2]} {grid.tail[3]} | {ways[0].s} {ways[2].s}")
+  var i = 3; let row: [float; 2] = [i, i - 1]
+  let g = Grid([row, [1, 6]], n: [i, i * i, 1], tail: [0, 0, 0, 0])
+  print("{reach_of(Way((1, 0, 0), 2, 3))} {reach_of(way_of(moment, 35))} | {g.a[0][0]} {g.a[0][1]} {g.a[1][0]} {g.a[1][1]} | {g.n[0]} {way_of(moment, 1).along}")
+}
+struct Kept { face: Face; way: Way = nowhere; n: int = 1 }
+// = 2 11 2 | 3 2 | 5 | 12
+// = 5 1 none of 7
+export fn kept_in_lists() {
+  let kept = Kept(moment.things.faces[1]); var all = [kept, Kept(moment.things.faces[2], n: 2)]
+  all[0].face.mat = 5
+  var by_name: [text: Way] = [:]; by_name["here"] = far_away; by_name["there"] = nowhere
+  let here = by_name["here"] else { return }
+  let id = found(3) else { return }
+  print("{kept.face.mat} {kept.face.id} {here.t} | {all[1].face.mat} {all[1].n} | {all[0].face.mat} | {id.id}")
+  let none_ = found(7) else why { print("{all[0].face.mat} {all[0].n} {why}"); return }
+  print("{none_.id}")
+}
+fn found(mat: int) -> Face? {
+  for f in all_things.faces { if f.mat == mat { return f } }
+  return none("none of {mat}")
+}
+// = 3 1 2
+export fn one_of_two() {
+  let a = moment.things.faces[0]; let b = moment.things.faces[2]; var yes = true
+  let c = yes ? b : a
+  print("{c.mat} {wide(yes ? a : b)} {(yes ? moment.things.faces[1] : a).mat}")
+}
+// = 8 1 128 | 19 10
+export fn on_all_cores() {
+  let mats = mats_of[moment.things.n_faces + 1](moment.things.faces[1], moment); var sum_ = 0
+  for m in mats { sum_ += m }
+  print("{mats[0]} {mats[1] - 8} {moment.things.faces[0].bits} | {sum_ - 18} {mats[3]}")
+}
+pass mats_of[i](f: Face, m: Moment) -> int on cores { return f.mat * 4 + m.things.faces[min(i, 2)].mat - 1 }
+
+let no_gap: [byte; 7] = [0, 0, 0, 0, 0, 0, 0]
+let trips = [Trip(nowhere, far_away, 5, true, no_gap), Trip(far_away, nowhere, 6, false, no_gap)]
+// = 1000 5 true 0 | 2 7 (0, 0, 1) | 9 1 | 0 0 0
+// = 3 1000 (0, 0, 0)
+export fn one_in_another() {
+  let trip = Trip(Way((0, 0, 1), 2, 3), there(trips[1]), 7, false, no_gap); var way = trip.back
+  way.s = 9; var all = [trip, trips[0]]; all[1].there.s = 1; let one = all[1]; all[1].there = trip.there
+  print("{trips[0].back.along.z} {trips[0].number} {trips[0].on} {trips[0].there.s} | {trip.there.s} {trip.number} {trip.there.along} | {way.s} {one.there.s} | {trips[0].there.s} {trip.gap[6]} {one.gap[0]}")
+  let same_ = itself(all[1]); let back = shorter(by: 2)
+  print("{same_.there.t} {back.along.z} {shorter(trips[0].there).along}")
+}
+fn there(t: Trip) -> Way = t.there
+fn itself(t: Trip) -> Trip = t
+fn shorter(w: Way = trips[1].there, by: float = 1) -> Way { var r = w; r.s -= by; return r }
+var kept_ways: [Way] = [nowhere, nowhere, nowhere, nowhere]
+pass new_ways[i](w: Way) -> Way on cores { return Way(w.along * i, i, w.t) }
+pass set_ways[i](var part: kept_ways by 2, w: Way) on cores { part[1] = w; part[1].s = i }
+// = 3000 3 2 | 0 0 1 | 0 1000
+export fn passes_with_them() {
+  let ways_ = new_ways[4](far_away); set_ways[2](far_away)
+  print("{ways_[3].along.z} {ways_[3].s} {ways_[3].t} | {kept_ways[0].s} {kept_ways[1].s} {kept_ways[3].s} | {kept_ways[2].along.z} {kept_ways[3].along.z}")
+}
+// = 1 5 | 0 1 2 | 3
+export fn while_the_list_changes() {
+  var all = [far_away, nowhere]; all[0].s = 1
+  let w = all[0]; all[0].s = 5
+  print("{w.s} {all[0].s} | {numbered(&all)} | {all.count}")
+}
+fn numbered(var all: [Way]) -> text {
+  all += [nowhere]; var said = ""
+  for w, i in all { all[i].s = i; said += "{(i > 0 ? " " : "")}{all[i].s}"; if w.s == 77 { said += "?" } }
+  return said
+}
+
+// ---- C may have its own, or take ours ----
+var few_left: [int] = [1, 2, 3]
+given fn taken() -> int { few_left = few_left[0..1]; return few_left.count }
+// = 1 1
+// stop +2: there is no [1]: the list has 1, counted from 0
+export fn given_by_c() {
+  for i in 0..few_left.count {
+    let n = taken(); print("{n} {few_left[i]}")
+  }
+}
+
+// ---- C calls ----
+// = Onda: 20 (1, 2, 3) 3
+// = C: 23, 20 9 5 9 8, -1 4 5
+export fn called_by_c() { ask_onda() }
+  export fn asked(m: Moment, var p: Point, w: Way) -> float {
+  print("Onda: {m.t} {p.place} {w.t}")
+  p.place.y = m.t; p.tone += p.seen; p.far[1] = 9
+  return m.t + w.t
+}
+  export fn turned(w: Way) -> Way { var r = w; r.along = -w.along; return r }
+
+// ---- lists that C lends ----
+extern fn lent_numbers() -> [int]
+extern fn lent_names() -> [text]
+extern fn lent_text() -> text
+extern fn spoil()
+struct Note { name: text; numbers: [int] }
+var kept_numbers: [int] = []
+var kept_rows: [[int]] = []
+var kept_names: [text] = []
+var kept_notes: [Note] = []
+fn passed_on() -> [int] = lent_numbers()
+fn through_a_let() -> [text] { let names = lent_names(); return names }
+// = 3 1 | 3 | 1 1 1 4 | wren owl wren lent! | 1
+// = -1 | 3 1 1 1 1 2 3 1 | wren wren owl | lent 3 1 2
+export fn what_is_kept_is_a_copy() {
+  let seen = lent_numbers(); var own = lent_numbers(); own += [4]
+  kept_numbers = lent_numbers(); kept_rows += [lent_numbers(), passed_on()]
+  let again = lent_numbers(); kept_rows += [again]
+  kept_names = lent_names(); let names = through_a_let(); var all = lent_names(); all += lent_names()
+  let first = lent_names(); let one = first[0]; kept_notes += [Note(lent_text(), lent_numbers())]
+  var word = lent_text(); word += "!"
+  print("{seen.count} {seen[0]} | {kept_numbers.count} | {kept_rows[0][0]} {kept_rows[1][0]} {kept_rows[2][0]} {own[3]} | {names[0]} {all[3]} {one} {word} | {own[0]}")
+  spoil()
+  print("{seen[0]} | {kept_numbers.count} {kept_rows[0][0]} {kept_rows[1][0]} {kept_rows[2][0]} {own[0]} {own[1]} {own[2]} {kept_numbers[0]} | {kept_names[0]} {names[0]} {all[3]} | {kept_notes[0].name} {kept_notes[0].numbers.count} {kept_notes[0].numbers[0]} {kept_notes[0].numbers[1]}")
+}
+
+// ---- a struct that C gives: asked for once, and there until its list has been looked at ----
+extern fn counted_point() -> Point                     // .far: how many were asked for, and 2
+fn one_float(k: int) -> [float] = [float(k)]
+// = 1 2 | 1 | 4 | 3 2 | 3
+export fn what_c_gives_is_asked_for_once() {
+  set_counter(0); var r = ""
+  for x in counted_point().far { r += "{x} " }
+  let i = counter; let n = sum([counted_point().far, one_float(i)][i - 1])
+  let some = pick(0, [counted_point().far, one_float(i)])
+  print("{r}| {i} | {n} | {some[0]} {some[1]} | {counter}")
+}
+
+// ---- a count of C that is below 0: there are none ----
+extern fn set_faces(n: int)
+extern fn no_numbers() -> [int]
+extern fn no_text() -> text
+extern fn perhaps(k: int) -> [int]?
+fn how_many(k: int) -> int { let some = perhaps(k) else { return -7 }; return some.count }
+// = 0 0 0 0 0 | 0 0 0 '' | 0 0 -7
+export fn below_0_there_are_none() {
+  set_faces(-1); var i = 1
+  let faces = all_things.faces; var all = [f.id for f in faces]; for f in all_things.faces { i += 1 }
+  var own = no_numbers()
+  print("{all_things.faces.count} {faces.count} {all.count} {i - 1} {all_things.faces[0..0].count} | {no_numbers().count} {own.count} {no_text().count} '{no_text()}' | {sum(no_numbers())} {how_many(1)} {how_many(0)}")
+}
+// stop +0: there is no [2]: the list is empty
+export fn below_0_a_place() { set_faces(-1); var i = 2; print("{all_things.faces[i].id}") }
+// stop +0: there is no part [0..2]: the list has 0
+export fn below_0_a_part() { set_faces(-1); var i = 2; print("{all_things.faces[0..i].count}") }
+// stop +0: there is no [2]: the list is empty
+export fn below_0_lent() { var i = 2; print("{no_numbers()[i]}") }
+// stop +0: there is no [2]: the text is empty
+export fn below_0_text() { var i = 2; print("{int(no_text()[i])}") }

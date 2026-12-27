@@ -1,0 +1,26 @@
+film "Coast" { powder_ink = sea; haze_range = Haze(near: 300, far: 4000, most: .6) }
+use cliff
+
+ink sea, turf, white
+ground { size = 12288
+  fn height(x, z: float) -> float { return -1 }
+}
+material Ground 1 { ink = sea; traits = [.soft]; gap = 0 }
+material White 2 { ink = white; traits = [.casts] }
+look day {
+  sea    .34 .62 .74 | .20 .46 .62 | .12 .30 .48
+  turf   .56 .66 .34 | .34 .46 .34 | .18 .28 .30
+  white  1 .97 .90 | .72 .74 .86 | .48 .50 .68
+  sky    .96 .96 .90 | .84 .92 .94 | .70 .86 .95 | .56 .78 .93 | .44 .69 .90 | .36 .60 .85 | .28 .52 .80
+  sun    1 .95 .80; haze .80 .90 .94; under .30 .28 .44
+}
+let west = (-20, -1, 90); let east = (260, -1, 170)
+scenery {
+  cliff(west, east, high: 48, deep: 90, wet: 5, seed: 1)
+  stack((-62, -1, 70), 11, high: 40, wet: 5, seed: 2); stack((-108, -1, 104), 8, high: 24, wet: 4, seed: 5)
+  let top = cliff_top(70, 150, west, east, 48, deep: 90, seed: 1)
+  revolve((70, top, 150), [(4, 0), (3, 20), (3.6, 20.4), (3.6, 23), (.2, 26)], White(), sides: 20)
+}
+shot "The coast" 6s {
+  camera = Camera(from: (-70 ~> -40, 12 ~> 30, -110), to: (30, 22, 90), angle: 46°); sun = (-.6, .55, -.5)
+}

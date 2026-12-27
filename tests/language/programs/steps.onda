@@ -1,0 +1,290 @@
+// steps.onda: for .. in a..b by c
+use system
+
+fn written(xs: [int]) -> text = join(["{x}" for x in xs], " ")
+fn numbers(xs: [float]) -> text = join(["{x}" for x in xs], " ")
+fn go(from, to, step: int) -> text {              // nothing of it is known beforehand
+  var said: [int] = []
+  for i in from..to by step { said += [i] }
+  return written(said)
+}
+fn go_and(from, to, step: int) -> text {
+  var said: [int] = []
+  for i in from..=to by step { said += [i] }
+  return written(said)
+}
+fn glide(from, to, step: float) -> [float] = [z for z in from..to by step]
+fn glide_and(from, to, step: float) -> [float] = [z for z in from..=to by step]
+
+// ---- whole numbers ----
+// = 0 3 6 9 | 0 3 6 | 0 3 6 9 | | 5 |
+export fn up() {
+  var a = ""; var b = ""; var c = ""; var d = ""; var e = ""; var f = ""; let five = [5][0]
+  for i in 0..10 by 3 { a += "{i} " }
+  for i in 0..9 by 3 { b += "{i} " }
+  for i in 0..=9 by 3 { c += "{i} " }
+  for i in five..five by 2 { d += "{i} " }
+  for i in five..=five by 2 { e += "{i} " }
+  for i in five..0 by 2 { f += "{i} " }
+  print("{a}| {b}| {c}| {d}| {e}|{f}")
+}
+// = 10 7 4 1 | 10 7 4 | 10 7 4 1 | | 5 |
+export fn down() {
+  var a = ""; var b = ""; var c = ""; var d = ""; var e = ""; var f = ""; let five = [5][0]
+  for i in 10..0 by -3 { a += "{i} " }
+  for i in 10..1 by -3 { b += "{i} " }
+  for i in 10..=1 by -3 { c += "{i} " }
+  for i in five..five by -2 { d += "{i} " }
+  for i in five..=five by -2 { e += "{i} " }
+  for i in 0..five by -2 { f += "{i} " }
+  print("{a}| {b}| {c}| {d}| {e}|{f}")
+}
+// = 0 3 6 9 | 10 7 4 1 || 0 3 6 9 | 10 7 4 1 | 5 |
+export fn a_step_that_is_not_known() {
+  print("{go(0, 10, 3)} | {go(10, 0, -3)} |{go(5, 0, 1)}| {go_and(0, 9, 3)} | {go_and(10, 1, -3)} | {go_and(5, 5, -7)} |{go(5, 5, 1)}")
+}
+// = 2147483640 2147483645 | 2147483640 2147483645 | 2147483642 2147483647 | -2147483640 -2147483645
+export fn at_the_ends_of_int() {
+  let most = 2147483647; let least = -2147483647 - 1; let k = [1][0]
+  var a = ""; var b = ""; var c = ""; var d = ""
+  for i in 2147483640..2147483647 by 5 { a += "{i} " }
+  for i in 2147483640..most * k by 5 { b += "{i} " }
+  for i in 2147483642..=most * k by 5 { c += "{i} " }
+  for i in -2147483640..=least * k by -5 { d += " {i}" }
+  print("{a}| {b}| {c}|{d}")
+}
+// = 2147483640 2147483645 | 2147483642 2147483647 | -2147483640 -2147483645 | -2147483648 -1 2147483646
+// = 0 -2147483648 | 2147483647 -1 | -2147483648 -1 2147483646
+export fn at_the_ends_of_int_and_not_known() {
+  let least = -2147483647 - 1; let k = [1][0]; var a = ""
+  print("{go(2147483640, 2147483647, 5)} | {go_and(2147483642, 2147483647, 5)} | {go(-2147483640, least, -5)} | {go_and(least, 2147483647, 2147483647)}")
+  for i in least * k..=2147483647 * k by 2147483647 { a += " {i}" }
+  print("{go_and(0, least, least)} | {go(2147483647, least, least)} |{a}")
+}
+
+// ---- fractions ----
+// = 0 0.25 0.5 0.75 | 0 0.25 0.5 0.75 1 | 1 0.5 0 -0.5 | 1 1.5 2 2.5 | 0 1 | 2 1.5 1
+export fn fractions() {
+  var a = ""; var b = ""; var c = ""; var d = ""; var e = ""; var f = ""; let two = 2
+  for z in 0..1 by .25 { a += "{z} " }
+  for z in 0..=1 by .25 { b += "{z} " }
+  for z in 1.0..-1 by -.5 { c += "{z} " }
+  for z in 1..3 by .5 { d += "{z} " }
+  for z in 0..1.5 by 1 { e += "{z} " }
+  for z in two..=1 by -.5 { f += " {z}" }
+  print("{a}| {b}| {c}| {d}| {e}|{f}")
+}
+// = 0 0.25 0.5 0.75 | 0 0.25 0.5 0.75 1 | 1 0.5 0 -0.5 |
+export fn fractions_that_are_not_known() {
+  print("{numbers(glide(0, 1, .25))} | {numbers(glide_and(0, 1, .25))} | {numbers(glide(1, -1, -.5))} |{numbers(glide(1, 0, .5))}")
+}
+// = 10 11 | 2880 100000 | 1 2 | 2 | true true
+export fn a_rest_below_a_thousandth_does_not_count() {
+  let tenths = [z for z in 0..1 by .1]; var second = 0; var many = 0
+  for z in 0..120 by 1 / 24.0 { second += 1 }
+  for z in 0..1000 by .01 { many += 1 }
+  print("{tenths.count} {[z for z in 0..=1 by .1].count} | {second} {many} | {[z for z in 0..1.0005 by 1].count} \
+    {[z for z in 0..1.01 by 1].count} | {[z for z in 0..=.9995 by 1].count} | {tenths[7] == 7 * .1} {tenths[9] == 9 * .1}")
+}
+// = 0 of 998 wrong
+export fn as_many_rounds_as_there_are_parts() {
+  var wrong = 0
+  for n in 2..500 {
+    let part = 1.0 / n
+    if glide(0, 1, part).count != n { wrong += 1 }
+    if glide_and(3, 1, -part * 2).count != n + 1 { wrong += 1 }
+  }
+  print("{wrong} of {2 * 499} wrong")
+}
+// = 0 0 0 | 0
+export fn no_number_no_rounds_strict() {
+  let none = 0.0 / [0.0][0]
+  print("{glide(none, 1, 1).count} {glide(0, none, 1).count} {glide_and(0, 1, none).count} | {glide_and(none, none, none).count}")
+}
+
+// ---- more rounds than an int counts: a loop goes on, a list cannot have so many ----
+// = 9 9 9 | 9 9 9 | -1999999992
+export fn four_thousand_million_rounds() {
+  let least = [-2000000000][0]; let step = [1][0]; var all: [int] = []; var last = 0
+  for k in 0..6 { all += [0] }
+  for i in -2000000000..2000000000 by 1 { if i > -1999999992 { break }; all[0] += 1 }
+  for i in least..2000000000 by step { if i > -1999999992 { break }; all[1] += 1 }
+  for i in -least..=least by -step { if i < 1999999992 { break }; all[2] += 1 }
+  for z in 0.0..4e9 by 1 { if z > 8 { break }; all[3] += 1 }
+  for z in 0.0..-2.0 * least by step { if z > 8 { break }; all[4] += 1 }
+  for z in 0.0..=4e9 * step by 1 { if z > 8 { break }; all[5] += 1 }
+  for i in least..-least { if i > least + 8 { last = i - 1; break } }
+  print("{written(all[0..3])} | {written(all[3..6])} | {last}")
+}
+// = 16777217 16777217 16777216 | 10 11 10 11 | 9999999 9999999 10000000
+export fn far_from_0() {
+  var a = 0; var b = 0; var c = 0; let most = [16777216.0][0]
+  for z in 0..=16777216.0 by 1 { a += 1 }
+  for z in 0..=most by 1 { b += 1 }
+  for z in 0..most by 1 { c += 1 }
+  print("{a} {b} {c} | {[z for z in 1000000.0..1000001.0 by .1].count} {[z for z in 1000000.0..=1000001.0 by .1].count} \
+    {glide(1000000, 1000001, .1).count} {glide_and(1000000, 1000001, .1).count} | \
+    {[z for z in 0..9999999.0 by 1].count} {glide(0, 9999999, 1).count} {glide(10000000, 0, -1).count}")
+}
+// stop +0: a list holds at most 2147483647 things
+export fn too_many_for_a_list() { let k = left(-2000000000); print("{[i for i in k..2000000000].count}") }
+// stop +0: a list holds at most 2147483647 things
+export fn too_many_by_a_step() { let k = left(-2000000000); print("{[i for i in k..2000000000 by 1].count}") }
+// stop +0: a list holds at most 2147483647 things
+export fn too_many_by_any_step() { let k = left(1); print("{[i for i in -2000000000..2000000000 by 1 - k].count}") }
+// stop +0: a list holds at most 2147483647 things
+export fn one_too_many() { let k = left(0); print("{[i for i in k..=2147483647].count}") }
+// stop +0: a list holds at most 2147483647 things
+export fn too_many_fractions() { let k = left(0); print("{[z for z in k..2147483648.0 by 1].count}") }
+// stop +0: this would go round without end
+export fn without_end() { let k = left(0); for z in 0.0..1.0 / k by 1 { print("{z}") } }
+// stop +0: this would go round without end
+export fn a_list_without_end() { let k = left(0); print("{[z for z in 0.0..=1.0 / k by 1 if z < 3].count}") }
+// stop +0: this would go round without end
+export fn far_too_small_a_step() { let k = left(0); for z in k..1e30 by 1e-30 { print("{z}") } }
+
+// ---- its ends and its step are worked out once, from left to right ----
+// = from to step 0 2 4 | from to step 9 6 3
+export fn from_left_to_right() {
+  var said = ""
+  for i in told("from", 0)..told("to", 6) by told("step", 2) { said += "{i} " }
+  print("{order}{said}| {again()}")
+}
+var order = ""
+fn told(what: text, x: int) -> int { order += "{what} "; return x }
+fn again() -> text {
+  order = ""
+  let all = [i for i in told("from", 9)..told("to", 0) by told("step", -3)]
+  return "{order}{written(all)}"
+}
+// = 0 2 4 | 1 3 5 | 0 0.5 1
+export fn the_body_changes_them() {
+  var end = 6; var step = 2; var from = 1; var part = .5; var a = ""; var b = ""; var c = ""
+  for i in 0..end by 2 { end = 100; a += "{i} " }
+  for i in from..7 by step { from = 50; step = 1; b += "{i} " }
+  for z in 0..1.5 by part { part = 3; c += " {z}" }
+  print("{a}| {b}|{c}"); let _ = end + step + from; let _ = part
+}
+// = 0 1 3 | 7
+export fn left_and_gone_on() {
+  var said = ""; var last = 0
+  for i in 0..100 by 1 { if i == 2 { continue }; if i > 3 { break }; said += "{i} " }
+  for i in 0..100 by 7 { if i > 0 { last = i; break } }
+  print("{said}| {last}")
+}
+// = 0 2 4 | 1 3 | 0.5 0.75 | 3 | 0 3 6 | 12
+export fn in_lists() {
+  let some: [int; 3] = [i for i in 0..9 by 3]; let step = [2][0]
+  print("{written([i for i in 0..6 by 2])} | {written([i for i in 1..5 by step])} | \
+    {numbers([z for z in 0..1 by .25 if z > .3])} | {[i for i in 10..0 by -4].count} | {written(some)} | \
+    {sum([i for i in 0..=6 by step])}")
+}
+let tens = [i for i in 0..100 by 10]
+let parts = [z * 2 for z in 1..=0 by -.25]
+// = 10 90 | 2 1.5 1 0.5 0
+export fn at_the_top() { print("{tens.count} {tens[9]} | {numbers(parts)}") }
+
+// ---- places of lists ----
+// = 5 4 3 2 1 | 1 3 5 | 5 3 1
+export fn a_list_from_behind() {
+  let xs = [1, 2, 3, 4, 5]; var a = ""; var b = ""; var c = ""
+  for i in xs.count - 1..=0 by -1 { a += "{xs[i]} " }
+  for i in 0..xs.count by 2 { b += "{xs[i]} " }
+  for i in xs.count - 1..=0 by -2 { c += " {xs[i]}" }
+  print("{a}| {b}|{c}")
+}
+// stop +2: there is no [3]: the list has 3, counted from 0
+export fn a_list_that_becomes_shorter() {
+  var xs = [1, 2, 3, 4, 5]; var all = 0
+  for i in xs.count - 1..=0 by -1 { all += xs[i]; xs = xs[0..3] }
+  print("{all}")
+}
+// stop +2: there is no [-1]: the list has 2, counted from 0
+export fn one_too_far() {
+  let xs = [1, 2]; var all = 0
+  for i in xs.count - 1..=-1 by -1 { all += xs[i] }
+  print("{all}")
+}
+// stop +2: there is no [6]: the list has 5, counted from 0
+export fn down_from_beyond() {
+  let xs = [1, 2, 3, 4, 5]; var all = 0
+  for i in 0..xs.count { for k in xs.count + 1..=i by -1 { all += xs[k] } }
+  print("{all}")
+}
+
+// ---- names ----
+// = 1 3 5 | 6 | 3
+export fn by_and_to_are_names_too() {
+  let from = 1; let to = 6; let by = 2; let group = 3
+  var said = ""
+  for i in from..to by by { said += "{i} " }
+  print("{said}| {to} | {group}")
+}
+
+// ---- a step of 0 ----
+// stop -218: a step of 0 gets nowhere
+export fn no_step() { print(go(1, 2, 0)) }
+// stop in glide: a step of 0 gets nowhere
+export fn no_step_of_fractions() { print("{glide(1, 2, 0).count}") }
+// stop +0: a step of 0 gets nowhere
+export fn no_step_and_then() { let c = left(0); print("{both([k for k in 0..9 by c].count, said(3))}") }
+// = said 3
+// stop +0: a step of 0 gets nowhere
+export fn said_before_it() { let c = float(left(0)); print("{both(said(3), [k for k in 0..9 by c].count)}") }
+fn left(k: int) -> int { var n = k; while n > 0 { n -= 1 }; return n }
+fn said(k: int) -> int { print("said {k}"); return k }
+fn both(a, b: int) -> int = a + b
+
+// ---- a second name: it counts the rounds ----
+fn given_back(n: int) -> int = n
+// = 0:0 40:1 80:2 | 10:0 5:1 0:2 | 5:0 6:1 7:2 | 5:0 6:1
+export fn the_place_and_the_round() {
+  var a = ""; var b = ""; var c = ""; var d = ""
+  for z, i in 0..100 by 40 { a += "{z}:{i} " }
+  for z, i in 10..=0 by -5 { b += "{z}:{i} " }
+  for z, i in 5..8 { c += "{z}:{i} " }
+  for z, i in 5..=6 { d += " {z}:{i}" }
+  print("{a}| {b}| {c}|{d}")
+}
+// = 0:0 0.25:1 0.5:2 0.75:3 | 1:0 0.5:1 0:2
+export fn rounds_of_fractions() {
+  var a = ""; var b = ""; let half = [.5][0]
+  for z, i in 0..1 by .25 { a += "{z}:{i} " }
+  for z, i in half * 2..=0 by -half { b += " {z}:{i}" }
+  print("{a}|{b}")
+}
+// = 1:0 4:1 7:2 | 9:0 7:1 5:2 | 3:0 4:1 |
+export fn rounds_of_what_is_not_known() {
+  var a = ""; var b = ""; var c = ""; var d = ""; let n = given_back(9)
+  for z, i in given_back(1)..n by given_back(3) { a += "{z}:{i} " }
+  for z, i in n..given_back(3) by given_back(-2) { b += "{z}:{i} " }
+  for z, i in given_back(3)..given_back(5) { c += "{z}:{i} " }
+  for z, i in n..n by 2 { d += "{z}:{i} " }
+  print("{a}| {b}| {c}|{d}")
+}
+let at_the_top = [10 * z + i for z, i in 0..9 by 3]
+// = 20 31 42 | 2 3 4 | 0 1 2 | 0 31 62
+export fn rounds_in_a_list() {
+  let both = [z * 10 + i for z, i in 2..5]
+  let some = [i for z, i in 0..10 by 2 if z > 3]
+  let only_rounds = [i for _, i in 3..6]
+  print("{written(both)} | {written(some)} | {written(only_rounds)} | {written(at_the_top)}")
+}
+// = 2147483646:0 2147483647:1 | -2147483648:0 -1:1 2147483646:2 | 2147483645:0
+export fn rounds_at_the_ends_of_int() {
+  let most = given_back(2147483647); let least = given_back(-2147483647 - 1)
+  var a = ""; var b = ""; var c = ""
+  for z, i in given_back(2147483646)..=most { a += "{z}:{i} " }
+  for z, i in least..=most by 2147483647 { b += "{z}:{i} " }
+  for z, i in 2147483645..most by 5 { c += " {z}:{i}" }
+  print("{a}| {b}|{c}")
+}
+// = 0 40 80 | 7 6 5 4 3
+// stop +5: there is no [3]: the list has 3, counted from 0
+export fn a_round_is_a_place() {
+  var to = [0; 3]; var down = [0; 5]; let n = given_back(7)
+  for z, i in 0..120 by 40 { to[i] = z }
+  for z, i in n..n - down.count by -1 { down[i] = z }
+  print("{written(to)} | {written(down)}")
+  for z, i in 0..20 * n by 40 { to[i] = z }
+}

@@ -1,0 +1,27 @@
+// film.onda: for tests/layers.sh, which looks for the words behind // in it and changes it
+film "Veils" { }
+look day {
+  sky .9 .9 .9 | .9 .9 .9 | .9 .9 .9 | .9 .9 .9 | .9 .9 .9 | .9 .9 .9 | .9 .9 .9
+  sun 1 1 1; haze 1 1 1; under 1 1 1
+  grass .2 .8 .2 | .2 .6 .2 | .1 .2 .3
+  clay .9 .4 .3 | .6 .3 .3 | .3 .2 .4
+  mist .8 .8 .9 | .7 .7 .8 | .5 .5 .7
+}
+ink grass, clay, mist
+material Ground 1 { ink = grass }
+material Clay 2 { ink = clay; traits = [.soft] }
+fn still_course() -> Course = Course(s: spot.p.y, t: spot.p.x)
+fn falling() -> Course = Course(s: spot.p.y + 6 * t, t: spot.p.x)
+material Mist 3 { ink = mist; gap = 0; fade = .5; traits = []; flow = still_course() }
+ground { fn height(x, z: float) -> float = 0 }
+
+thing ball(p: vec3) { lump(p, 2.5, Clay(id: 1), around: 24, down: 16) }
+thing curtain(z: float) {
+  quad((-5, 2, z), (5, 2, z), (5, 9, z), (-5, 9, z), (0, 0, -1), Mist(id: 2))              // MADE HERE
+}
+world {
+  ball((0, 5, 0))                                 // THE BALL
+  curtain(-1.5)                                   // THE CURTAIN
+  ball((10 + 2 * t, 5, 12))                       // THE OTHER BALL
+}
+shot "One" 3s { sun = (-.5, .9, -.35); camera = Camera(from: (0, 5, -20), to: (0, 5, 0), angle: 40°) }

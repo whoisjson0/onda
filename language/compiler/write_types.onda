@@ -1,0 +1,247 @@
+// write_types.onda: the types in C, and how their values are copied and given back.
+//
+// Str text, L_int a list, M_Str_int a table, A_int_3 a fixed list, R_int an int or the reason why there is
+// none. A type is written when something asks for its name. Those that own memory get free_, copy_, moved_
+// and set_.
+use system
+
+var c_type_names: [text] = []     // by type; "": nobody asked yet
+var c_types_used: [int] = []      // in types: the first of each name
+var c_types_written: [text: int] = [:]                 // by name
+var c_type_done: [bool] = []      // by type: its struct is written
+var c_owning: [int] = []          // by type: 0 not asked yet, 1 owns nothing, 2 owns memory
+var c_enums: [int] = []           // decls whose names are written
+var c_enum_texts: [int] = []      // decls whose names are needed as texts
+var c_list_wants: [text] = []     // what else can be done with some lists: "HAS_(int, L_int, same_plain_)"
+
+// chains, in the order in which they stand in the text
+var c_forward = 0
+var c_structs = 0
+var c_heads = 0
+var c_families = 0
+
+fn write_types_begin() {
+  c_forward = c_chain(); c_structs = c_chain(); c_heads = c_chain(); c_families = c_chain()
+  c_type_names = [""]; c_types_used = []; c_type_done = [false]; c_owning = [0]
+  c_enums = []; c_enum_texts = []; c_list_wants = []; c_types_written = [:]; c_member_of = [:]
+  c_of_c = c_chain(); c_made_of_c = [0 for d in decls]
+}
+
+// ---- names ----
+fn c_simple_type(form: Form, count: int) -> text {     // "" if it is made of others
+  if form in [.whole, .ink, .material, .traits, .enum_] { return "int" }
+  if form == .fraction { return "float" }
+  if form == .yes_no { return "bool" }
+  if form == .text { return "Str" }
+  if form == .byte { return "uint8_t" }
+  if form == .short { return "uint16_t" }
+  if form == .long { return "int64_t" }
+  if form == .colour { return "V" }
+  if form == .vector { return count == 2 ? "V2" : count == 3 ? "V" : "V4" }
+  if form == .look { return "LookMix" }
+  if form in [.nothing, .never] { return "void" }
+  return ""
+}
+fn c_made_type(t: int) -> text {
+  let form = types[t].form
+  if form == .list { return "L_{c_type(types[t].of)}" }
+  if form == .fixed { return "A_{c_type(types[t].of)}_{types[t].count}" }
+  if form == .table { return "M_{c_type(types[t].key)}_{c_type(types[t].of)}" }
+  if form == .maybe { return types[t].of == nothing_type ? "R_nothing" : "R_{c_type(types[t].of)}" }
+  if form == .struct_ { return c_struct(types[t].decl) }
+  if form == .function {
+    var name = "F"
+    for p in types[t].params { name += "_{c_type(p)}" }
+    return "{name}_{c_type(types[t].of)}"
+  }
+  stop("there is no C type of the form {form}")
+}
+fn c_type(t: int) -> text {
+  while c_type_names.count < types.count {
+    c_type_names += [""]; c_type_done += [false]; c_owning += [0]
+  }
+  if c_type_names[t] != "" { return c_type_names[t] }
+  if is_of_c(t) { c_type_names[t] = words[decls[types[t].decl].word]; return c_type_names[t] }
+  var name = c_simple_type(types[t].form, types[t].count)
+  if name == "" {
+    name = c_made_type(t)
+    if !film.system && name in c_header_types { c_type_names[t] = name; return name }
+    while true {
+      let other = c_types_written[name] else { break }
+      if c_is_one_in_c(t, other) { c_type_names[t] = name; return name }  // [int] and [Side]
+      name += "_"
+    }
+    c_types_written[name] = t
+    c_types_used += [t]
+    if types[t].form != .function { write_type_ahead(name) }
+  }
+  c_type_names[t] = name
+  return name
+}
+fn c_is_one_in_c(t, u: int) -> bool {                  // of the same name: fn(A, int) and fn(A_int) are not
+  if types[t].form != .function { return true }
+  let p = types[t].params; let q = types[u].params
+  if p.count != q.count || c_type(types[t].of) != c_type(types[u].of) { return false }
+  for i in 0..p.count { if c_type(p[i]) != c_type(q[i]) { return false } }
+  return true
+}
+fn write_type_ahead(name: text) {
+  let back = c_here; let deep = c_deep; let token = c_token
+  c_here = c_forward; c_deep = 0; c_token = 0
+  write_line("typedef struct {name} {name};")
+  c_here = back; c_deep = deep; c_token = token
+}
+fn c_need_enum(decl: int) { if !(decl in c_enums) { c_enums += [decl] } }
+
+// ---- who owns memory ----
+fn c_owns(t: int) -> bool {
+  while c_owning.count < types.count { c_type_names += [""]; c_type_done += [false]; c_owning += [0] }
+  if c_owning[t] == 0 { c_owning[t] = c_find_owning(t) ? 2 : 1 }
+  return c_owning[t] == 2
+}
+fn c_find_owning(t: int) -> bool {
+  let form = types[t].form
+  if form in [.text, .list, .table, .maybe] { return true }
+  if form == .fixed { return c_owns(types[t].of) }
+  if form != .struct_ || is_of_c(t) { return false }
+  for p in kids_of(decls[types[t].decl].node) { if c_owns(nodes[p].type) { return true } }
+  return false
+}
+
+// ---- the structs, each after those that it holds ----
+fn write_types() {
+  var i = 0
+  while i < c_types_used.count { write_type(c_types_used[i]); i += 1 }
+  for e in c_enums { write_enum(e) }
+  for e in c_enum_texts { write_enum_texts(e) }
+  i = 0
+  while i < c_types_used.count { write_family(c_types_used[i]); i += 1 }
+  c_here = c_families
+  while c_lines[c_here].next > 0 { c_here = c_lines[c_here].next }
+  for w in c_list_wants { write_line(w) }
+}
+fn c_go_to_end(chain: int) {      // further lines go to the end of the chain, not indented
+  c_here = chain
+  while c_lines[c_here].next > 0 { c_here = c_lines[c_here].next }
+  c_deep = 0; c_token = 0
+}
+fn write_type(of: int) {
+  let name = c_type(of); let t = c_types_written[name] else { return }
+  if c_type_done[t] { return }
+  c_type_done[t] = true
+  let form = types[t].form
+  if name == "O_Part" { write_carrying_part(); return }
+  if form == .function { write_function_type(t); return }
+  if form in [.fixed, .maybe] { write_inner_type(types[t].of) }
+  if form == .struct_ { for p in kids_of(decls[types[t].decl].node) { write_inner_type(nodes[p].type) } }
+  if form == .table { write_inner_type(types[t].key) }
+  let one = form == .struct_ ? "" : c_type(types[t].of)
+  let key = form == .table ? c_type(types[t].key) : ""
+  c_go_to_end(c_structs)
+  if form == .list { write_line("struct {name} \{ {one} *p; int n, room; };") }
+  if form == .fixed { write_line("struct {name} \{ {one} v[{types[t].count}]; };") }
+  if form == .table { write_line("struct {name} \{ {key} *k; {one} *v; int n, room, *h; };") }
+  if form == .maybe {
+    let v = types[t].of == nothing_type ? "" : " {one} v;"
+    write_line("struct {name} \{ bool ok;{v} Str why; };")
+  }
+  if form == .struct_ { write_struct(t, name) }
+}
+fn write_inner_type(t: int) {     // a simple one needs nothing
+  let simple = c_simple_type(types[t].form, types[t].count)
+  if c_type(t) != simple { write_type(t) }
+}
+fn write_struct(t: int, name: text) {
+  write_open("struct {name} \{")
+  for p in kids_of(decls[types[t].decl].node) {
+    write_line("{c_type(nodes[p].type)} {c_field_name(types[t].decl, nodes[p].word)};")
+  }
+  write_close("};")
+}
+fn write_function_type(t: int) {
+  for p in types[t].params { write_inner_type(p) }
+  write_inner_type(types[t].of)
+  let takes = c_params_of_type(t); let gives = c_type(types[t].of); let name = c_type(t)
+  c_go_to_end(c_structs)
+  write_line("typedef {gives} (*{name})({takes});")
+}
+fn c_params_of_type(t: int) -> text {
+  let all = [c_param_type(p) for p in types[t].params]
+  return all.count == 0 ? "void" : join(all, ", ")
+}
+fn write_enum(decl: int) {
+  let all = [c_member(decl, i) for i in 0..nodes[decls[decl].node].count]
+  c_go_to_end(c_forward)
+  write_line("enum \{ {join(all, ", ")} };")
+}
+fn write_enum_texts(decl: int) {
+  let all = kids_of(decls[decl].node)
+  c_go_to_end(c_structs)
+  let list = join(["TEXT_({c_quoted(words[nodes[k].word])})" for k in all], ", ")
+  write_line("static const Str {c_top(decl)}_texts_[] = \{{list}};")
+}
+
+// ---- copying and giving back ----
+fn write_family(t: int) {
+  let form = types[t].form; let name = c_type(t)
+  if form == .function || form in [.struct_, .fixed] && !c_owns(t) { return }
+  c_go_to_end(c_heads)
+  write_line("HERE_ {name} copy_{name}_({name} x);")
+  write_line("HERE_ void free_{name}_({name} *x);")
+  c_go_to_end(c_families)
+  if form == .list { write_list_family(t, name) }
+  else if form == .table { write_table_family(t, name) }
+  else { write_struct_family(t, name) }
+}
+fn write_list_family(t: int, name: text) {
+  let of = types[t].of; let item = c_type(of)
+  if c_owns(of) {
+    write_line("#define COPIES_{name}_(to, p, n) COPY_EACH_({item}, to, p, n)")
+    write_line("#define ENDS_{name}_(p, from, to) END_EACH_({item}, p, from, to)")
+  } else {
+    write_line("#define COPIES_{name}_ COPY_PLAIN_")
+    write_line("#define ENDS_{name}_ END_PLAIN_")
+  }
+  write_line("LIST_({item}, {name})")
+}
+fn write_table_family(t: int, name: text) {
+  let of = types[t].of; let item = c_type(of)
+  write_line("#define COPIES_{name}_(x) {(c_owns(of) ? "copy_{item}_(x)" : "(x)")}")
+  write_line("#define ENDS_{name}_(x) {(c_owns(of) ? "free_{item}_(x)" : "(void)(x)")}")
+  write_line("TABLE_({c_type(types[t].key)}, {item}, {name})")
+}
+fn write_struct_family(t: int, name: text) {
+  var fields: [text] = []; var of: [text] = []         // what owns memory in it, and its type
+  let form = types[t].form
+  if form == .struct_ {
+    for p in kids_of(decls[types[t].decl].node) {
+      if c_owns(nodes[p].type) { fields += [c_name(nodes[p].word)]; of += [c_type(nodes[p].type)] }
+    }
+  }
+  if form == .maybe {
+    fields = ["why"]; of = ["Str"]
+    if types[t].of != nothing_type && c_owns(types[t].of) { fields += ["v"]; of += [c_type(types[t].of)] }
+  }
+  write_open("HERE_ {name} copy_{name}_({name} x) \{")
+  for f, i in fields { write_line("x.{f} = copy_{of[i]}_(x.{f});") }
+  if form == .fixed {
+    let inner = c_type(types[t].of)
+    write_line("for (int i_ = 0; i_ < {types[t].count}; i_++) x.v[i_] = copy_{inner}_(x.v[i_]);")
+  }
+  write_line("return x;")
+  write_close()
+  write_open("HERE_ void free_{name}_({name} *x) \{")
+  for f, i in fields { write_line("free_{of[i]}_(&x->{f});") }
+  if form == .fixed {
+    write_line("for (int i_ = 0; i_ < {types[t].count}; i_++) free_{c_type(types[t].of)}_(&x->v[i_]);")
+  }
+  write_close()
+  write_line("MOVES_({name})")
+  if form == .maybe && types[types[t].of].form in [.list, .text, .table] {
+    let v = c_type(types[t].of)
+    for f in ["owned_", "from_c_"] {
+      write_line("HERE_ {name} {f}{name}_({name} x) \{ x.v = {f}{v}_(x.v); return x; }")
+    }
+  }
+}
+fn c_want_of_list(line: text) { if !(line in c_list_wants) { c_list_wants += [line] } }

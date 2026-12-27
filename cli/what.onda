@@ -1,0 +1,128 @@
+// what.onda: onda what: what a picture shows at some places. The film program answers (engine/report.c);
+// here its answer becomes a sentence for each place and the facts behind it, always the same ones in the
+// same order.
+use system
+
+let comma: byte = 44
+fn values_of(facts: [Fact], word: text) -> [text] {                    // none if it is not said
+  for f in facts { if f.name == word { return f.words } }
+  return []
+}
+
+// ---- places: X,Y in points of the picture that onda still makes, or in hundredths of it: 80%,40%
+fn point_of(s: text, size: int) -> int {          // -1: it is none, or lies outside
+  if !ends_with(s, "%") { return whole_number(s, size - 1) }
+  let share = whole_number(part(s, 0, s.count - 1), 100)
+  return share < 0 ? -1 : min(div(share * size, 100), size - 1)
+}
+fn pixels_of(place: text, size: Size) -> text {
+  let xy = split(place, comma)
+  let x = xy.count == 2 ? point_of(xy[0], size.w) : -1; let y = xy.count == 2 ? point_of(xy[1], size.h) : -1
+  if x < 0 || y < 0 {
+    wrong_use("\"{place}\" is no place in a picture of {size.w}x{size.h}. Write X,Y from its upper left \
+      corner, such as {div(size.w, 2)},{div(size.h, 2)} or 50%,50%")
+  }
+  return "{x},{y}"
+}
+
+// ---- the answer
+// values: material, id, number of the triangle; and if the film tells it, the thing that made it, the line,
+// the library ("": it is the film's own) and the line from which that was called ("": from nowhere)
+fn is_told(values: [text]) -> bool = values.count == 7
+fn made_by(values: [text]) -> text {
+  if !is_told(values) { return "" }
+  let library = values[5] == "" ? "" : ", in the library {values[5]}"
+  return "{values[3]} at {values[4]}{library}{(values[6] == "" ? "" : ", called at {values[6]}")}"
+}
+fn shape_named(values: [text]) -> text =
+  values.count < 2 ? join(values, "")
+    : "{values[0]}, id {values[1]}{(is_told(values) ? ", made by {made_by(values)}" : "")}"
+fn metres(facts: [Fact], word: text) -> text = "{join(values_of(facts, word), "")} m"
+fn tell_fact(name, value: text) { say("  {padded(name, 10)}{(value == "" ? "-" : value)}") }
+
+fn light_in_words(tone: [text], thrower: text) -> text =
+  tone[1] == "glows" ? "It shines by itself."
+    : tone[1] == "away" ? "It faces away from the light, so it is in the {tone[0]} tone."
+    : tone[1] == "shadow" ? "It lies in the shadow of {thrower}."
+    : "The sun lights it, in the {tone[0]} tone."
+fn cover_in_words(over: [text]) -> text =
+  over.count == 0 ? "" : " Drawn over it: {join(over, " and ")}."
+
+fn thrower_of(facts: [Fact]) -> text {
+  let caster = values_of(facts, "caster"); let by = values_of(facts, "thrower")
+  return caster.count > 0 ? "{shape_named(caster)}, which only casts it"
+    : join(by, "") == "line" ? "a line" : shape_named(by)
+}
+fn behind_of(facts: [Fact]) -> text {             // "": what is seen is no veil
+  let behind = values_of(facts, "behind")
+  return join(behind, "") == "-" ? "the sky" : shape_named(behind)
+}
+fn all_over(facts: [Fact]) -> [text] =
+  [f.words[0] == "line" ? "a line" : "powder" for f in facts if f.name == "over"]
+fn place_in_words(facts: [Fact]) -> text {
+  let seen = values_of(facts, "seen"); let behind = behind_of(facts)
+  let over = cover_in_words(all_over(facts))
+  if seen.count == 0 { return "the sky.{over}" }
+  let veil = behind == "" ? "" : " It is a veil; behind it is {behind}."
+  let light = light_in_words(values_of(facts, "tone"), thrower_of(facts))
+  return "{shape_named(seen)}; {metres(facts, "distance")} away. {light}{veil}{over}"
+}
+
+fn tell_place(moment, place: text, facts: [Fact]) {
+  let seen = values_of(facts, "seen"); let tone = values_of(facts, "tone")
+  say("{moment} at {place}: {place_in_words(facts)}")
+  tell_fact("material", seen.count > 0 ? seen[0] : "")
+  tell_fact("id", seen.count > 0 ? seen[1] : "")
+  tell_fact("thing", is_told(seen) ? seen[3] : "")
+  tell_fact("line", is_told(seen) ? seen[4] : "")
+  tell_fact("library", is_told(seen) ? seen[5] : "")
+  tell_fact("called at", is_told(seen) ? seen[6] : "")
+  tell_fact("place", join(values_of(facts, "place"), " "))
+  tell_fact("distance", join(values_of(facts, "distance"), ""))
+  tell_fact("tone", tone.count > 0 ? tone[0] : "")
+  tell_fact("light", tone.count > 0 ? tone[1] : "")
+  tell_fact("to light", tone.count > 0 ? tone[2] : "")                      // 1: it faces it; 0 and less: away
+  tell_fact("shadow of", tone.count > 0 && tone[1] == "shadow" ? thrower_of(facts) : "")
+  tell_fact("colour", join(values_of(facts, "colour"), ""))
+  tell_fact("behind", behind_of(facts))
+  tell_fact("over", join(all_over(facts), ", "))
+}
+
+// The program is asked once: a film that works out much beforehand does it at each start.
+fn ask_film(r: Request, microseconds: long, question: text, places: [text]) -> Told {
+  let fps = r.set.fps; let frame = int(div(microseconds * fps, 1000000))
+  let film = built_film(on_chip(r), false).program
+  let command = [film, "{r.set.w}", "{r.set.h}", "{r.stage}", question, "{frame}", "{fps}"] + places
+  let answer = output_from(command) else why {
+    give_up("the film gave no answer: it {why}"); return Told(0, [])
+  }
+  let facts = facts_of(answer); let ends = values_of(facts, "frames")
+  let end = ends.count > 0 ? whole_number(ends[0], 1 << 30) : frame + 1
+  if frame >= end { past_the_end(end, fps) }
+  return Told(frame, facts)
+}
+struct Told { frame: int; facts: [Fact] }
+
+export fn tell_what(microseconds: long) {
+  let r = asked(); let size = Size(r.set.w, r.set.h); let places = asked_places()
+  let points = [pixels_of(p, size) for p in places]
+  let told = ask_film(r, microseconds, "-report", points); let frame = told.frame; let fps = r.set.fps
+  let facts = told.facts; var from: [int] = []
+  for fact, i in facts { if fact.name == "at" { from += [i] } }
+  if from.count != points.count {
+    give_up("the film ended by itself before the answer. Does its code call exit()?")
+  }
+  for first, i in from {
+    let to = i + 1 < from.count ? from[i + 1] : facts.count
+    tell_place(start_of(frame, fps), points[i], facts[first..to])
+  }
+  if !is_in_onda() { say("this film is written in C, which does not tell by which function a thing is made") }
+  tell_preparation(facts)
+}
+fn tell_preparation(facts: [Fact]) {
+  let took = values_of(facts, "prepared")
+  if took.count > 0 && is_long(took[0]) {
+    say("the film works out its own values first, before any picture: {took[0]} s")
+  }
+}
+fn is_long(seconds: text) -> bool = whole_number(split(seconds, dot)[0], 1 << 30) >= 1

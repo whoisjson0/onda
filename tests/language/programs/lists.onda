@@ -1,0 +1,573 @@
+// lists.onda: lists, texts, tables and structs are values; each has one owner (docs/LANGUAGE.md, "What a list costs").
+use system
+
+struct Bird { name: text; p: vec3 = (0, 0, 0); tags: [text] = [] }
+struct Nest { birds: [Bird] = []; best: Bird = Bird("none"); size: [int; 3] = [1, 2, 3] }
+enum Side { left, right }
+var flock: [Bird] = []
+var numbers: [int] = []
+var names: [int: text] = [:]
+var title = "start"
+
+fn shown(xs: [int]) -> text = join(["{x}" for x in xs], " ")
+fn three() -> [int] = [1, 2, 3]
+fn longer_by(xs: [int], x: int) -> [int] { var all = xs; all += [x]; return all }
+fn grow(var xs: [int], n: int) { for i in 0..n { xs += [i] } }
+fn first_of(xs: [text]) -> text = xs[0]
+fn greeting(name: text) -> text = "hello {name}"
+fn bird(name: text) -> Bird { var b = Bird(name); b.tags += ["{name}'s"]; return b }
+fn pick(up: bool, a, b: [int]) -> [int] = up ? a : b
+fn renamed(b: Bird, name: text) -> Bird { var c = b; c.name = name; return c }
+
+// ---- a copy is a copy ----
+// = 1 2 3 | 9 2 3 4
+export fn copies() {
+  let a = three(); var b = a
+  b[0] = 9; b += [4]
+  print("{shown(a)} | {shown(b)}")
+}
+// = 1 2 3 | 7 2 3
+export fn copies_of_what_changes() {
+  var a = three(); let b = a
+  a[0] = 7
+  print("{shown(b)} | {shown(a)}")
+}
+// = wren owl | wren's | owl's more
+export fn copies_of_structs() {
+  let a = bird("wren"); var b = a
+  b.name = "owl"; b.tags[0] = "owl's"; b.tags += ["more"]
+  print("{a.name} {b.name} | {join(a.tags, " ")} | {join(b.tags, " ")}")
+}
+// = 1 2 3 / 1 2 3 4 5 | 0
+export fn from_functions() {
+  var a = longer_by(three(), 4); a = longer_by(a, 5)
+  let b = three()
+  print("{shown(b)} / {shown(a)} | {numbers.count}")
+}
+// = 5 | 0 1 2 3 4
+export fn lent() {
+  var a: [int] = []
+  grow(&a, 5)
+  print("{a.count} | {shown(a)}")
+}
+// = 3 | 0 1 0 | 1 0
+export fn lent_from_inside() {
+  var all: [[int]] = [[], [1]]
+  grow(&all[0], 2); grow(&all[1], 1); grow(&all[0], 1)
+  print("{all[0].count} | {shown(all[0])} | {shown(all[1])}")
+}
+// = 1 2 3 1 2 3 | 6
+export fn itself() {
+  var a = three()
+  a += a
+  print("{shown(a)} | {a.count}")
+}
+// = 2 3 | 1 | 3 | 1 2
+export fn parts() {
+  let a = three()
+  let b = a[1..3]; let c = a[0..1]
+  print("{shown(b)} | {shown(c)} | {shown(a[2..=2])} | {shown(a[0..a.count - 1])}")
+}
+// = 2 3 | 1 9 3 | 0
+export fn parts_are_copies() {
+  var a = three(); let b = a[1..3]
+  a[1] = 9
+  print("{shown(b)} | {shown(a)} | {a[1..1].count}")
+}
+// = 1 2 | 1 2 8 | 3
+export fn cut_short() {
+  var a = [1, 2, 3, 4]
+  a = a[0..a.count - 2]
+  print("{shown(a)} | {shown(a + [8])} | {(a + [8]).count}")
+}
+// = 2 3 4 | 4
+export fn the_rest_of_itself() {
+  var a = [1, 2, 3, 4]
+  a = a[1..4]
+  print("{shown(a)} | {a[2]}")
+}
+// = b c | c
+export fn the_rest_of_texts() {
+  var a = ["{1}a"[1..2], "b", "c"]
+  a = a[1..3]
+  print("{join(a, " ")} | {a[a.count - 1]}")
+}
+
+// ---- a loop goes over the list as it was at the start ----
+// = 1 2 3 | 1 2 3 10 20 30
+export fn loop_that_grows_its_list() {
+  var a = three(); var seen: [int] = []
+  for x in a { a += [x * 10]; seen += [x] }
+  print("{shown(seen)} | {shown(a)}")
+}
+// = 1 2 3 | 3 0 0
+export fn loop_that_sets_its_list() {
+  var a = three(); var seen: [int] = []
+  for x, i in a { a[(i + 1) % 3] = 0; a[0] = i + 1; seen += [x] }
+  print("{shown(seen)} | {shown(a)}")
+}
+// = a b c | 0
+export fn loop_that_empties_its_list() {
+  var a = ["{"a"}", "b", "c"]; var seen: [text] = []
+  for s in a { a = []; seen += [s] }
+  print("{join(seen, " ")} | {a.count}")
+}
+fn add_one_to_all() { numbers += [numbers.count] }
+// = 2 | 4
+export fn loop_that_calls_who_grows_it() {
+  numbers = [5, 6]
+  var rounds = 0
+  for x in numbers { add_one_to_all(); rounds += 1 }
+  print("{rounds} | {numbers.count}")
+}
+// = 0:wren 1:owl
+export fn thing_and_place() {
+  flock = [bird("wren"), bird("owl")]
+  var out: [text] = []
+  for b, i in flock { out += ["{i}:{b.name}"] }
+  print(join(out, " "))
+}
+
+// = 3 2
+export fn only_asked_for_its_length() {
+  let a = [1, 2, 3]; let b = [three(), three()]
+  print("{a.count} {b.count}")
+}
+
+// ---- written out on the spot, and what it shows changes while it is looked at ----
+struct Box { things: [int]; n: int = 0 }
+struct Usual_box { things: [int] = shown_there; n: int = 0 }
+var shown_there = [1, 2]
+fn new_ones() -> int { shown_there = [9]; return 0 }
+fn now_first(all: [[int]]) -> text { shown_there = [9]; return "{all[0][0]} {all[0].count}" }
+fn first_in(b: Box) -> text { shown_there = [9]; return "{b.things[0]} {b.things.count}" }
+fn first_in_usual(b: Usual_box) -> text { shown_there = [9]; return "{b.things[0]} {b.things.count}" }
+// = 1 2 | 1 2 | 1 2 | 1 | 1 | 1 | 1 2
+export fn written_out_and_changed_meanwhile() {
+  let yes = shown_there.count > 0; var out: [text] = []
+  shown_there = [1, 2]; out += [now_first([shown_there, shown_there])]
+  shown_there = [1, 2]; out += [first_in(Box(shown_there))]
+  shown_there = [1, 2]; out += [first_in_usual(Usual_box())]
+  shown_there = [1, 2]; out += ["{[shown_there, shown_there][new_ones()][0]}"]
+  shown_there = [1, 2]; for q in [shown_there, shown_there] { shown_there = [9]; out += ["{q[0]}"] }
+  shown_there = [1, 2]; out += [now_first([yes ? shown_there : [5], shown_there])]
+  print(join(out, " | "))
+}
+
+// ---- lists in lists, structs in lists ----
+// = 1 2 3 | 1 2 3 4 | 2
+export fn lists_in_lists() {
+  var all = [three(), three()]
+  let old = all
+  all[1] += [4]
+  print("{shown(old[1])} | {shown(all[1])} | {all.count}")
+}
+// = 4 | 0 1 2 3
+export fn made_by_rule() {
+  let rows = [[i * 10 + k for k in 0..3] for i in 0..4]
+  print("{rows.count} | {join(["{r[0] / 10.0}" for r in rows], " ")}")
+}
+// = 0 0 0 | 5 0 0
+export fn fixed_lists() {
+  var a: [int; 3] = [0, 0, 0]; let b = a
+  a[0] = 5
+  print("{b[0]} {b[1]} {b[2]} | {a[0]} {a[1]} {a[2]}")
+}
+// = none 0 2 | wren 1 9
+export fn structs_in_structs() {
+  var n = Nest(); let old = n
+  n.birds += [bird("wren")]; n.best = n.birds[0]; n.size[1] = 9
+  print("{old.best.name} {old.birds.count} {old.size[1]} | {n.best.name} {n.birds.count} {n.size[1]}")
+}
+// = owl wren | wren owl
+export fn swapped() {
+  var a = bird("wren"); var b = bird("owl"); let c = a; let before = [a.name, b.name]
+  a = b; b = c
+  print("{a.name} {b.name} | {join(before, " ")}")
+}
+// = owl wren
+export fn swapped_in_a_list() {
+  flock = [bird("wren"), bird("owl")]
+  let first = flock[0]
+  flock[0] = flock[1]; flock[1] = first
+  print("{flock[0].name} {flock[1].name}")
+}
+// = wren wren 3
+export fn a_thing_of_the_list_added_to_it() {
+  flock = [bird("wren"), bird("owl")]
+  flock += [flock[0]]
+  print("{flock[0].name} {flock[2].name} {flock.count}")
+}
+// = owl owl
+export fn a_thing_set_to_its_own_part() {
+  var all = [["owl", "{"wren"}"], ["x"]]
+  all[0] = all[0][0..1]
+  all[1] = all[0]
+  print("{all[0][0]} {all[1][0]}")
+}
+// = finch / wren / wren
+export fn changed_copy_of_a_parameter() {
+  let a = bird("wren"); let b = renamed(a, "finch")
+  print("{b.name} / {a.name} / {renamed(b, a.name).name}")
+}
+
+// ---- which one is it: ?: ----
+// = 1 2 3 | 7 | 7 1
+export fn chosen() {
+  var yes = true; let a = three(); let b = [7]
+  let c = yes ? a : b
+  let d = pick(!yes, a, b)
+  print("{shown(c)} | {shown(d)} | {shown(yes ? b + [1] : a)}")
+}
+// = new old
+export fn chosen_texts() {
+  var yes = true; var s = "old"
+  let t = yes ? "{"new"}" : s
+  print("{t} {(yes ? s : "none")}")
+}
+
+// ---- texts ----
+// = abab | 4 | ab
+export fn texts() {
+  var s = "ab"; let old = s
+  s += s
+  print("{s} | {s.count} | {old}")
+}
+// = a-a-! | <a-a-!>
+export fn texts_that_name_themselves() {
+  var s = "a-"
+  s += "{s}!"
+  let t = "<{s}>"
+  print("{s} | {t}")
+}
+// = 0123456789 10
+export fn texts_that_grow() {
+  var s = ""
+  for i in 0..10 { s += "{i}" }
+  print("{s} {s.count}")
+}
+// = hello wren, hello owl
+export fn texts_from_functions() {
+  print("{greeting("wren")}, {greeting(first_of(["{"owl"}", "x"]))}")
+}
+// = bcd | 98 | é 2 | true false true
+export fn parts_of_texts() {
+  let s = "abcd"; let e = "é!"
+  print("{s[1..4]} | {s[1]} | {e[0..2]} {e[0..2].count} | {s[0..2] == "ab"} {s == "ab"} {s != "ab"}")
+}
+// = a, b, c | a |  | x
+export fn joined_texts() {
+  let one = ["a"]; let nobody: [text] = []
+  print("{join(["a", "b", "c"], ", ")} | {join(one, ", ")} | {join(nobody, ", ")} | {join(["", "x"], "")}")
+}
+// = {a} "b" \ 1
+export fn signs_in_texts() { var one = 1; print("\{a\} \"b\" \\ {one}") }
+// = 100% %d %s 5
+export fn percent_signs() { var five = 5; print("100% %d %s {five}") }
+// = then
+export fn top_texts() {
+  title = "then"
+  let now_ = title
+  title = "later"
+  print(now_)
+}
+// = left right 1 true 2.5 (1, 2) (1, 2, 3) (0.5, 0, 1)
+export fn everything_in_a_text() {
+  let a = Side.left; var b = Side.right; var yes = true
+  print("{a} {b} {int(b)} {yes} {2.5} {(1, 2)} {(1, 2, 3)} {rgb(.5, 0, 1)}")
+}
+
+// ---- tables ----
+// = 3.5 | there is no "sea" | 2
+export fn tables() {
+  var depth: [text: float] = [:]
+  depth["lake"] = 3.5; depth["well"] = 9
+  let lake = depth["lake"] else { return }
+  let sea = depth["sea"] else why { print("{lake} | {why} | {depth.count}"); return }
+  print("{sea}")
+}
+// = c a b | 5 1 2 | 3
+export fn tables_keep_the_order() {
+  var t: [text: int] = [:]
+  t["c"] = 3; t["a"] = 1; t["b"] = 2; t["c"] = 5
+  var keys: [text] = []; var all: [int] = []
+  for v, k in t { keys += [k]; all += [v] }
+  print("{join(keys, " ")} | {shown(all)} | {t.count}")
+}
+// = 1000 | 499500 | 7 | there is no 5000
+export fn tables_by_number() {
+  var t: [int: int] = [:]
+  for i in 0..1000 { t[i * 7 - 300] = i }
+  var all = 0
+  for v in t { all += v }
+  let one = t[-251] else { return }
+  let gone = t[5000] else why { print("{t.count} | {all} | {one} | {why}"); return }
+  print("{gone}")
+}
+// = one 1 | two 2 | true false
+export fn tables_are_copied() {
+  var a: [int: text] = [:]
+  a[1] = "{"one"}"
+  var b = a
+  b[1] = "two"; b[2] = "more"
+  let x = a[1] else { return }
+  let y = b[1] else { return }
+  print("{x} {a.count} | {y} {b.count} | {2 in b} {2 in a}")
+}
+// = first then 1
+export fn tables_change_at_a_key() {
+  names = [:]
+  names[4] = "first"
+  let old = names[4] else { return }
+  names[4] = "then"
+  let new_ = names[4] else { return }
+  print("{old} {new_} {names.count}")
+}
+// = 2 | 1 2 3 4 | a
+export fn tables_of_lists() {
+  var t: [text: [int]] = [:]
+  t["a"] = three(); t["b"] = []
+  let old = t["a"] else { return }
+  t["a"] = old + [4]
+  let now_ = t["a"] else { return }
+  var last = ""
+  for v, k in t { if v.count > 3 { last = k } }
+  print("{t.count} | {shown(now_)} | {last}")
+}
+// = 0 1 2 | 6
+export fn loop_that_grows_its_table() {
+  var t: [int: int] = [:]
+  for i in 0..3 { t[i] = i }
+  var seen: [int] = []
+  for v, k in t { t[k + 10] = v; seen += [v] }
+  print("{shown(seen)} | {t.count}")
+}
+
+// ---- is it in there? ----
+// = true false | true false | true | false true
+export fn in_lists() {
+  let a = three(); let all = ["a", "{"b"}"]; let s = Side.right
+  print("{2 in a} {5 in a} | {"b" in all} {"c" in all} | {s in [.left, .right]} | {(1, 2) in [(2, 1)]} {(1, 2) in [(2, 1), (1, 2)]}")
+}
+
+// ---- what is not used, what is left early ----
+// = 3
+export fn left_early() {
+  for i in 0..10 {
+    let a = longer_by(three(), i); let s = "{i} {a.count}"
+    if i == 2 { continue }
+    var b = a
+    b += [i]
+    if s == "3 4" { print("{i}"); return }
+    if b.count > 100 { break }
+  }
+}
+// = 6
+export fn values_in_a_block() {
+  let a = { var all: [int] = []; for i in 1..10 { if i > 3 { return all }; all += [i] } return [] }
+  print("{sum(a)}")
+}
+// = small | large
+export fn blocks_that_give_texts() {
+  var n = 3
+  let a = { if n > 5 { return "{"large"}" } return "{"small"}" }
+  n = 9
+  let b = { if n > 5 { return "large" } let s = "{n}"; return s }
+  print("{a} | {b}")
+}
+// = hello wren/start/1 | hello kite | rook's | crow's
+export fn parts_of_new_things_in_a_choice() {
+  let up = numbers.count == 0; var s = ""
+  let a = "{(up ? bird(greeting("wren")).name : title)}/{(up ? title : bird(greeting("robin")).name)}/{(up ? bird("owl").tags : bird("kea").tags).count}"
+  let b = up ? bird(greeting("kite")).name : title; let c = up ? (numbers.count > 0 ? title : bird("rook").tags[0]) : title
+  for t in (up ? bird("crow").tags : bird("kea").tags) { s += t }
+  print("{a} | {b} | {c} | {s}")
+}
+// = 300000
+export fn long_loops_do_not_grow() {
+  var n = 0
+  for i in 0..100000 {
+    let a = longer_by(three(), i); let b = [a, a]; let s = "{a.count}{b.count}"
+    let t = bird(s)
+    if t.name == "42" { n += b[0].count - 1 }
+  }
+  print("{n}")
+}
+
+// ---- growing by the long way round: the same as += ----
+struct Holder { xs: [int] = []; names: [text] = [] }
+// = 1 2 3 / 1 2 3 1 2 3 / 1 2 3 1 2 3 1 6
+export fn longer_by_itself() {
+  var xs: [int] = []
+  for i in 1..4 { xs = xs + [i] }
+  let first = xs
+  xs = xs + xs; let second = xs
+  xs = xs + [xs[0], xs.count]
+  print("{shown(first)} / {shown(second)} / {shown(xs)}")
+}
+// = 5 6 a,b 7 5 6
+export fn longer_inside() {
+  var h = Holder([5]); var names: [text] = ["a"]
+  h.xs = h.xs + [6]; names = names + ["b"]; h.names = h.names + names
+  var ys = h.xs; ys = [7] + ys
+  print("{shown(h.xs)} {join(h.names, ",")} {shown(ys)}")
+}
+// = ab1.50 ab1.50ab1.50! 12
+export fn longer_texts() {
+  var s = "a"; s = "{s}b"; s = "{s}{1.5:.2}"; let was = s
+  s = "{s}{s}!"; var t = 1; t = t + 11
+  print("{was} {s} {t}")
+}
+// = 100000 100000 100000
+export fn longer_a_hundred_thousand_times() {          // copied each time that would be 5 billion things
+  var xs: [int] = []; var s = ""; var names: [text] = []
+  for i in 0..100000 { xs = xs + [i]; s = "{s}x"; names = names + ["n"] }
+  print("{xs.count} {s.count} {names.count}")
+}
+
+// ---- a text that is in use while a call changes it ----
+struct Noted { s: text = "a long text of more than a few letters"; n: int = 0 }
+var note = "a long text of more than a few letters"
+fn note_more() -> text { note += "b and much more so that it has to move elsewhere"; return "c" }
+fn note_more_of(var h: Noted) -> text { h.s += "b and much more so that it has to move elsewhere"; return "c" }
+// = a long text of more than a few letters, c
+export fn grown_while_read() { let all = "{note}, {note_more()}"; print(all) }
+// = a long text of more than a few letters, c
+export fn grown_while_read_own() { var h = Noted(); let all = "{h.s}, {note_more_of(&h)}"; print(all) }
+// = a long text of more than a few letters, c
+export fn into_itself() { note = "{note}, {note_more()}"; print(note) }
+// = a long text of more than a few letters, c
+export fn into_its_own() { var h = Noted(); h.s = "{h.s}, {note_more_of(&h)}"; print(h.s) }
+// = a long text of more than a few letters-c
+export fn joined_while_read() { print(join([note, note_more()], "-")) }
+fn note_anew() -> text { note = "new"; return "c" }
+// = a long text of more than a few letters, c
+export fn set_while_in_use() { note = "a long text of more than a few letters"; note = "{note}, {note_anew()}"; print(note) }
+
+// ---- right programs of which cc must not warn (-Werror) ----
+var itself = [1, 2]
+fn never_looks(var a: [[int]], var n: int, b: [text], c: vec3) -> int { return itself.count }
+// = 2 3 1 2 (1, 2, 3)
+export fn no_warning() {
+  var rows = [[1]]; var n = 3; var p = (1.0, 2.0, 3.0)
+  itself = itself; n = n; p = p; rows = rows
+  print("{never_looks(&rows, &n, ["x"], p)} {n} {shown(itself)} {p}")
+}
+
+// ---- function types whose names would be the same in C: fn(Goose, int) and fn(Goose_int) ----
+struct Goose { n: int = 0 }
+struct Goose_int { s: text = "" }
+fn of_two(a: Goose, k: int) { print("{a.n + k}") }
+fn of_one(a: Goose_int) { print("{a.s}") }
+fn call_two(f: fn(Goose, int)) { f(Goose(3), 4) }
+fn call_one(f: fn(Goose_int)) { f(Goose_int("seven")) }
+// = 7
+// = seven
+export fn names_that_meet() { call_two(of_two); call_one(of_one) }
+
+// ---- a struct that holds a list of itself, also as a value that is known beforehand ----
+struct Branch { width: float; more: [Branch] = [] }
+let tree = Branch(3, [Branch(2), Branch(1, [Branch(.5)])])
+fn all_widths(b: Branch) -> float { var sum = b.width; for m in b.more { sum += all_widths(m) }; return sum }
+// = 6.5 0.5
+export fn a_tree_known_beforehand() { print("{all_widths(tree)} {tree.more[1].more[0].width}") }
+fn two_from(k: int) -> [int] = [k, k + 1]
+// = 0 2 0 0 2
+// = 2 0 0 2 2
+// = 0 0 0 0 2
+export fn a_choice_of_empty_lists() {
+  for k in 0..3 {
+    let a = k == 1 ? two_from(k) : k > 1 ? [] : []; let b = k > 1 ? [] : k == 1 ? [] : two_from(k)
+    let c = [two_from(k), k == 2 ? [] : []]; let d = k == 1 ? two_from(k) : [] + []
+    let e = (k > 1 ? [] : []) + two_from(k)
+    print("{a.count} {b.count} {c[1].count} {d.count} {e.count}")
+  }
+}
+
+// ---- one side of a choice shows a part of what is made on the spot, or the things of a fixed list ----
+struct Crate { sides: [int; 3]; names: [text; 2]; more: [int] = [] }
+fn three_from(k: int) -> [int; 3] = [k, k + 1, k + 2]
+fn two_names(k: int) -> [text; 2] = ["the first of {k}", "the second of {k}"]
+fn crate(k: int) -> Crate = Crate(three_from(k), two_names(k), [k, k])
+fn digits_of(xs: [int]) -> int { var all = 0; for x in xs { all = all * 10 + x }; return all }
+// = the first of 4, the first of 4, x
+// = the first of 7, the first of 7, 77
+// = the first of 5, the first of 5, 55
+export fn a_part_of_a_choice() {
+  let own = crate(5)
+  for k in 0..3 {
+    let name = k > 0 ? (k > 1 ? own : crate(7)).names[0] : "the first of {k + 4}"
+    let part = k > 0 ? (k > 1 ? own : crate(7)).more : []
+    let all = [k > 0 ? (k > 1 ? own : crate(7)).names[0] : name, part.count > 0 ? "{digits_of(part)}" : "x"]
+    print("{name}, {all[0]}, {all[1]}")
+  }
+}
+// = 90 90 90 90 90 90 90
+// = 456 567 56 78 234 567 34
+export fn a_choice_with_a_fixed_list() {
+  let crates = [crate(4), crate(5)]; let long = [9, 0]
+  for flag in [false, true] {
+    let one = int(flag); let a = flag ? three_from(4) : long
+    let b = digits_of(flag ? crates[one].sides : long); let c = digits_of(flag ? crates[one].sides[0..2] : long)
+    let d = digits_of(flag ? three_from(7)[0..2] : long); let e = digits_of(flag ? crate(2).sides : long)
+    let f = digits_of(flag ? (one == 0 ? three_from(1) : crates[one].sides) : long); var g = 0
+    for x in flag ? three_from(3)[0..2] : long { g = g * 10 + x }
+    print("{digits_of(a)} {b} {c} {d} {e} {f} {g}")
+  }
+}
+// = 9: 9 / 9 / 9
+// = the first of 5+the second of 5: the second of 6 / the first of 5 / the first of 8+the second of 8
+export fn a_choice_with_fixed_texts() {
+  let crates = [crate(4), crate(5)]; let long = ["{4 + 5}"]
+  for flag in [false, true] {
+    let a = join(flag ? crates[1].names : long, "+"); let b = join(flag ? two_names(6)[1..2] : long, "+")
+    let c = join(flag ? crates[1].names[0..1] : long, "+"); let d = join(flag ? crate(8).names : long, "+")
+    print("{a}: {b} / {c} / {d}")
+  }
+}
+
+// ---- a fixed list in a written one: a loop over it, or a function, sees it as it was at the start ----
+var top_three = three_from(1)
+fn first_of_all(all: [[int]]) -> int { top_three[0] = 9; return all[0][0] }
+fn first_of_more(c: Crate) -> int { top_three[0] = 9; return c.more[0] }
+// = 123 12 / 123 / 123 / 1 9 1 9
+export fn a_fixed_list_in_a_written_one() {
+  var own = three_from(1); var a = ""; var b = 0; var c = 0
+  for xs in [own, two_from(1)] { own[1] = 9; a += "{digits_of(xs)} " }
+  own = three_from(1)
+  for x in [own, two_from(1)][own[0] - 1] { own[1] = 9; b = b * 10 + x }
+  own = three_from(1)
+  for x in Crate(own, two_names(1), own).more { own[1] = 9; c = c * 10 + x }
+  let d = first_of_all([top_three, two_from(1)]); let e = top_three[0]
+  top_three = three_from(1)
+  let f = first_of_more(Crate(top_three, two_names(1), top_three)); let g = top_three[0]
+  print("{a}/ {b} / {c} / {d} {e} {f} {g}")
+}
+
+// ---- a value that may be missing, as a parameter ----
+fn perhaps(k: int) -> [int]? { if k == 0 { return none("it is {k}") } return [k, k + 1] }
+fn twice_of(v: [int]?) -> text {
+  let x = v else why { return why }
+  let y = v else { return "never" }
+  return "{shown(x)} {shown(y)}"
+}
+fn more_of(v: [int]?) -> text { var x = v else why { return "{why}!" } x += [9]; return shown(x) }
+fn either(k: int, v: [int]?) -> text { let x = (k == 1 ? perhaps(k + 1) : v) else why { return why } return shown(x) }
+// = it is 0, it is 0!, it is 0
+// = 1 2 1 2, 1 2 9, 2 3
+// = 2 3 2 3, 2 3 9, 2 3
+export fn a_parameter_that_may_be_missing() {
+  for k in 0..3 { print("{twice_of(perhaps(k))}, {more_of(perhaps(k))}, {either(k, perhaps(k))}") }
+}
+fn count_in(v: [int]?) -> text { let x = v else why { return why } return "{x.count}" }
+fn first_there(k: int, v: [int]?, all: [int: [int]]) -> [int]? = k == 1 ? all[1] : k == 2 ? v : all[k]
+fn on_to(v: [int]?) -> text = count_in(v)
+// = 2 2 there is no 5
+// = there is no 0, 2, 2, there is no 3
+// = 2 it is 0
+export fn a_choice_of_places_in_a_table() {
+  var all: [int: [int]] = [:]; all[1] = [3, 4]; let f = all.count > 0
+  print("{count_in(f ? all[1] : all[2])} {count_in(!f ? all[2] : f ? all[1] : all[3])} {count_in(!f ? all[1] : all[5])}")
+  print(join([count_in(first_there(k, f ? perhaps(5) : perhaps(0), all)) for k in 0..4], ", "))
+  print("{on_to(f ? all[1] : perhaps(1))} {on_to(f ? perhaps(0) : all[1])}")
+}

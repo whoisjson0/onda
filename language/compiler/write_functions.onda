@@ -1,0 +1,211 @@
+// write_functions.onda: functions, passes, and the values at the top. Only what is used is written.
+use system
+
+struct CTexts { head, body: int = 0 }                  // chains
+var c_function_texts: [CTexts] = []  // by decl, so that they stand in the order of the source
+var c_is_used: [bool] = []        // by decl
+var c_waiting_functions: [int] = []                    // decls that are used and not written yet
+var c_values_used: [int] = []     // decls of lets and vars
+var c_heads_of_functions = 0      // chains
+var c_values = 0
+var c_bodies = 0
+
+fn c_use_function(decl: int) -> text {
+  if !c_is_used[decl] { c_is_used[decl] = true; c_waiting_functions += [decl] }
+  return c_function(decl)
+}
+fn c_need_value(decl: int) { if !c_is_used[decl] { c_is_used[decl] = true; c_values_used += [decl] } }
+fn c_use_value(decl: int) -> text {
+  c_need_value(decl)
+  return c_value_name(decl)
+}
+
+// ---- functions ----
+fn c_param(p: int) -> text {      // its type and name in the head
+  let l = nodes[p].decl; let t = locals[l].type
+  return c_declared(l, nodes[p].mark == .var_ ? "{c_type(t)} *" : c_param_type(t))
+}
+fn c_params(decl: int) -> text {
+  let first: [text] = c_takes_spot(decl) ? ["const Spot *spot"] : []
+  let all = first + [c_param(p) for p in kids_of(decls[decl].node) if nodes[p].kind == .param]
+  return all.count == 0 ? "void" : join(all, ", ")
+}
+fn c_result(decl: int) -> int = types[decls[decl].type].of
+fn gather_functions() {
+  for all in c_function_texts {
+    if all.head > 0 { c_go_to_end(c_heads_of_functions); write_chain_here(all.head) }
+    if all.body > 0 { c_go_to_end(c_bodies); write_chain_here(all.body) }
+  }
+}
+fn write_function(decl: int) {
+  let node = nodes[decls[decl].node]; let all = CTexts(c_chain(), c_chain())
+  c_function_texts[decl] = all
+  c_deep = 0
+  if node.mark == .extern_ || node.mark == .given {
+    c_go_to_end(all.head)
+    let border = node.mark == .extern_ ? "BORDER_ " : ""
+    write_line("{border}{c_type(c_result(decl))} {c_function(decl)}({c_params(decl)});")
+    if node.mark == .extern_ || node.b == 0 { return }
+  }
+  if node.b == 0 { return }       // Onda's own, in onda-run.h
+  if node.sign == .pass { write_pass(decl); return }
+  let itself = c_calls_itself[decl] ? "CALLS_ITSELF_ " : ""
+  let name = node.mark == .given ? "default_{words[node.word]}" : c_function(decl)
+  let where = node.mark == .given ? "" : c_is_for_c(decl) ? "BORDER_ " : "static "
+  let ends = c_result(decl) == never_type ? "_Noreturn " : ""
+  let head = "{where}{ends}{c_type(c_result(decl))} {name}({c_params(decl)})"
+  c_go_to_end(all.head)
+  write_line("{itself}{head};")
+  c_go_to_end(all.body)
+  c_token = node.token
+  c_on_chip = c_runs_on_chip[decl]
+  if c_on_chip { c_find_no_chip(decl) }
+  write_open("{head} \{")
+  if node.sign == .thing_ && !decls[decl].own { c_begin_telling(name_of(decls[decl].word), decls[decl].node) }
+  if itself != "" { write_line("deep_({c_where(decls[decl].node)});") }
+  write_looks_first(decl)
+  write_function_body(decl)
+  write_close()
+  c_end_telling()
+  c_on_chip = false; c_token = 0
+  write_line("")
+}
+fn write_function_body(decl: int) {
+  let node = nodes[decls[decl].node]; let of = c_result(decl)
+  c_made_up = 0
+  for p in kids_of(decls[decl].node) {
+    let is_lent = nodes[p].mark == .var_ || nodes[p].kind == .part || is_of_c(locals[nodes[p].decl].type)
+    c_locals[nodes[p].decl] = CLocal(is_lent ? .lent : .plain, view: true)
+  }
+  c_return = CReturn(of, owner: decls[decl].node)
+  c_is_end = true
+  write_statements(node.b)
+  if types[of].form == .maybe && types[of].of == nothing_type {
+    write_line("return (R_nothing)\{.ok = true};")
+  }
+}
+
+// ---- passes: a function for a point, one for a row of points, and one that hands the rows to the cores ----
+struct CPass { counts: [text] = []; given, parts: [int] = []; few: int = 1 }  // given, parts: nodes
+fn c_pass(decl: int) -> CPass {
+  let n = decls[decl].node; var all = CPass()
+  for p, i in kids_of(n) {
+    if nodes[p].kind == .part { all.parts += [p] }
+    else if i < nodes[n].number { all.counts += [c_local_name(nodes[p].decl)] }
+    else { all.given += [p] }
+  }
+  if all.counts.count == 1 && all.parts.count == 0 { all.few = 64 }  // so many points at a time
+  return all
+}
+fn write_pass(decl: int) {
+  let node = nodes[decls[decl].node]; let name = words[node.word]; let all = c_pass(decl)
+  c_go_to_end(c_function_texts[decl].body)
+  c_token = node.token
+  write_point(decl, "{name}_point_")
+  c_token = 0
+  write_open("struct {name}_with_ \{                       // what all its points share")
+  write_line("int {join(["{c}_n" for c in all.counts], ", ")};")
+  if c_result(decl) != nothing_type { write_line("{c_type(c_result(decl))} *list;") }
+  for p in all.given {
+    let l = nodes[p].decl
+    write_line("{c_spaced(c_param_type(locals[l].type))}{c_local_name(l)}_;")
+  }
+  for p in all.parts {
+    write_line("{c_type(locals[nodes[p].decl].type)} {c_local_name(nodes[p].decl)}_;")
+    write_line("int {c_local_name(nodes[p].decl)}_by;")
+  }
+  write_close("};")
+  write_row(decl, name, all)
+  write_pass_call(decl, name, all)
+}
+fn write_point(decl: int, name: text) {
+  var heads: [text] = []
+  for p in kids_of(decls[decl].node) {
+    let l = nodes[p].decl
+    heads += [nodes[p].kind == .part ? c_declared(l, "{c_type(locals[l].type)} *") : c_param(p)]
+  }
+  write_open("HERE_ {c_type(c_result(decl))} {name}({join(heads, ", ")}) \{")
+  write_function_body(decl)
+  write_close()
+}
+fn write_row(decl: int, name: text, all: CPass) {
+  let gives = c_result(decl) != nothing_type; let last = all.counts[all.counts.count - 1]
+  write_open("static void {name}_row_(void *given_, size_t row_) \{")
+  write_line("const struct {name}_with_ *with_ = given_;")
+  if all.few > 1 {
+    write_line("int first_ = (int)row_ * {all.few};")
+    let is_there = "{last} < with_->{last}_n && {last} - first_ < {all.few}"
+    write_open("for (int {last} = first_; {is_there}; {last}++) \{")
+  } else { write_line("int {last} = (int)row_;") }
+  var k = last
+  for i in 1..all.counts.count {
+    let c = all.counts[all.counts.count - 1 - i]
+    write_open("for (int {c} = 0; {c} < with_->{c}_n; {c}++) \{")
+    k = "{(i == 1 ? "(int64_t){k}" : "({k})")} * with_->{c}_n + {c}"
+  }
+  if all.parts.count > 0 { write_line("int64_t point_ = {k};"); k = "point_" }
+  for p in all.parts { write_part(p) }
+  var args: [text] = []
+  for p, i in kids_of(decls[decl].node) {
+    let own = c_local_name(nodes[p].decl)
+    args += [nodes[p].kind == .part ? "&{own}" : i < nodes[decls[decl].node].number ? own : "with_->{own}_"]
+  }
+  write_line("{(gives ? "with_->list[{k}] = " : "")}{name}_point_({join(args, ", ")});")
+  for i in 1..all.counts.count { write_close() }
+  if all.few > 1 { write_close() }
+  write_close()
+}
+// var part: list by n: the places k * n to k * n + n - 1 of the list, as far as there are any
+fn write_part(p: int) {
+  let own = c_local_name(nodes[p].decl)
+  write_line("{c_type(locals[nodes[p].decl].type)} {own} = \{0, 0, PART_};")
+  write_line("int64_t {own}_at = point_ * with_->{own}_by;")
+  write_open("if ({own}_at < with_->{own}_.n) \{")
+  write_line("{own}.p = with_->{own}_.p + {own}_at;")
+  write_line("{own}.n = (int)min_long_(with_->{own}_.n - {own}_at, with_->{own}_by);")
+  write_close()
+}
+fn write_pass_call(decl: int, name: text, all: CPass) {
+  let of = c_result(decl); let gives = of != nothing_type; let list = gives ? c_type(c_list_of(of)) : "void"
+  let head = "static {list} {c_function(decl)}({c_params(decl)}, const char *where_)"  // where it is called
+  c_token = nodes[decls[decl].node].token
+  write_open("{head} \{")
+  write_line("struct {name}_with_ with_ = \{{join([".{c}_n = {c}" for c in all.counts], ", ")}};")
+  write_line("int count_ = points_((int[])\{{join(all.counts, ", ")}}, {all.counts.count}, where_);")
+  for p in all.given { let own = c_local_name(nodes[p].decl); write_line("with_.{own}_ = {own};") }
+  for p in all.parts {
+    let own = c_local_name(nodes[p].decl); let whole = nodes[nodes[p].a]
+    write_line("with_.{own}_ = {c_use_value(whole.decl)};")
+    write_line("with_.{own}_by = {c_value(nodes[p].b).text};")
+    write_line("if (with_.{own}_by < 1)")
+    write_line("  mistake_({c_where(p)}, \"every point needs a part of at least 1 of {words[whole.word]}\");")
+  }
+  if gives {
+    write_line("{list} list_ = \{0};")
+    write_line("with_.list = count_ ? more_{list}_(&list_, count_, where_) : 0;")
+  }
+  write_line("if (count_)")
+  let rows = all.few > 1 ? "(count_ - 1) / {all.few} + 1" : all.counts[all.counts.count - 1]
+  write_line("  on_cores_({name}_row_, &with_, {rows});")
+  if gives { write_line("return list_;") }
+  write_close()
+  c_token = 0
+  write_line("")
+  c_go_to_end(c_function_texts[decl].head)
+  write_line("{head};")
+}
+fn c_list_of(of: int) -> int {    // in types
+  for t, i in types { if t.form == .list && t.of == of { return i } }
+  stop("nobody speaks of a list of the type {of}")
+}
+
+// A function whose value is dropped, for a place that wants a thing.
+fn write_dropping(decl: int) {
+  let all = types[decls[decl].type].params; let name = c_use_function(decl)
+  let heads = [c_spaced(c_param_type(t)) for t in all]
+  c_go_to_end(c_function_texts[decl].head)
+  let takes = all.count == 0 ? "void" : join(["{heads[i]}x{i}" for i in 0..heads.count], ", ")
+  write_open("static void drop_{name}_({takes}) \{")
+  write_line("(void){name}({join(["x{i}" for i in 0..all.count], ", ")});")
+  write_close()
+}

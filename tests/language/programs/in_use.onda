@@ -1,0 +1,112 @@
+// in_use.onda: C calls back (driver.c) what changes a list of the top that is in use at that moment.
+use system
+extern fn ask_back(h: fn(int) -> int, k: int) -> int                   // calls h(k)
+extern fn call_back(k: int) -> int                                    // calls leave_none(k)
+struct Nest { name: text; eggs: [int] }
+var nest = Nest("wren", [1, 2, 3])
+var noted = ""
+  export fn leave_none(k: int) -> int { nest = Nest("none", []); return k }
+fn note(k: int) -> int { noted += " {k}"; return k }
+
+// ---- handed over ----
+fn last_egg(n: Nest) -> int { let k = call_back(0); return n.eggs[2 + k] }
+fn sum_of(all: [int], more: int = 0) -> int { let k = call_back(0); return sum(all) + more + k }
+fn name_of(n: Nest) -> text { let k = call_back(0); return "{n.name}{k}" }
+fn is_empty(all: [int]) -> bool { let k = call_back(0); return all.count == k }
+fn add_one(var all: [int]) { all += [call_back(4)] }
+fn quiet(all: [int]) -> int = all.count               // calls nobody
+
+// stop +0: C calls leave_none while nest is in use here, and leave_none changes it. Copy it first: let c = nest
+export fn a_struct() { print("{last_egg(nest)}") }
+// stop +0: C calls leave_none while nest is in use here, and leave_none changes it. Copy it first: let c = nest
+export fn a_field() { print("{sum_of(nest.eggs)}") }
+// stop +0: C calls leave_none while nest is in use here, and leave_none changes it. Copy it first: let c = nest
+export fn with_and() { add_one(&nest.eggs) }
+// stop +1: C calls leave_none while nest is in use here, and leave_none changes it. Copy it first: let c = nest
+export fn in_a_new_struct() {
+  print("{last_egg(Nest("new", nest.eggs))}")
+}
+// stop +2: C calls leave_none while nest is in use here, and leave_none changes it. Copy it first: let c = nest
+export fn one_of_two() {
+  let other = Nest("owl", [4, 5, 6])
+  print("{last_egg(noted == "" ? nest : other)}")
+}
+// stop +3: C calls leave_none while nest is in use here, and leave_none changes it. Copy it first: let c = nest
+export fn where_a_condition_asks() {
+  var rounds = 0
+  if quiet(nest.eggs) == 3 { rounds += 1 }
+  while rounds > 0 && !is_empty(nest.eggs) { rounds -= 1 }
+  print("{rounds}")
+}
+// = 1 2
+// stop +3: C calls leave_none while nest is in use here, and leave_none changes it. Copy it first: let c = nest
+export fn the_order_stays() {
+  print("{note(1)} {note(2)}")
+  // what stands before it is worked out, what comes after it is not
+  print("{note(3)} {name_of(nest)} {note(4)}")
+}
+fn go(h: fn([int]) -> int, all: [int]) -> int = h(all)
+fn go_on(h: fn([int]) -> int) -> int = h(nest.eggs)
+fn sum_back(all: [int]) -> int = sum_of(all)
+// stop +0: C calls leave_none while nest is in use here, and leave_none changes it. Copy it first: let c = nest
+export fn through_a_function_that_was_handed() { print("{go(sum_back, nest.eggs)}") }
+// stop in go_on: C calls leave_none while nest is in use here, and leave_none changes it. Copy it first: let c = nest
+export fn to_a_function_that_was_handed() { print("{go_on(sum_back)}") }
+
+// ---- gone through ----
+// = 1
+// stop +0: C calls leave_none while nest is in use here, and leave_none changes it. Copy it first: let c = nest
+export fn in_a_loop() { for e in nest.eggs { print("{e}"); if e == 1 { let _ = call_back(e) } } }
+// stop +0: C calls leave_none while nest is in use here, and leave_none changes it. Copy it first: let c = nest
+export fn in_an_each() { print("{sum([e + call_back(1) for e in nest.eggs])}") }
+
+// ---- a function that C was handed before, and keeps ----
+extern fn keep_it(h: fn(int) -> int)
+extern fn call_kept(k: int) -> int
+var ages: [text: int] = [:]
+fn forget(k: int) -> int { ages = [:]; return k }
+// = wren 3
+// stop +3: C calls forget while ages is in use here, and forget changes it. Copy it first: let c = ages
+export fn a_table() {
+  ages["wren"] = 3; ages["owl"] = 9
+  keep_it(forget)
+  for age, name in ages { print("{name} {age}"); let _ = call_kept(age) }
+}
+// = wren 3
+// = owl 9
+// = 0
+export fn a_loop_that_names_it() {                // so it is known beforehand, and the loop has a copy
+  ages["wren"] = 3; ages["owl"] = 9
+  for age, name in ages { print("{name} {age}"); let _ = ask_back(forget, age) }
+  print("{ages.count}")
+}
+
+// ---- nothing is wrong here ----
+// = 3 wren0 6 0
+export fn copies() {
+  let c = nest
+  print("{last_egg(c)} {name_of(c)} {sum_of(c.eggs)} {nest.eggs.count}")
+}
+// = 3
+// = 0 1
+export fn before_and_after() {                    // the loop is over, however it ends
+  for e in nest.eggs { if e == 1 { continue }; if quiet(nest.eggs) == 3 { print("{quiet(nest.eggs)}"); break } }
+  let k = call_back(1)
+  print("{nest.eggs.count} {k}")
+}
+fn first_of(all: [int]) -> int { for e in nest.eggs { if e > 1 { return e + all.count } } return call_back(0) }
+// = 5
+// = 0 7
+export fn after_a_return() {
+  print("{first_of([1, 2, 3])}")
+  let k = call_back(7)
+  print("{nest.eggs.count} {k}")
+}
+// = 2 0
+export fn a_number_of_it() { print("{second(nest.eggs[1], nest.eggs.count)} {nest.eggs.count}") }
+fn second(e, count: int) -> int { let k = call_back(0); return count == 3 ? e + k : 0 }
+// = 3 0
+export fn worked_out_before() {                   // the count is known when C calls
+  let k = quiet(nest.eggs) + call_back(0)
+  print("{k} {nest.eggs.count}")
+}

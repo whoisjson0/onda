@@ -1,0 +1,285 @@
+// names.onda: what is declared at the top, the names inside a function, and what a name means at a place.
+use system
+
+// Names in two lists by the number of the word, for a function may share its name with a value. The film sees
+// its own, those that its libraries export and those of Onda; one of the first hides one of the last. A
+// library sees the same of itself, and nothing of the film.
+struct Names {
+  values, functions: [int] = []   // in decls
+  taken: [int] = []               // those of them that come from another library
+}
+var in_onda = Names()                             // all of Onda
+var by_onda = Names()                             // what of it is there for films and libraries
+var seen_from: [Names] = []                       // by the number of the library; 0: what the film sees
+
+fn declare_all() {
+  let none = [0 for w in words]
+  in_onda = Names(none, none); by_onda = in_onda; seen_from = [in_onda for l in libraries]
+  for n in tops {
+    if nodes[n].kind == .ink || nodes[n].kind == .ground {
+      for k in kids_of(n) { declare(k, nodes[n].kind == .ground) }
+    } else if nodes[n].word > 0 && !(nodes[n].kind in [.film, .shot, .use_library]) {
+      declare(n)
+    }
+  }
+  for n in tops { if nodes[n].kind == .use_library { take_names(n) } }
+}
+fn is_own(n: int) -> bool = files[tokens[nodes[n].token].file].own
+fn library_of(n: int) -> int = files[tokens[nodes[n].token].file].library
+fn begins_small(kind: Kind) -> bool = !(kind in [.struct_, .fields, .enum_, .material, .wrong])
+
+fn declare(n: int, ground: bool = false) {
+  let d = nodes[n]; let own = is_own(n); let k = decls.count; let library = library_of(n)
+  if !own && !may_be_declared(n) { return }
+  decls += [Decl(d.kind, d.word, n, own, library, ground)]
+  nodes[n].decl = k
+  if d.kind == .fields { return }                 // these are no names of the film: see fields_named()
+  if own {
+    put_name(&in_onda, d.word, k)
+    if is_offered(k) { put_name(&by_onda, d.word, k) }
+  } else { put_name(&seen_from[library], d.word, k) }
+  if d.kind == .struct_ { decls[k].type = type_number(Type(.struct_, decl: k)) }
+  if d.kind == .enum_ { decls[k].type = type_number(Type(.enum_, decl: k)) }
+}
+fn put_name(var names: Names, word, d: int) {
+  if is_function(node_of(d)) { names.functions[word] = d } else { names.values[word] = d }
+}
+fn is_offered(d: int) -> bool =                  // one of Onda's own
+  !files[tokens[nodes[node_of(d)].token].file].exports || is_exported(d)
+fn is_function(n: int) -> bool =
+  nodes[n].kind == .function || nodes[n].kind == .wrong && nodes[n].sign in [.fn_, .thing_, .pass]
+fn shares_name(kind: Kind) -> bool = kind in [.function, .top_let, .top_var, .dial, .ink_name, .look, .wrong]
+fn may_be_declared(n: int) -> bool {
+  let d = nodes[n]; let name = name_of(d.word); let w = as_word(d.word); let library = library_of(n)
+  let same = is_function(n) ? seen_from[library].functions[d.word] : seen_from[library].values[d.word]
+  let other = is_function(n) ? seen_from[library].values[d.word] : seen_from[library].functions[d.word]
+  let there = same > 0 ? same
+    : other > 0 && !(shares_name(d.kind) && shares_name(decls[other].kind)) ? other : 0
+  if there > 0 {
+    tell_token(d.token, "{name} is there already ({where_is(decls[there].node)})")
+    return false
+  }
+  if !is_good_name(d.token, n) { return false }
+  let whose = hidden_of(d.word, n)
+  if library == 0 && whose != "" {
+    note_token(d.token, "from here on {name} is your own; that of the {whose} cannot be reached any more")
+  }
+  return true
+}
+fn is_good_name(token, n: int) -> bool {          // for what the node n declares
+  let kind = nodes[n].kind; let word = tokens[token].word; let name = name_of(word); let w = as_word(word)
+  if !film.system && w in [.t, .shot, .cam, .plan, .spot, .picture] {
+    tell_token(token, "{name} is given by the engine: take another name")
+    return false
+  }
+  if kind == .ink_name && w in [.sky, .sun, .haze, .under] {
+    tell_token(token, "every look has a row {name} of its own: give the ink another name")
+    return false
+  }
+  let is_type = kind in [.struct_, .enum_, .material]
+  if always_type(word) > 0 && is_type && !(is_struct_of_c(n) && is_of_films(w)) {
+    tell_token(token, "{name} is a type of the language: take another name")
+    return false
+  }
+  if !begins_small(kind) && kind != .wrong && !begins_big(word) {
+    tell_token(token,
+      "{name}: the names of structs, enums and materials begin with a capital: {with_big(name)}")
+  }
+  if begins_small(kind) && begins_big(word) && nodes[n].mark != .extern_ {                // C chose that name
+    tell_token(token, "{name}: only structs, enums and materials begin with a capital: {with_small(name)}")
+  }
+  return true
+}
+fn is_struct_of_c(n: int) -> bool = nodes[n].kind == .struct_ && nodes[n].mark == .extern_
+fn hidden_of(word, n: int) -> text {              // whose name does n hide with it: engine, language or ""
+  let hides_engine = !is_struct_of_c(n)
+    && (is_function(n) ? by_onda.functions[word] : by_onda.values[word]) > 0
+  if hides_engine && word != int(Word.place) { return "engine" }       // place is known by its \{ }
+  return is_function(n) && is_always(word) ? "language" : ""
+}
+
+// ---- use storm, use storm(rags: storm_rags): what the library exports has a name here, too ----
+fn library_called(name: text) -> int {            // 0: there is none
+  for l, i in libraries { if i > 0 && l.name == name { return i } }
+  return 0
+}
+fn is_exported(d: int) -> bool = nodes[node_of(d)].mark == .export
+fn take_names(n: int) {
+  let from = library_called(name_of(nodes[n].word))
+  for k in kids_of(n) { check_new_name(n, k, from) }
+  for d, i in decls {
+    if i == 0 || d.library != from || !is_exported(i) { continue }
+    var token = nodes[n].token; var word = d.word
+    for k in kids_of(n) {
+      if nodes[k].word == d.word { token = nodes[nodes[k].b].token; word = tokens[token].word }
+    }
+    take_name(n, token, i, word)
+  }
+}
+fn check_new_name(n, k, from: int) {              // rags: storm_rags
+  let name = name_of(nodes[k].word); let mine = name_of(nodes[nodes[k].b].word)
+  let all = [name_of(d.word) for d, i in decls if i > 0 && d.library == from && is_exported(i)]
+  if name in all { return }
+  tell_node(k, mine in all ? "the name in the library comes first, then your own: \
+      {spelled_as(.use)} {name_of(nodes[n].word)}({mine}: {name})"
+    : "the library {name_of(nodes[n].word)} exports no {name}{hint(nearest(name, all))}")
+}
+fn take_name(n, token, d, word: int) {
+  let here = library_of(n); let f = node_of(d); let name = name_of(word)
+  let from = libraries[decls[d].library].name; let was = name_of(decls[d].word)
+  let there = is_function(f) ? seen_from[here].functions[word] : seen_from[here].values[word]
+  let mine = begins_big(decls[d].word) ? "{with_big(from)}{was}" : "{from}_{was}"
+  let other = "{spelled_as(.use)} {from}({was}: {mine})"
+  if there == d { return }                        // two files say the same use
+  if word != decls[d].word && !is_good_name(token, f) { return }
+  if there > 0 && decls[there].library != here {
+    tell_token(token, "{name} is exported by {libraries[decls[there].library].name}, too. \
+      Give one of the two another name here: {other}")
+  } else if there > 0 {
+    if here > 0 { return }
+    note_token(token, "{name} is your own ({where_is(node_of(there))}), so that of the library {from} is not \
+      seen. With another name it is: {other}")
+  } else {
+    let whose = hidden_of(word, f)
+    if here == 0 && whose != "" {
+      note_token(token, "{name} is that of the library {from}, not that of the {whose}. \
+        With another name both are there: {other}")
+    }
+    seen_from[here].taken += [d]
+    put_name(&seen_from[here], word, d)
+  }
+}
+// Types that no system file has, so a struct of C may be called like that.
+fn is_of_films(w: Word) -> bool = film.system && w in [.ink_type, .material_type, .look_type]
+fn fields_named(name: Word) -> int {              // what film, ground and material may set: in decls
+  for d, i in decls { if d.kind == .fields && d.word == int(name) { return i } }
+  return 0
+}
+let small_letters = "abcdefghijklmnopqrstuvwxyz"
+let big_letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+fn with_big(name: text) -> text = other_first(name, small_letters, big_letters)
+fn with_small(name: text) -> text = other_first(name, big_letters, small_letters)
+fn other_first(name, from, to: text) -> text {
+  for i in 0..from.count {
+    if name.count > 0 && name[0] == from[i] { return "{to[i..i + 1]}{name[1..name.count]}" }
+  }
+  return name
+}
+struct Name { word, decl: int }
+fn all_names_here() -> [Name] {                   // of the top, that can be seen from here
+  var all: [Name] = []
+  for names in now.own ? [in_onda] : [by_onda, seen_from[now.library]] {
+    for list in [names.values, names.functions] {
+      for d, word in list { if d > 0 { all += [Name(word, d)] } }
+    }
+  }
+  return all
+}
+fn is_seen(d: int) -> bool =                      // from here
+  decls[d].own ? now.own || is_offered(d)
+    : !now.own && (decls[d].library == now.library || d in seen_from[now.library].taken)
+
+// What does a name at the top mean here: a function or something to call, or a value? If there is only the
+// other of the two, then that; 0: nothing.
+fn find(word: int, called: bool) -> int {
+  let d = find_from(now.own, now.library, word, called)
+  return d == 0 && question.is_checked ? kept_by_a_library(word, called) : d
+}
+fn find_from(own: bool, library, word: int, called: bool) -> int {
+  if word >= in_onda.values.count { return 0 }
+  let mine = own ? 0 : seen_from[library].values[word]
+  let mine_called = own ? 0 : seen_from[library].functions[word]
+  let its = own ? in_onda.values[word] : by_onda.values[word]
+  let its_called = own ? in_onda.functions[word] : by_onda.functions[word]
+  if called {
+    if mine_called > 0 { return mine_called }
+    if mine > 0 && can_be_called(mine) { return mine }
+    if its_called > 0 { return its_called }
+  }
+  if mine > 0 { return mine }
+  if its > 0 { return its }
+  if mine_called + its_called > 0 { return mine_called > 0 ? mine_called : its_called }
+  return library > 0 ? of_ground(word) : 0
+}
+// A library may ask how high the land is, also without one, and for its ink if the film has no function for it.
+fn of_ground(word: int) -> int {
+  let there = seen_from[0].functions[word]
+  if decls[there].ground { return there }
+  if as_word(word) == .height { return in_onda.functions[int(Word.no_height)] }
+  return as_word(word) == .kind ? in_onda.functions[int(Word.no_kind)] : 0
+}
+fn can_be_called(d: int) -> bool = decls[d].kind in [.struct_, .material]
+
+// ---- names inside a function ----
+var scope: [int] = []                             // the locals that are there now
+var local_named: [int] = []                       // by the number of the word: the local; 0: none
+
+fn local_of(word: int) -> int = word < local_named.count ? local_named[word] : 0
+fn add_local(n, type: int, changes: bool = false) -> int {             // n: the node that brings the name
+  let word = nodes[n].word; let name = name_of(word); let token = nodes[n].token
+  if word == 0 { return 0 }                       // it could not be read
+  if word == int(Word.thrown) { return new_local(n, type, changes) }   // nobody finds it
+  if local_of(word) > 0 {
+    let line = place_of(nodes[locals[local_of(word)].node].token).line
+    tell_token(token, "{name} is in use here already (line {line}): take another name")
+  }
+  if begins_big(word) { tell_token(token, "{name}: names of values begin small: {with_small(name)}") }
+  if !now.own && !film.system { check_given_name(token) }
+  let l = new_local(n, type, changes)
+  scope += [l]
+  while local_named.count <= word { local_named += [0] }
+  locals[l].hides = local_named[word]
+  local_named[word] = l
+  return l
+}
+fn new_local(n, type: int, changes: bool) -> int {
+  locals += [Local(nodes[n].word, n, type, changes, loops: now.loops, owner: now.owner)]
+  let l = locals.count - 1
+  nodes[n].decl = l; nodes[n].type = type; nodes[n].means = .local
+  return l
+}
+fn bring(n, type: int, changes: bool = false) { let _ = add_local(n, type, changes) }
+fn check_given_name(token: int) {
+  let w = as_word(tokens[token].word); let name = name_at(token)
+  if w == .t {
+    tell_token(token, "{name} is the time and is simply there. Leave it out here; \
+      the caller writes `f(...) {spelled_as(.at_)} {name} - .1` for another moment")
+  } else if w in [.shot, .cam, .plan, .spot, .picture] {
+    tell_token(token, "{name} is given by the engine: take another name")
+  }
+}
+fn leave_scope(count: int) {                      // all but the first so many names end here
+  if scope.count <= count { return }
+  for i in scope.count - 1..=count by -1 { let l = locals[scope[i]]; local_named[l.word] = l.hides }
+  scope = scope[0..count]
+}
+
+// ---- where the checking is: what the text at this place may do ----
+struct Here {
+  own: bool = false               // in a file of Onda itself: names of the film are not seen
+  library: int = 0                // in a file of this library; 0: of none
+  top: int = 0                    // the declaration that is checked
+  owner: int = 0                  // that, or the .body inside it that gives a value
+  piece: int = 0                  // what is read is written down here
+  loops: int = 0                  // how many loops are round this place
+  inside: int = 0                 // how many of them break may leave
+  gives: Gives = .never           // what return does here
+  type: int = 0                   // the type that it gives
+  said: bool = false              // of .first: the place says the type
+  sets: bool = false              // on the left of =
+  apart: bool = false             // each argument is a piece of its own: use mood(...)
+  fixed: bool = false             // in a field of a material that all its parts share
+  alone: int = 0                  // the value that is a statement of its own
+  perhaps: int = 0                // how many conditions and loops are round this place
+  left: bool = false              // some way through has ended before it
+  draws: Word = .no_word          // where things may be called: world, scenery, over, thing
+}
+enum Gives { never, nothing, value, first, no_end }                    // first: the first return says the
+                                  // type; no_end: of a function that never comes back
+var now = Here()
+
+fn begin(n, piece: int) {                         // the declaration n
+  leave_scope(0)
+  now = Here(is_own(n), library_of(n), n, n, piece)
+}
+fn new_piece() -> int { pieces += [Piece()]; return pieces.count - 1 }

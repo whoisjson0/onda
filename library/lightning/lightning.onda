@@ -1,0 +1,169 @@
+// lightning: bolts to the ground, and the light they throw. How to use it: GUIDE.md
+// All of it is a formula of the time: when the next one comes, its way down, and how bright it is now.
+
+use cumulus
+use overcast
+use rain
+use wind
+
+// The seconds of the shot at which it strikes; empty: by itself, every strike_every seconds
+export dial strikes: [float] = []
+// By itself: every so many seconds, about; 0: never
+export dial strike_every: float = 6
+// The colour of the bolt and of what it lights
+export dial strike_light: colour = rgb(.86, .80, 1)
+
+struct Strike { age: float; key: int }                // seconds since it struck, below 0 before; which one it is
+
+// The strike that is nearest to now: the last one, or the next if it is about to come. Each storm has its own by
+// its seed, eight different ones
+let now = [nearest_strike(seed) for seed in 0..8]
+// so that a strike at second 4 is there in the picture of second 4
+let hair = .005
+fn nearest_strike(seed: int) -> Strike {
+  var best = Strike(1e9, 0)
+  if strikes.count > 0 {
+    let late = seed > 0 ? .7 + 1.8 * rnd(seed, 2, 900) : 0            // the second storm answers the first
+    for s, i in strikes {
+      let age = t - s - late + hair; if age > -.2 && age < best.age { best = Strike(age, i + 1000 * shot.number) }
+    }
+    return best
+  }
+  if strike_every <= 0 { return best }
+  let clock = shot.start + t; let turn = int(floor(clock / strike_every))
+  for n in turn - 1..turn + 2 {
+    let age = clock - (n + .12 + .7 * rnd(n, 1, 900 + 7 * seed)) * strike_every + hair
+    if age > -.2 && age < best.age { best = Strike(age, n) }
+  }
+  return best
+}
+// Two or three strokes in the same channel, each at once there and quickly gone; the air glows on a little
+fn strokes(age: float, key: int) -> float {
+  if age < 0 || age > 2 { return 0 }
+  let second = .13 + .06 * rnd(key, 2, 901); let third = second + .10 + .09 * rnd(key, 3, 901)
+  var k = exp(-age / .075) + .30 * exp(-age / .30)
+  if age > second { k += .80 * exp(-(age - second) / .06) }
+  if age > third && rnd(key, 4, 901) > .4 { k += .65 * exp(-(age - third) / .10) }
+  return min(k, 1)
+}
+let bright = [strokes(s.age, s.key) for s in now]
+// How bright it is now, 0 to 1: for clouds, rain, windows
+export fn lightning_now(seed: int = 0) -> float = bright[seed & 7]
+
+// ---- its way
+fn kinks(k: float, key: int) -> float {               // a broken line about 0, from 0 at its start
+  var all = 0.0; var many = 3.0; var share = .5
+  for l in 0..5 {
+    let x = k * many; let i = int(x); let a = rnd(key, l, i) - .5; let b = rnd(key, l, i + 1) - .5
+    all += share * mix(a, b, x - i); many *= 2.1; share *= .46
+  }
+  return all * smooth(0, .12, k)
+}
+fn struck_from(from: vec3, spread: float, key: int) -> vec3 {
+  let a = 360° * rnd(key, 5, 902); let out = spread * sqrt(rnd(key, 6, 902))
+  return from + (out * cos(a), 0, out * sin(a))
+}
+// The place on the ground that it strikes now
+fn struck_at(from: vec3, spread: float, key: int) -> vec3 {
+  let p = struck_from(from, spread, key); let a = 360° * rnd(key, 7, 902); let deep = p.y - height(p.x, p.z)
+  let x = p.x + .22 * deep * cos(a); let z = p.z + .22 * deep * sin(a); return (x, height(x, z), z)
+}
+fn channel(a, b: vec3, wild: float, key, count: int) -> [vec3] {
+  let far = len(b - a); let side = norm(cross(b - a, (.3, .1, 1))); let other = norm(cross(b - a, side))
+  let ks = [i / float(count) for i in 0..=count]
+  return [a + (b - a) * k + (side * kinks(k, key) + other * kinks(k, key + 77)) * (wild * far * smooth(1.02, .8, k))
+    for k in ks]
+}
+thing drawn(way: [vec3], until, wide, light: float) { // until: how much of it is there, 0 to 1
+  let count = way.count - 1; let last = until * count
+  if light <= .03 { return }
+  for i in 0..count {
+    if i >= last { break }
+    let end = last < i + 1 ? mix(way[i], way[i + 1], last - i) : way[i + 1]
+    // always a little fade: without it the engine shades one side, as of a pole
+    line(way[i], end, wide, mix(strike_light, rgb(1, 1, 1), .8), Pen(min: 2, fade: clamp(.9 - 4 * light, .03, .9)))
+  }
+}
+// Bolts from the base of a cloud to the ground, with branches
+export thing lightning(from: vec3, spread: float = 1200, seed: int = 0, size: float = 1) {
+//   from: a place in the base of the cloud; spread: how far from it one may begin, in metres; seed: other ways down;
+//   size: how thick it is. It ends on the ground of the film
+  let strike = now[seed & 7]; let glow = bright[seed & 7]
+  if strike.age < -.12 || strike.age > 1.2 { return }
+  let key = hash(strike.key, seed, 903) & 65535; let a = struck_from(from, spread, key)
+  let b = struck_at(from, spread, key)
+  let deep = a.y - b.y; if deep <= 0 { return }
+  let way = channel(a + (0, .08 * deep, 0), b, .30, key, 60)
+  // it feels its way down, faint, and strikes when it is there
+  let coming = strike.age < 0; let until = coming ? smooth(-.12, 0, strike.age) : 1; let light = coming ? .22 : glow
+  // never thinner than that in the picture: a line that is too thin fades
+  let wide = max(10, 7 * stroke_size(from)) * size
+  drawn(way, until, wide, light)
+  for i in 0..4 {                                     // branches: bright in the first stroke only
+    let k = .15 + .60 * (i + rnd(key, i, 904)) / 4; if k > until { continue }
+    let p = way[int(k * 60)]; let round = 137.5° * i + 90° * rnd(key, i, 905)
+    let long = deep * (.20 + .28 * rnd(key, i, 906)) * (1.1 - k); let down = .5 + .7 * rnd(key, i, 907)
+    let twig = channel(p, p + norm((cos(round), -down, sin(round))) * long, .40, key + 13 * i, 16)
+    let there = coming ? smooth(k, 1, until) : 1; let left = coming ? light * .8 : light * exp(-strike.age / .16)
+    drawn(twig, there, wide * .55, left)
+    let q = twig[7]; let turn = round + (rnd(key, i, 908) > .5 ? 50° : -50°)
+    let thread = channel(q, q + norm((cos(turn), -down, sin(turn))) * (long * .5), .4, key + 13 * i + 5, 9)
+    drawn(thread, there, wide * .4, left * .8)
+  }
+}
+
+// The colour c in its light: in the film   light(c) { return by_lightning(c, from) }
+export fn by_lightning(c: colour, from: vec3, spread: float = 1200, seed: int = 0) -> colour {
+  let glow = bright[seed & 7]
+  if glow < .02 { return c }
+  let way = lit_from_there(from, spread, hash(now[seed & 7].key, seed, 903) & 65535) - spot.p; let far = len(way)
+  let k = glow * smooth(-.4, .45, dot(spot.n, way) / max(far, 1)) / (1 + far * far / 1.2e8)
+  let step = k + .12 * spot.luck                      // in three steps, as every light here
+  let on = step > .55 ? .85 : step > .28 ? .55 : step > .10 ? .25 : 0
+  let brighter = c * 1.4 + strike_light * .16         // it keeps its own colour
+  return mix(c, rgb(min(brighter.r, 1), min(brighter.g, 1), min(brighter.b, 1)), on)
+}
+fn lit_from_there(from: vec3, spread: float, key: int) -> vec3 =
+  (struck_from(from, spread, key) + struck_at(from, spread, key)) * .5
+
+// ---- all of it in one line
+
+// A thunderhead with its lightning before a dark sky. place: the middle of its base; gloom: 0 to 1, how dark the sky
+// is; rain: 0 to 1, how much falls from the cloud
+export mood thunderstorm(place: vec3 = (0, 1800, 7000), size: float = 6000, seed: int = 0, gloom: float = .8,
+  rain: float = .8, pace: float = 4) {
+  // the storm fills the sky: neighbours grow into it, a ceiling closes behind and overhead, and the land lies in shade
+  sky = [mix(look.sky[i], look.sky[i] * .22 + rgb(.05, .06, .13), gloom * [.15, .5, .75, .9, 1, 1, 1][i])
+    for i in 0..7]
+  shadows = false
+  lit_from = mix(.36, 1.05, gloom)
+  sun_size = 0
+  sun = (.9, .30, -.35)                     // low, from the side, under the edge
+  rain_lit = mix(look.sky[3], rgb(.40, .41, .50), .85) * .80          // a dark curtain
+  rain_dark = mix(look.sky[3], rgb(.36, .37, .46), .85) * .55
+  world {
+    let glow = lightning_now(seed); let speed = hypot(wind.x, wind.z)
+    // its own wind is a storm's, along the film's
+    let gale = (speed > .5 ? (wind.x, 0, wind.z) / speed : (.95, 0, .3)) * max(speed, 26); let run = .5 * pace
+    overcast(base: place.y + .45 * size, gloom: gloom, flash: .7 * glow, seed: seed + 97, wind: gale,
+      pace: pace)
+    // bodies shoulder to shoulder, near and far; the largest and lowest is the storm itself
+    cloud_field(1, base: place.y, gloom: gloom, dim: .35, flash: .25 * glow, seed: seed + 5, wind: gale, pace: run,
+      free: place, free_r: .3 * size, apart: 3000, coarse: 4.4, behind: .5 * size)
+    let foot = place - (0, .05 * size, 0)
+    cumulus(foot, size: 1.3 * size, tall: 1.05, seed: seed, flash: glow, gloom: gloom, wind: gale * run, pace: run)
+    // rain and bolt come down under the edge that is on our side
+    let to = (cam.o.x - place.x, 0, cam.o.z - place.z); let way = to / max(len(to), 1)
+    let fore = foot + way * (.22 * size) + (0, .08 * size, 0)              // it begins inside the cloud
+    lightning(foot + way * (.40 * size) + (0, .06 * size, 0) + wind_blown(place, 0, gale * run), spread: .08 * size,
+      seed: seed, size: .8)
+    if rain > 0 {
+      shower(fore, wide: 1.0 * size, force: rain, flash: glow, seed: seed + 1, wind: gale * run)
+      for n in 0..2 {                                     // denser bands walk through it
+        let k = ((shot.start + t) * pace / 50 + n / 2.0) % 1
+        shower(fore + (way.z, 0, -way.x) * (.75 * size * (k - .5)), wide: .22 * size, force: 1, flash: glow,
+          gone: 1 - sin(180° * k), seed: seed + 2 + n, wind: gale * run)
+      }
+    }
+  }
+}

@@ -1,0 +1,141 @@
+// The old cottonwood: a skeleton of branches, each on its own spring; leaves at the ends that stream like hair.
+let foot_of_tree = (-15.5, -5)                      // s, c
+struct Branch { from: int; way: vec3; long, thick: float; level: int }
+let branches = {
+  var all = [Branch(-1, norm((.05, 1, 0)), 6.2, .72, 0)]
+  for i in 0..7 {                                   // great limbs
+    let a = 51.4° * i + 20° * rnd(i, 1, 201); let up = i == 6 ? 1.6 : .55 + .5 * rnd(i, 2, 201)
+    all += [Branch(0, norm((cos(a), up, sin(a))), i == 6 ? 7.2 : 5.2 + 1.7 * rnd(i, 3, 201), i == 6 ? .48 : .34, 1)]
+  }
+  for i in 1..8 { for k in 0..4 {
+    let w = all[i].way; let r = (rnd(i, k, 202) - .5, .30 * rnd(i, k, 203) + .05, rnd(i, k, 204) - .5)
+    all += [Branch(i, norm(w * .75 + r * 1.9), 3.0 + 1.3 * rnd(i, k, 205), .15, 2)]
+  } }
+  for i in 8..36 { for k in 0..5 {
+    let w = all[i].way; let r = (rnd(i, k, 206) - .5, .6 * rnd(i, k, 207) - .2, rnd(i, k, 208) - .5)
+    all += [Branch(i, norm(w * .6 + r * 2), 1.3 + .9 * rnd(i, k, 209), .06, 3)]
+  } }
+  return all
+}
+// ---- its fall into the house. A mast on a hinge: its own weight and the wind pull it over, the roots let go little by little
+let loosened = 10.0; let struck = loosened + 3.31    // the gust of 1:24.9 loosens it; at 1:28.3 it strikes the roof, 56° over
+fn tree_fall_made() -> [float] {                    // degrees from upright, 96 a second, from `loosened` on
+  var all: [float] = []; var a = 8.0; var v = 1.0; let d = 1 / 96.0; var x = 0.0
+  while x < 3.31 { all += [a]; let free = smooth(0, 3.043, x); v += d * (76.8 * sin(a * 1°) + 2.9 * cos(a * 1°)) * free; a += d * v; x += d }
+  while x < 9 {                                     // the roof gives way under it and takes its speed; then it lies on the broken edge
+    all += [a]; let rest = 62.0; v += d * (a < rest ? (v > 0 ? -95.0 * v / 50 : 30) - 1.2 * v : -420 * (a - rest) - 26 * v); a += d * v; x += d
+  }
+  return all
+}
+let tree_fall = tree_fall_made()
+fn leaned(time: float) -> float {                   // before: with each gust a little further, and not all the way back
+  var a = 0.0
+  for g in [(3.0, 1.9), (5.3, 2.2), (7.7, 2.4), (9.9, 1.5)] { let d = time - g.x - .15; if d > 0 { a += g.y * smooth(0, .35, d) + 2.2 * smooth(0, .3, d) * exp(-d / .5) * smooth(loosened, loosened - .3, time) } }
+  return a
+}
+let tipped = tipped_at(wt)
+fn tipped_at(time: float) -> float {
+  let x = (time - loosened) * 96; if x < 0 { return leaned(time) }
+  let k = min(x, tree_fall.count - 1.01); let i = int(k)
+  return mix(tree_fall[i], tree_fall[i + 1], k - i) + 1.4 * smooth(struck + .6, struck + 1.4, time) * (kept(branch_swing[0], time) - .5) * raging
+}
+let over = norm(east * .94 + north * .345)          // the way it falls
+let hinge_at = at_home(foot_of_tree.x, 0, foot_of_tree.y) + over * 1.3           // the lee edge of its plate of roots
+fn tip(v: vec3) -> vec3 { let a = dot(v, over); let c = cos(tipped * 1°); let s = sin(tipped * 1°); return v - over * a - (0, v.y, 0) + over * (a * c + v.y * s) + (0, v.y * c - a * s, 0) }
+let foot_now = hinge_at + tip(over * -1.3)
+let felled = smooth(struck, struck + .5, wt)
+material Earth 36 { ink = soil; traits = [.nearsize]; nib = 8; paint = spot.light + .3 * spot.luck > .35 ? soil.lit : spot.luck > -.2 ? soil.half : soil.shade }
+fn indoors(p: vec3) -> bool {                       // in the part of the house that still stands, or a hand before its walls: there is no leaf to be seen
+  if wt < struck { return false }
+  let s = downwind(p); let c = aside(p); let under = 9.3 - .85 * abs(c) + .15
+  return s > whole_from - 2.2 && s < 5.75 && abs(c) < 4.1 && p.y < (s > whole_from ? under : 5.9) || s > -5.3 && s < 5.75 && abs(c) < 4.0 && p.y < 3.9
+}
+thing roots() {
+  if tipped < 1 { return }
+  let up = tip((0, 1, 0)); let ahead = tip(over); let side = cross(up, ahead)
+  for k in 0..9 { let a = 40° * k; let o = foot_now - up * .50 + (ahead * cos(a) + side * sin(a)) * 1.35; lump(o, 1.05 + .3 * rnd(k, 1, 261), Earth(id: k), rough: .5, seed: k, around: 9, down: 6) }
+  for k in 0..40 {                                  // torn, they hang out of it
+    let a = 360° * rnd(k, 1, 262); let out = ahead * cos(a) + side * sin(a); let o = foot_now - up * .5 + out * (1.7 + .9 * rnd(k, 2, 262)); if o.y < 0 { continue }
+    let d = norm(out * (.6 + rnd(k, 3, 262)) - up * (.9 * rnd(k, 4, 262)) + (east * .3 + (0, .3 * sin(9 * wt + k), 0)) * tremble); let m = o + d * (.4 + .5 * rnd(k, 5, 262))
+    line(o, m, .07, k % 3 == 0 ? bark.lit : bark.half, Pen(min: 1.5)); line(m, m + norm(d - (0, .8, 0)) * .5, .04, bark.half, Pen(min: 1.2, taper: true))
+  }
+}
+let quickness = [2.4, 4.2, 8.5, 17]; let gives = [.16, .95, 2.1, 3]          // by level: how quick, how far it gives way
+fn branch_swing_made() -> [[float]] = [swung(foot_of_tree.x + 6 * b.way.x, foot_of_tree.y + 6 * b.way.z, quickness[b.level] * (.85 + .3 * rnd(i, 1, 211)), .16, 220 + i, .55 + .25 * b.level) for b, i in branches]
+let branch_swing = branch_swing_made()
+struct Bough { a, b: vec3 }
+let boughs = {                                      // where each stands in this picture
+  var all: [Bough] = []
+  for b, i in branches {
+    let a = b.from < 0 ? foot_now : all[b.from].b
+    let base = b.level == 1 && i != 7 ? mix(all[0].a, all[0].b, .72 + .28 * rnd(i, 4, 201)) : a
+    let pull = gives[b.level] * kept(branch_swing[i], wt); let push = pull > 0 ? 1 - exp(-1.05 * pull) : max(2.2 * pull, -.5)       // 1: it lies in the wind; below 0: towards the storm
+    let flutter = b.level < 2 ? 0 : (b.level == 2 ? .08 : .26) * min(abs(force_at(foot_of_tree.x, foot_of_tree.y, wt)) + .04 * min(abs(breeze) / 4, 1), 1.3)
+    let still = tip(b.way.x * east + (0, b.way.y, 0) + b.way.z * north)
+    let lee = east * (push < 0 ? -1 : 1) + (0, .06 + .30 * rnd(i, 6, 211) * max(b.way.y, 0) - .10 * rnd(i, 7, 211), 0) + north * (b.way.z * .5)
+    var d = mix(still, lee, abs(push) * (b.level == 0 ? 1 - smooth(9, 11, wt) : b.level == 1 ? 1 - .75 * felled : 1)) + (north * wander(t * 7 + i, i) + (0, wander(t * 8 + i, i + 7), 0)) * flutter
+    let end = base + norm(d) * b.long; all += [Bough(base, (end.x, max(end.y, .15), end.z))]
+  }
+  return all
+}
+// the wave of dust swallows it from left to right, whole
+let to_right = norm(cross((0, 1, 0), towards_now)); let wave_edge = keys(wt, [(2.44, -1.0), (2.65, -.30), (2.77, .06)])          // where its edge is in the picture; 0 is the middle
+fn swallowed(p: vec3, luck: float) -> float {
+  if wt > 3.6 || wt < 2.4 { return 0 }
+  let q = p - cam.o; return smooth(-.05, .05, wave_edge + .05 * luck - dot(q, to_right) / max(dot(q, towards_now), .1))
+}
+material Bark 14 { ink = bark; traits = [.nearsize]; fade = swallowed(spot.p, spot.luck); paint = spot.light + .2 * spot.luck > .3 ? bark.lit : spot.light > -.1 ? bark.half : bark.shade }
+// in the storm: strokes that lie in the wind and run with it
+material Blown 3 (pale: float) { ink = leaf; traits = [.noedge, .nocrease]; nib = 5; length = 14; gap = .2
+  flow = Course(s: downwind(spot.p) - 14 * wt, t: spot.p.y - .15 * downwind(spot.p) + .4 * aside(spot.p)); fade = clamp(.24 + .55 * spot.luck, 0, 1)
+  paint = blown_leaf() }
+fn blown_leaf() -> colour {
+  let l = .7 * spot.n.y + .4 * spot.light + .5 * spot.luck; let s = noise((downwind(spot.p) - 30 * wt) / 1.6, spot.p.y / .5, 16) + .3 * spot.luck
+  return s > .74 ? leaf.lit : l > .45 ? mix(leaf.half, leaf.lit, .3) : l > -.1 ? leaf.half : leaf.shade
+}
+material Leaves 15 (pale: float) { ink = leaf; traits = [.soft, .noedge, .nocrease]; nib = 8; length = 5; gap = .3
+  fade = max(clamp(.10 + .22 * min(pale, 1) + .5 * spot.luck, 0, 1), swallowed(spot.p, spot.luck)); paint = leafy(pale) }
+fn leafy(pale: float) -> colour {                   // the undersides are pale: a gust turns them up
+  let l = .6 * spot.n.y + .5 * spot.light + .35 * spot.luck; let s = noise((downwind(spot.p) - 30 * wt) / 2.2, spot.p.y / 1.1, 16)
+  if pale * (s + .3 * spot.luck) > .42 { return leaf.lit }
+  return l > .55 ? mix(leaf.lit, leaf.half, .35) : l > -.05 ? leaf.half : leaf.shade
+}
+thing tree_now() {
+  roots()
+  let f = force_at(foot_of_tree.x, foot_of_tree.y, wt); let stretch = clamp(f, 0, 1.2); let bare = smooth(4, 24, wt)
+  for b, i in branches {
+    if i == 0 && hit {                              // a great limb was torn off here: the wood is white
+      let o = mix(boughs[0].a, boughs[0].b, .84)
+      for k in 0..4 { let c = o + east * (.17 * (k - 1.5)) - north * .5; line(c, c - north * (.5 + .3 * (k % 2)) + (0, .5, 0), .18, k == 1 ? cloth.lit : wood.lit, Pen(min: 2.5, taper: true)) }
+    }
+    let q = boughs[i]; let thin = b.level == 0 ? .46 : b.thick * .5; let way = norm(q.b - q.a)
+    let side = norm(cross(way, (.3, .1, 1))); let other = cross(side, way)
+    if b.level < 3 { let n = 6                      // a cone of bark
+      for k in 0..n { let a = 360° * k / n; let z = 360° * (k + 1) / n; let u = side * cos(a) + other * sin(a); let v = side * cos(z) + other * sin(z)
+        quad(q.a + u * b.thick, q.a + v * b.thick, q.b + v * thin, q.b + u * thin, norm(u + v), Bark(grain: .y, id: 300 + i)) }
+    } else if !indoors(q.b) && swallowed(q.b, 0) < .5 { line(q.a, q.b, .05, bark.half, Pen(min: 1.3)) }
+    if b.level < 2 { continue }
+    let luff = .5 - .5 * clamp(b.way.x + .3 * (rnd(i, 1, 252) - .5), -1, 1)      // 1 on the windward side
+    let lost = min(smooth(3.2, 7, wt) * .62 * luff + .98 * bare * (.55 + .45 * luff) + .16 * felled, .93)
+    let level = min(stretch, 1); let hair = norm(way * (1 - .85 * level) + east * (1.7 * level) + (0, .16 * wander(t * 9 + i, 3), 0) * level)
+    for k in 0..(b.level == 3 ? 1 : 2) {
+      let going = smooth(rnd(i, k, 231), rnd(i, k, 231) + .06, lost); if going >= 1 { continue }          // it shrinks away, it does not vanish
+      let r = (b.level == 3 ? 1.22 : 1.35) * (.8 + .5 * rnd(i, k, 232)) * (1 - .58 * level) * (1 - .8 * going) * (1 - .3 * bare); let long = 1 + 3.0 * level
+      let o = mix(q.a, q.b, k == 0 ? .95 : .45) + hair * (r * long * .75 * level); let axis = norm(cross((0, 1, 0), hair) + (.0001, 0, 0)); if indoors(o) || indoors(o - (0, .4 * r, 0)) { continue }
+      place (o, turn: acos(clamp(hair.y, -1, 1)), axis: axis) {
+        if raging > .5 { lump((0, 0, 0), r, Blown(stretch, id: 500 + i * 2 + k), squash: long, rough: .5, seed: i * 3 + k, around: 8, down: 6) }
+        else { lump((0, 0, 0), r, Leaves(stretch, id: 500 + i * 2 + k), squash: long, rough: .5, seed: i * 3 + k, around: 8, down: 6) }
+      }
+    }
+    for k in 0..24 {                                // sprays that stick out of it; in the wind long hair
+      if rnd(i, k, 233) < lost || k > 9 + 15 * level { continue }
+      let o = mix(q.a, q.b, .3 + .75 * rnd(i, k, 234)) + (rnd(i, k, 235) - .5, rnd(i, k, 236) - .5, rnd(i, k, 237) - .5) * (1.5 - .8 * level)
+      let u = north * wander(t * 11 + k, i) + (0, wander(t * 12 + i, k), 0); let v = north * wander(t * 11 + k - .8, i) + (0, wander(t * 12 + i - .8, k), 0)
+      let lively = max(level, .15)
+      let d = norm(hair + u * (.22 * lively) + (rnd(i, k, 238) - .5, rnd(i, k, 239) - .5, 0) * (1 - .8 * level)); let e = norm(hair + v * (.5 * lively))
+      let long = .45 + 1.5 * level * (.35 + rnd(i, k, 240)); let c = rnd(i, k, 241) < .30 + .25 * level ? leaf.lit : rnd(i, k, 242) < .6 ? leaf.half : leaf.shade
+      let m = o + d * (.5 * long); if swallowed(o, rnd(i, k, 243) - .5) > .5 || indoors(o) || indoors(m) || indoors(m + e * (.6 * long)) { continue }
+      line(o, m, .12, c, Pen(min: 1.6)); line(m, m + e * (.6 * long), .11, c, Pen(min: 1.6, taper: true))
+    }
+  }
+}

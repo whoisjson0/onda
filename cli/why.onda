@@ -1,0 +1,119 @@
+// why.onda: onda why: is a thing or a material in a picture, and if one does not see it, what is in the way?
+// The film program counts triangles (engine/report.c); here the counts become a sentence and the numbers.
+use system
+
+struct Group { mat, made, library: text; counts: [long]; by: [Hider] = [] }              // counts: as Count
+struct Hider { mat, made, library: text; count: long }
+enum Count { all, seen, pixels, off, outside, hidden, faded, small }
+
+fn groups_of(facts: [Fact]) -> [Group] {
+  var all: [Group] = []
+  for f in facts {
+    let v = f.words
+    if f.name == "kind" {
+      all += [Group(v[0], v[1], v[2], [long(whole_number(n, int_most)) for n in v[3..v.count]])]
+    }
+    if f.name == "by" { all[all.count - 1].by += [Hider(v[0], v[1], v[2], whole_number(v[3], int_most))] }
+  }
+  return all
+}
+let int_most = 2147483647
+fn count_of(groups: [Group], what: Count) -> long {
+  var n: long = 0
+  for g in groups { n += g.counts[int(what)] }
+  return n
+}
+fn is_called(mat, made, library, name: text) -> bool =
+  mat == name || made == name || library != "" && "{library}.{made}" == name
+
+// ---- in words
+fn threes(n: long) -> text = in_threes(int(n))
+fn share(n, of: long) -> text {                   // "27 %", "under 1 %"
+  if n == 0 || of == 0 { return "0 %" }
+  let k = div(n * 100 + div(of, 2), of)
+  return k == 0 ? "under 1 %" : k == 100 && n < of ? "over 99 %" : "{k} %"
+}
+struct Blame { name: text; count: long }
+fn hiders_of(groups: [Group], name: text) -> [Blame] {                 // the greatest first; by material
+  var all: [Blame] = []
+  for g in groups {
+    for h in g.by {
+      let who = is_called(h.mat, h.made, h.library, name) ? "itself" : h.mat; var is_new = true
+      for i in 0..all.count { if all[i].name == who { all[i].count += h.count; is_new = false } }
+      if is_new { all += [Blame(who, h.count)] }
+    }
+  }
+  var sorted: [Blame] = []
+  while all.count > 0 {
+    var most = 0
+    for b, i in all { if b.count > all[most].count { most = i } }
+    sorted += [all[most]]; all = all[0..most] + all[most + 1..all.count]
+  }
+  return sorted
+}
+let most_blamed = 3
+struct Fate { what: Count; words: text }
+let fates = [Fate(.outside, "lies outside the picture"), Fate(.faded, "has faded"),
+  Fate(.small, "is smaller than a point of the picture"), Fate(.off, "is turned off with its group")]
+fn reasons(groups: [Group], hiders: [Blame]) -> text {                 // why the others are not seen
+  let all = count_of(groups, .all); var parts: [text] = []; var rest: long = 0
+  for h, i in hiders {
+    if i < most_blamed { parts += [h.name == "itself" ? "{share(h.count, all)} lies behind others of its own"
+      : "{h.name} hides {share(h.count, all)} of it"] } else { rest += h.count }
+  }
+  if rest > 0 { parts += ["other things {share(rest, all)}"] }
+  for o in fates {
+    let n = count_of(groups, o.what)
+    if n > 0 { parts += ["{share(n, all)} {o.words}"] }
+  }
+  return join(parts, ", ")
+}
+// What one can do, if one way is sure: one other thing hides nearly all of it.
+fn way_out(moment: text, groups: [Group], hiders: [Blame]) -> text {
+  if hiders.count == 0 || hiders[0].name == "itself" { return "" }
+  if hiders[0].count * 10 < count_of(groups, .all) * 9 { return "" }
+  return " onda still {moment} --without {hiders[0].name} shows what lies behind {hiders[0].name}."
+}
+fn verdict(name, moment: text, groups: [Group], hiders: [Blame], points: long) -> text {
+  let pixels = count_of(groups, .pixels); let why = reasons(groups, hiders)
+  if pixels == 0 {
+    let end = way_out(moment, groups, hiders)
+    return "{name} is there at {moment}, but nothing of it is seen: {why}.{end}"
+  }
+  let covers = "{name} is seen at {moment}: it covers {share(pixels, points)} of the picture."
+  let seen = share(count_of(groups, .seen), count_of(groups, .all))
+  return why == "" ? covers : "{covers} Of its triangles {seen} are seen; {why}."
+}
+
+export fn tell_why(microseconds: long) {
+  let r = asked(); let name = asked_text(); let told = ask_film(r, microseconds, "-why", [])
+  let facts = told.facts; let moment = start_of(told.frame, r.set.fps); let all = groups_of(facts)
+  let groups = [g for g in all if is_called(g.mat, g.made, g.library, name)]
+  if groups.count == 0 { tell_absent(name, moment, facts); return }
+  let hiders = hiders_of(groups, name)
+  say(verdict(name, moment, groups, hiders, long(r.set.w) * r.set.h))
+  tell_fact("triangles", threes(count_of(groups, .all)))
+  tell_fact("seen", threes(count_of(groups, .seen)))
+  tell_fact("points", threes(count_of(groups, .pixels)))
+  tell_fact("hidden", threes(count_of(groups, .hidden)))
+  tell_fact("by", join(["{h.name} {threes(h.count)}" for h in hiders], ", "))
+  tell_fact("outside", threes(count_of(groups, .outside)))
+  tell_fact("faded", threes(count_of(groups, .faded)))
+  tell_fact("small", threes(count_of(groups, .small)))
+  tell_fact("off", threes(count_of(groups, .off)))
+  tell_preparation(facts)
+}
+fn tell_absent(name, moment: text, facts: [Fact]) {
+  var names: [text] = []
+  for f in facts {
+    if f.name in ["material", "thing"] && !(f.words[0] in names) { names += [f.words[0]] }
+  }
+  if name in names {
+    say("{name} is not there at {moment}: nothing makes it then. \
+      Is what calls it in an `if`, or in another shot?")
+    return
+  }
+  let nearest = by_likeness(names, name); let few = nearest[0..min(5, nearest.count)]
+  let more = is_in_onda() ? "" : ". This film is written in C: only materials have a name here"
+  wrong_use("there is no thing and no material \"{name}\". The nearest: {join(few, ", ")}{more}")
+}

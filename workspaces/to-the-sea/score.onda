@@ -1,0 +1,142 @@
+// score.onda: what happens when. Camera, sun and moon, the ten looks, the weather, the seconds of all events.
+// t is the film's second everywhere: there is one shot. Each second that has a name here is asked for where the thing is drawn
+
+// ---- the seconds of the events
+let drop_falls = 5.0; let leaf_lets_go = 13.0; let leaf_lands = leaf_lets_go + 3.17          // its stalk cracks; an edge meets the water (leaf-fall.onda)
+let over_the_lip = 62.2;
+let leaf_spills = 98.4; let leaf_settles = leaf_spills + 5.29         // over the end of the mill's channel; an edge meets the pond (leaf-mill.onda)
+let trout_leaps = 104.6
+let wind_dies = 124.0; let gust_at_mill = 136.0; let gust_speed = 29.0      // metres a second: the gust, the shelf over it, the rain behind them
+  let lamp_lit = 137.5; let poplar_struck = 139.6; let poplar_falls = 142.6
+let shaft_breaks = 145.0; let footbridge_breaks = 160.2
+let train_comes = 187.5                                                 // its engine leaves the tunnel at x 380, 40 m/s
+let bells = 213.0; let under_the_bridge = 221.3
+let leaf_goes_by = 185.7               // out of the gorge, close to the lens
+let limb_lies = 277.0; let line_one_wiped = 284.4; let line_two_end = 294.5
+let end_drop_falls = 304.75            // the light has just gone over it (4.5): it lets go
+// lightning: second and place it comes from
+let flashes = [121.2, 123.8, 126.4, 130.9, 139.6, 144.3, 151.2, 157.4, 162.6, 169.1, 173.7, 178.0, 192.4, 195.9, 204.6, 229, 238]
+
+// ---- the hour of the day: the second at which sun, colours, stars and moon are read. It stands as long as one sees sky or shadows, as it does in life for
+// half a minute, and goes on only behind a door: in the bank of mist (0:30), under the trees of the wood (0:47 to 0:54), in the bend at the wall (1:28 to 1:31),
+// under the storm and in the gorge (2:34 to 2:59; from 1:43 to 2:34 it is the film's own second), in the evening cloud (3:58). Five lights: dawn, morning, noon, the sun two fingers over the sea, night
+let into_night = 238.0
+let hour = keys(t, [(0, 14.5), (30.25, 14.5), (30.29, 52), (47, 52), (54, 80), (87.6, 80), (91.4, 103), (103, 103), (154, 154), (165, 164), (177, 205), (into_night, 205), (into_night + .04, 270), (306, 270)], way: .straight)
+let nightfall = smooth(227, 262, hour)            // 0: there is a sun, 1: there is none
+
+// ---- the camera: one table for the whole take. Where it is, which way it looks (degrees: 0 west, 90 north, 180 east, on over
+// 360), its lens from top to bottom
+struct Stop { t: float; p: vec3; yaw, pitch, lens: float }
+let way = [
+  Stop(0.0, (-2.8, 275.0, 0.8), 63, -4, 39),   Stop(4.4, (-3.3, 274.9, 0.4), 62, -6, 40),
+  Stop(6.7, (-8.8, 273.0, -3.6), 56, -32, 50),   Stop(9.4, (-11.0, 271.2, -5.6), 54, -8, 50),
+  Stop(13.0, (-12.0, 269.6, -6.6), 50, 9, 45),   Stop(14.4, (-11.5, 269.0, -6.7), 48, 6, 43),
+  Stop(16.4, (-9.4, 267.6, -6.3), 43, -14, 43),   Stop(18.6, (-6.0, 266.2, -4.2), 34, -15, 45),
+  Stop(21.0, (-2.9, 265.2, -1.8), 18, -12, 46),   Stop(25.0, (-0.2, 263.7, 0.8), 4, -6, 48),   Stop(28.0, (2.2, 263.0, 15), 2, -3, 50),
+  Stop(31.0, (2.6, 262.6, 40), 4, 0, 52),   Stop(34.0, (1.5, 267.5, 74), 16, 7, 54),
+  Stop(37.0, (8, 267, 112), 34, 11, 54),   Stop(41.0, (10, 249.5, 160), 20, 1, 52),
+  Stop(45.0, (2, 230.6, 206), 2, -7, 50),   Stop(49.0, (-10, 220.8, 246), -6, -3, 50),
+  Stop(53.0, (-7, 211.0, 288), 2, -2, 50),   Stop(57.0, (-1, 201.8, 326), 4, -3, 50),
+  Stop(60.0, (1.5, 196.2, 348), 1, -5, 52),   Stop(62.5, (0.8, 194.6, 363), 0, -14, 54),
+  Stop(64.2, (0.3, 197, 370.5), 0, -21, 54),   Stop(66.5, (0.1, 197.6, 371.5), 0, -21, 54),
+  Stop(69.6, (0, 197.8, 372.2), 0, -21, 54),   Stop(71.3, (0.2, 194, 374.5), 0, -38, 57),
+  Stop(73.4, (-1, 160, 383), 8, -62, 60),   Stop(75.8, (-9, 95, 402), 48, -44, 58),
+  Stop(78.4, (-20, 64, 432), 112, 6, 56),   Stop(81.4, (-29, 61, 482), 157, 19, 58),
+  Stop(84.4, (-25, 66, 556), 184, 16, 58),   Stop(87.4, (20, 81, 662), 256, 1, 56),
+  Stop(90.4, (74, 87, 792), 326, -12, 56),   Stop(93.4, (38, 77, 912), 366, -12, 54),
+  Stop(96.2, (-20, 66, 985), 383, -10, 51),   Stop(99.0, (-55, 55, 1042), 392, -9, 46),
+  Stop(101.0, (-46.2, 48.1, 1072), 398, -5, 36),
+  Stop(103.0, (-40.4, 45.9, 1080.4), 410, -11, 37),   Stop(105.0, (-37.1, 44.97, 1082.9), 412, -23, 37),   Stop(106.0, (-37.0, 44.93, 1083.0), 413, -24, 37),
+  Stop(108.7, (-78, 59, 1071), 422, -9, 46),   Stop(112.5, (-144, 94, 1063), 426, -8, 54),
+  Stop(116.0, (-164, 106, 1044), 414, -5, 56),   Stop(121.0, (-126, 94, 1008), 380, 5, 57),
+  Stop(126.0, (-86, 76, 990), 354, 11, 58),   Stop(132.0, (-70, 62, 1000), 350, 11, 58),
+  Stop(136.0, (-67, 55, 1027), 365, 4, 54),   Stop(141.0, (-60, 51.5, 1047), 380, 0, 42),
+  Stop(147.0, (-53.5, 50.2, 1062), 383, -3, 32),   Stop(151.2, (-52.5, 51.2, 1067), 374, -5, 40),
+  Stop(154.0, (-52, 56, 1086), 364, -7, 54),   Stop(157.0, (-34, 63, 1160), 362, -9, 55),
+  Stop(160.5, (2, 65, 1282), 366, -10, 56),   Stop(164.0, (42, 57, 1420), 358, -8, 56),
+  Stop(167.0, (32, 50.5, 1512), 345, -6, 56),   Stop(170.0, (-4, 46.5, 1577), 336, -4, 57),
+  Stop(173.3, (-31, 41.5, 1632), 350, -1, 58),   Stop(176.6, (-18, 37.2, 1692), 372, -1, 58),
+  Stop(179.8, (19, 33.4, 1744), 374, 1, 56),   Stop(183.0, (32, 30.6, 1790), 364, 3.5, 56),
+  Stop(184.4, (32.8, 26.2, 1808.5), 366, -4, 56),   Stop(185.9, (31.0, 24.05, 1823.5), 370, -19, 54),
+  Stop(187.4, (30.6, 34, 1853), 394, 5, 58),   Stop(189.5, (34, 64, 1902), 436, 9, 60),
+  Stop(193.0, (30, 98, 1966), 508, 8.5, 63),   Stop(198.0, (4, 122, 2040), 546, 8.5, 63),
+  Stop(203.0, (-40, 126, 2130), 614, -2, 58),   Stop(207.0, (-84, 112, 2222), 674, -6, 54),
+  Stop(211.0, (-130, 84, 2320), 708, -8, 52),   Stop(215.0, (-138, 46, 2430), 722, -7, 50),
+  Stop(218.5, (-102, 19, 2534), 724, -1, 50),   Stop(under_the_bridge, (-81, 14.6, 2600), 718, 1, 52),
+  Stop(223.8, (-88, 16.5, 2654), 712, 3, 52),   Stop(227.2, (-124, 34, 2780), 708, 4, 52),
+  Stop(231.5, (-172, 58, 2985), 716, 1, 54),   Stop(235.6, (-176, 120, 3200), 722, -10, 56),
+  Stop(240.2, (-120, 232, 3440), 724, -26, 58),   Stop(244.9, (-60, 268, 3700), 722, -27, 58),
+  Stop(249.0, (-40, 196, 3930), 720, -16, 56),   Stop(254.0, (-10, 84, 4160), 730, -8, 56),
+  Stop(258.0, (40, 17, 4325), 764, -1, 56),   Stop(262.0, (122, 10.5, 4436), 790, 4, 54),
+  Stop(266.0, (220, 9.2, 4462), 804, 6, 54),   Stop(270.0, (290, 6.6, 4424), 811, 5, 54),
+  Stop(274, (311.6, 6.6, 4388), 816, -4, 54),   Stop(276.6, (312.5, 6.5, 4387.2), 816, -4, 54),   Stop(294.2, (312.5, 6.5, 4387.2), 816, -4, 54),
+  Stop(297.2, leaf_end + end_stops[1].to, 815, 0, 38),   Stop(299.6, leaf_end + end_stops[2].to, 815, 4, 27),
+  Stop(301.3, leaf_end + end_stops[3].to, 812, 10, 20),   Stop(302.9, leaf_end + end_stops[4].to, 812, 12, 18.5)
+]
+// the last way, metres from the leaf's tip: so near, and 4 km from the middle of the world, only small numbers are exact enough
+let end_stops: [Key3] = [Key3(294.2, (-26.1, 4.57, 19.1)), Key3(297.2, (-12.2, 1.07, 5.5)), Key3(299.6, (-3.6, -.05, .35)), Key3(301.3, (-.62, -.070, .018)), Key3(302.9, (-.125, -.0243, -.0010))]
+fn end_eye(s: float) -> vec3 { var sum = (0, 0, 0); for k in -3..=3 { sum += keys(s + .25 * k, end_stops) } return sum / 7 }
+let way_p = [Key3(s.t, s.p) for s in way]
+let way_look = [Key3(s.t, (s.yaw, s.pitch, s.lens)) for s in way]
+let leaf_end = (338.6, 1.93, 4368.1)              // the tip of the leaf, at the very end
+// the mean of seven moments, .25 s apart: no corner at any stop
+fn eye_at(s: float) -> vec3 {
+  var sum = (0, 0, 0); for k in -3..=3 { sum += keys(s + .25 * k, way_p) } return sum / 7
+}
+fn view_at(s: float) -> vec3 {                    // yaw, pitch, lens in degrees
+  var sum = (0, 0, 0); for k in -3..=3 { sum += keys(s + .25 * k, way_look) } let v = sum / 7
+  if s <= line_two_end { return v }
+  let d = end_eye(s) * -1; let k = smooth(line_two_end, 297.5, s)        // from here on it looks at the leaf itself
+  return (mix(v.x, atan2(d.x, d.z) / 1° + 721 - 1.2 * smooth(299.0, 303.4, s), k), mix(v.y, atan2(d.y, hypot(d.x, d.z)) / 1° + .9 * smooth(299.0, 303.4, s), k), v.z)
+}
+let eye = eye_at(t); let view = view_at(t)
+let ahead_of = towards(view.x * 1°, view.y * 1°)
+fn here(from, to: float) -> bool = t > from - 2 && t < to + 2          // is this part of the film on now?
+let shadow_wide = keys(t, [(0, 40), (32, 40), (38, 160), (46, 90), (58, 90), (64, 300), (92, 300), (99, 120), (106, 120), (113, 260),
+  (128, 260), (136, 120), (152, 120), (160, 260), (168, 70), (182, 70), (190, 450), (210, 450), (220, 200), (228, 450), (250, 450),
+  (262, 200), (272, 60), (306, 60)])
+let shadow_ahead = keys(t, [(60, .35), (62.6, 1.05), (70, 1.05), (73, .35)])               // over the title it lies on the words
+let shadow_middle = eye + (ahead_of.x, 0, ahead_of.z) * (shadow_ahead * shadow_wide)
+
+// ---- sun and moon: directions to the light. In the cloud at 3:58 the one becomes the other
+let sun_way = [Key3(0, (.29, -.09, -.95)), Key3(8, (.26, -.02, -.97)), Key3(14, (.22, .05, -.97)), Key3(24, (.14, .14, -.98)),
+  Key3(40, (.03, .28, -.96)), Key3(56, (-.18, .47, -.86)), Key3(80, (-.565, .73, -.36)), Key3(103, (-.60, .80, .04)),
+  Key3(141, (-.60, .80, .04)), Key3(154, (-.23, .29, .93)), Key3(200, (.12, .05, .99)), Key3(227, (.12, .05, .99))]
+let moon_way = [Key3(228, (-.32, .36, .88)), Key3(240, (-.28, .29, .92)), Key3(254, (-.24, .24, .94)), Key3(274, (-.17, .19, .97)),
+  Key3(306, (-.12, .14, .98))]
+let moon_up = hour > 227.5
+let sun_now = norm(moon_up ? keys(hour, moon_way) : keys(hour, sun_way))
+// It stands still from 1:43 on; the evening comes while the storm hides the sky.
+// how strong it is: 0 before it rises and under the storm; the shelf's shadow is over us at 2:18, the light comes back in the gorge
+let sun_power = keys(hour, [(0, 0), (9, 0), (12, 1), (133.5, 1), (139, 0), (184, 0), (203, 1), (227, 1), (262, .8)])
+let sunline_now = keys(hour, [(0, 2300), (10, 1650), (12, 1500), (16, 1200), (22, 850), (32, 480), (40, 262), (43, 130), (46, -400)])
+// the edge of the mountain's shadow beside the title: degrees from down the valley towards the right; right of it lies shade. It stands; when we look at the wall it is gone
+let hand = t < 79.4 ? 57.0 : 110.0
+
+// ---- the looks run into each other: a place in the list of ten
+let day_now = keys(hour, [(0, 0), (8, 0), (18, 1), (30, 1), (42, 2), (56, 2), (80, 2.2), (103, 3), (108, 3.35), (133.5, 3.35), (141, 5), (164, 5),
+  (205, 6.3), (227, 6.3), (262, 8.8)], way: .eased)
+
+// ---- the weather
+let cloud_share = keys(hour, [(0, .10), (36, .05), (52, .05), (73, .10), (91, .25), (107, .35), (116, .45), (122, .60), (128, .85), (136, 1),
+  (174, 1), (182, .85), (192, .4), (208, .30), (229, .15), (243, .10), (306, .10)])
+let wind_from = [Key3(0, (0, 0, .5)), Key3(36, (0, 0, 1)), Key3(73, (0, 0, 1.5)), Key3(91, (0, 0, -3)), Key3(107, (0, 0, -5)),
+  Key3(116, (2.5, 0, -3)), Key3(wind_dies, (0, 0, 0)), Key3(135.5, (0, 0, 0)), Key3(137, (0, 0, -24)), Key3(152, (0, 0, -18)),
+  Key3(174, (0, 0, -10)), Key3(182, (0, 0, -7)), Key3(192, (0, 0, -4)), Key3(208, (0, 0, -3)), Key3(229, (0, 0, -1)),
+  Key3(243, (0, 0, 3)), Key3(262, (4, 0, -5)), Key3(280, (0, 0, -1)), Key3(306, (0, 0, -.5))]
+let wind_own = keys(t, wind_from)                 // metres a second, the way the air goes
+let rain_now = keys(t, [(136.5, 0), (139, 6), (144, 14), (147.5, 75), (152, 90), (174, 60), (182, 20), (192, 4), (199, 0)])         // mm an hour
+let rise = smooth(136, 152, t)                    // the flood at the mill: 0 to 1
+// how far one sees: haze begins, is full, its share there
+let air = [Key3(0, (500, 9000, .62)), Key3(34, (400, 9000, .62)), Key3(47, (60, 1600, .60)), Key3(56, (34, 520, .94)), Key3(60, (60, 1100, .90)),
+  Key3(63.4, (300, 3200, .66)), Key3(71, (300, 3200, .66)), Key3(76, (350, 7000, .62)), Key3(91, (400, 9000, .62)), Key3(113, (350, 9000, .66)),
+  Key3(136, (320, 9000, .68)), Key3(147, (90, 1700, .84)), Key3(168, (60, 1100, .84)), Key3(177, (60, 1200, .78)),
+  Key3(186, (300, 6000, .66)), Key3(207, (400, 10000, .70)), Key3(222, (250, 7000, .74)), Key3(236, (300, 8000, .66)),
+  Key3(254, (250, 6000, .62)), Key3(280, (200, 4000, .50)), Key3(306, (200, 4000, .50))]
+let air_now = keys(t, air)
+let flash_now = {                                 // three strokes of one picture each, dark between them, then it dies: half a second in all
+  var k = 0.0
+  for f in flashes { let a = t - f
+    if a >= 0 && a < .52 { k = a < .045 ? 1 : a < .085 ? .3 : a < .13 ? .8 : a < .17 ? .25 : a < .215 ? .55 : .35 * (1 - (a - .215) / .305) } }
+  return k
+}

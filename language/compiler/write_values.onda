@@ -1,0 +1,528 @@
+// write_values.onda: values, written as C.
+//
+// A value of a type that owns memory (a text, a list, a struct that holds one) is either new, then somebody
+// has to keep it or give it back, or a view of what another name holds. Who asks says what it needs:
+//   c_seen    one to look at. A new one waits in a variable that gives it back.
+//   c_kept    one to keep. A new one as it is, the last use of a local handed on, everything else copied.
+//   c_place   the place itself, to change it.
+// What does not fit into the expression is written as lines before it.
+use system
+
+struct CValue {
+  text: text = ""
+  level: int = 16                 // how tightly its outermost operator binds in C: c_atom ...
+  own: bool = false               // new memory,
+  lent: bool = false              // or perhaps C's own: a list that an extern fn gives
+  fixed: bool = false             // stands in the program: may be kept, need not be given back
+  twice: bool = false             // so simple that it may stand in a line twice: names, fields, numbers
+  saved: bool = false             // new, and in a variable that nobody else knows: nothing changes it
+}
+let c_atom = 16                   // a name, a number, f(x), x.y, x[i]
+let c_unary = 14                  // -x !x &x (int)x
+let c_times = 13
+let c_plus = 12
+let c_shift = 11
+let c_less = 10                   // < <= > >=
+let c_equal = 9                   // == !=
+let c_bits_and = 8
+let c_bits_xor = 7
+let c_bits_or = 6
+let c_both = 5
+let c_either = 4
+let c_ask = 3
+let c_any = 1
+fn c_in(v: CValue, least: int) -> text = v.level >= least ? v.text : "({v.text})"
+
+// ---- what is known about the locals of the function that is being written ----
+enum CForm {
+  plain
+  lent                            // a pointer to the caller's own
+  array                           // a C array: a list of known length that never changes
+}
+struct CLocal {
+  form: CForm = .plain
+  view: bool = false              // a let that only looks at what another name holds
+  from_c: bool = false            // a let with what an extern fn gives: that may be C's own
+  loops: int = 0                  // how many were open at its declaration: see write_views.onda
+}
+var c_locals: [CLocal] = []       // as in locals
+
+// ---- the three ways to ask ----
+var c_angle = 0                   // a node whose value is wanted in degrees
+fn c_value(n: int, keep: bool = false) -> CValue {     // of the type that its place wants
+  let node = nodes[n]
+  for k, i in c_ready { if k == n { return CValue(c_ready_texts[i], twice: true) } }
+  if n == c_angle && n > 0 { c_angle = 0; return c_degrees(n) }
+  if node.type == node.wanted { return c_says_sure ? c_sure(n, c_made(n, keep)) : c_made(n, keep) }
+  if node.kind == .number && types[node.wanted].form != .maybe { return c_number(n, node.wanted) }
+  if c_is_minus_number(n) { return c_place_of_number(n, false) }
+  if node.kind == .minus && nodes[node.a].kind == .number && node.wanted == float_type {
+    return CValue("-{c_number(node.a, float_type).text}", c_unary, twice: true)
+  }
+  return c_fitted(n, node.wanted, keep)
+}
+// For tests (--sure): each whole number is held against the limits that c_bounds knows for it, and each place
+// against its list, also where no check is needed. So a wrong claim shows by itself, and not only where it
+// does harm.
+var c_says_sure = false
+fn c_sure(n: int, v: CValue) -> CValue {
+  let x = c_bounds(n)
+  let is_any = x.low == c_any_int.low && x.high == c_any_int.high
+  if types[nodes[n].type].form != .whole || c_is_fixed_value(n) || is_any { return v }
+  return c_sure_between(v, x.low, x.high, n)
+}
+fn c_sure_between(v: CValue, low, high: long, n: int) -> CValue =
+  CValue("sure_({v.text}, {low}, {high}, {c_where(n)})", twice: v.twice)
+fn c_seen(n: int) -> CValue {
+  let v = c_value(n)
+  if !v.own { return v }
+  return CValue(c_save("OWN_({c_type(nodes[n].wanted)})", "value", v.text), twice: true, saved: true)
+}
+fn c_kept(n: int) -> text = c_kept_value(n).text
+fn c_kept_value(n: int) -> CValue {
+  let t = nodes[n].wanted; let v = c_value(n, true)
+  if v.lent { return CValue("owned_{c_type(t)}_({v.text})") }
+  if !c_owns(t) || v.own || v.fixed { return CValue(v.text, v.level) }
+  return CValue(c_made_own(n, v.text, t))
+}
+fn c_made_own(n: int, view: text, t: int) -> text {
+  if nodes[n].type != t || !c_may_hand_on(n) { return "copy_{c_type(t)}_({view})" }
+  let k = nodes[c_root_name(n)]; let moved = "moved_{c_type(t)}_(&{view})"
+  return k.means == .local && c_locals[k.decl].from_c ? "owned_{c_type(t)}_({moved})" : moved
+}
+fn c_save(type, what, value: text) -> text {           // in a new variable; gives its name
+  let name = c_made_up_name(what)
+  write_line("{type} {name} = {value};")
+  return name
+}
+
+// Is this the last time that somebody names it, so that its memory can go on to the next owner?
+var c_returned = 0                // the node that a return gives back: nothing comes after it
+fn c_may_hand_on(n: int) -> bool {
+  let k = c_root_name(n)
+  if nodes[k].kind != .name || nodes[k].means != .local { return false }
+  let l = nodes[k].decl
+  if !c_is_owner(l) || c_locals[l].view || c_locals[l].form != .plain { return false }
+  if c_locals[l].from_c && n != k { return false }     // its things are C's own then
+  if n == c_returned && k == n && locals[l].owner == c_return.owner { return true }
+  var p = n
+  while p != k {
+    if nodes[p].kind == .place && (c_reads_table(p) || nodes[nodes[p].b].kind == .range) { return false }
+    p = nodes[p].a
+  }
+  return locals[l].last == k && !c_only_looks[k]
+}
+// Does it give new memory, or show what lies somewhere?
+fn c_is_new(n: int) -> bool {
+  let kind = nodes[n].kind
+  if !c_owns(nodes[n].type) { return false }
+  if kind == .text { return nodes[n].count > 1 }
+  if kind == .choice { return c_is_new(nodes[n].b) || c_is_new(nodes[n].c) }
+  if kind == .place { return c_reads_table(n) }        // a T?, made there
+  return kind in [.call, .list, .each, .filled, .two, .body, .moment]
+}
+
+fn c_reads_table(place: int) -> bool = types[nodes[nodes[place].a].type].form == .table
+
+// Does it show what is gone at the end of the block in which it was made? That is a part of something new,
+// f(x).name, and a list of the things of a fixed one that is no variable: f(x), or boxes[i].sides[0..2].
+fn c_shows_new(n: int) -> bool {
+  let k = c_root_name(n)
+  if k != n && c_is_new(k) { return true }
+  if nodes[k].kind == .choice && (c_shows_new(nodes[k].b) || c_shows_new(nodes[k].c)) { return true }
+  let is_fixed = types[nodes[n].type].form == .fixed
+  if is_fixed && types[nodes[n].wanted].form == .list && !c_is_variable(n) { return true }
+  var p = n
+  while p != k {
+    let a = nodes[p].a; let is_part = nodes[p].kind == .place && nodes[nodes[p].b].kind == .range
+    if is_part && types[nodes[a].type].form == .fixed && !c_is_variable(a) { return true }
+    p = a
+  }
+  return false
+}
+fn c_is_variable(n: int) -> bool =                     // a name, or a field of one
+  nodes[n].kind == .name || nodes[n].kind == .field && c_is_variable(nodes[n].a)
+
+// ---- several values, from left to right ----
+enum CHow { seen, kept, lent, ready }  // ready: only looked at, but worked out before the line it stands in
+fn c_row(all: [int], how: [CHow]) -> [CValue] {
+  var out: [CValue] = []
+  for n, i in all {
+    let v = how[i] == .kept ? CValue(c_kept(n), c_any) : how[i] == .lent ? c_lent(n) : c_seen(n)
+    let changes = how[i] == .seen && nodes[n].copy     // what it shows, while it is looked at
+    let must_wait = changes || c_waits(all, i)
+    if must_wait { out += [c_waiting(n, v, how[i])]; continue }
+    out += [how[i] == .ready ? c_simple(v, nodes[n].wanted, "value") : v]
+  }
+  return out
+}
+fn c_waits(all: [int], i: int) -> bool {               // does something after it change what it reads?
+  for k in i + 1..all.count { if c_order_shows(all[i], all[k]) { return true } }
+  return false
+}
+fn c_waiting(n: int, v: CValue, how: CHow) -> CValue { // worked out now
+  let t = nodes[n].wanted
+  if v.saved { return v }
+  if how == .lent {
+    return CValue(c_save("{c_type(nodes[nodes[n].a].type)} *", "place", v.text), twice: true)
+  }
+  if !c_owns(t) { return CValue(c_save(c_type(t), "value", v.text), twice: true) }
+  let own = "OWN_({c_type(t)})"
+  if how != .kept { return CValue(c_save(own, "value", "copy_{c_type(t)}_({v.text})"), twice: true) }
+  return CValue("moved_{c_type(t)}_(&{c_save(own, "value", v.text)})")
+}
+fn c_seen_row(all: [int]) -> [CValue] = c_row(all, [CHow.seen for n in all])
+fn c_texts(all: [CValue]) -> [text] = [v.text for v in all]
+fn c_simple(v: CValue, t: int, what: text) -> CValue = // one that may stand in a line twice
+  v.twice ? v : CValue(c_save(c_type(t), what, v.text), twice: true)
+
+// ---- a value in another type than its own ----
+fn c_fitted(n, to: int, keep: bool) -> CValue {
+  let from = nodes[n].type; let form = types[to].form
+  if form == .maybe && types[from].form != .maybe { return c_there(n, to) }
+  if form == .list && from == empty_list_type { return CValue("({c_type(to)})\{0}", fixed: true) }
+  if form == .list && types[from].form == .fixed { return c_fixed_as_list(n, to, keep) }
+  if form == .function { return CValue(c_function_as(n, to), twice: true) }
+  let v = c_made(n, keep)         // numbers: C changes them by itself
+  return form == .fraction && c_is_rounded(n) ? CValue("(float){c_in(v, c_unary)}", c_unary) : v
+}
+fn c_is_rounded(n: int) -> bool { // does C see that a float cannot hold it? Unasked it warns of that
+  let b = c_bounds(n)
+  if b.low >= -16777216 && b.high <= 16777216 { return false }
+  for k in c_all_below(n) { if nodes[k].means in [.local, .top] { return false } }    // what C knows, too
+  return true
+}
+fn c_there(n, to: int) -> CValue {                     // a T where a T? is wanted
+  let of = types[to].of; let v = nodes[n].type == of ? c_made(n, true) : c_fitted(n, of, true)
+  let own = v.lent ? "owned_{c_type(of)}_({v.text})"
+    : !c_owns(of) || v.own || v.fixed ? v.text : c_made_own(n, v.text, of)
+  return CValue("({c_type(to)})\{.ok = true, .v = {own}}", own: true)
+}
+fn c_fixed_as_list(n, to: int, keep: bool) -> CValue {
+  let from = nodes[n].type
+  if c_is_bare(n) && !keep {
+    return CValue("({c_type(to)})\{(void *){c_bare(n).text}, {types[from].count}, PART_}")
+  }
+  let made = c_made(n, false)
+  let v = made.own ? CValue(c_save("OWN_({c_type(from)})", "value", made.text), twice: true) : made
+  let list = c_list_of_fixed(v, from, to)
+  return keep ? CValue("copy_{c_type(to)}_({list})", own: true) : CValue(list)
+}
+fn c_list_of_fixed(v: CValue, from, to: int) -> text { // v: of the type from, seen as a list
+  let name = c_simple(v, from, "value").text
+  return "({c_type(to)})\{(void *){name}.v, {types[from].count}, PART_}"
+}
+
+// ---- each kind ----
+var c_ready: [int] = []           // nodes that are worked out already,
+var c_ready_texts: [text] = []    // and what stands for them
+fn c_forget_ready(count: int) { c_ready = c_ready[0..count]; c_ready_texts = c_ready_texts[0..count] }
+
+fn c_made(n: int, keep: bool) -> CValue {              // of its own type
+  let kind = nodes[n].kind
+  if kind == .number { return c_number(n, nodes[n].type) }
+  if kind == .hex { return c_hex(n) }
+  if kind == .text { return c_text(n) }
+  if kind == .name { return c_named(n) }
+  if kind == .dot { return CValue(c_dot_name(n), twice: true) }
+  if kind == .vector { return c_vector(n) }
+  if kind == .list { return c_list(n, keep) }
+  if kind == .empty_table { return CValue("({c_type(nodes[n].type)})\{0}", fixed: true) }
+  if kind == .each { return c_each(n, keep) }
+  if kind == .filled { return c_filled(n, keep) }
+  if kind == .field { return c_field(n) }
+  if kind == .place { return c_at(n) }
+  if is_reversed(n) { return c_reversed(n, keep) }
+  if kind == .call { return c_call(n, keep) }
+  if kind == .minus { return c_minus(n) }
+  if kind == .not_ { return CValue("!{c_in(c_value(nodes[n].a), c_unary)}", c_unary) }
+  if kind == .two { return c_two(n) }
+  if kind == .choice { return c_choice(n, keep) }
+  if kind == .body { return c_body(n, keep) }
+  return c_film_value(n, keep)
+}
+
+// ---- numbers and names ----
+fn c_float(x: float) -> CValue {
+  if !is_number(x) {
+    if x < 0 { return CValue("-INFINITY", c_unary, twice: true) }
+    return CValue(x > 0 ? "INFINITY" : "NAN", twice: true)
+  }
+  return CValue(c_float_digits("{x}"), x < 0 ? c_unary : c_atom, twice: true)
+}
+fn c_float_digits(digits: text) -> text {              // .5f 2.f 1e-6f
+  for i in 0..digits.count { if digits[i] in [".", "e"] { return "{digits}f" } }
+  return "{digits}.f"
+}
+fn c_is_hex(digits: text) -> bool = digits.count > 2 && digits[1] == 120
+fn c_number(n, t: int) -> CValue {
+  let digits = words[nodes[n].word]
+  if c_is_tabled(n) { return c_place_of_number(n, false) }
+  if nodes[n].sign != .no_word { return c_float(number_value(n)) }
+  if nodes[n].mark == .text && !c_on_chip { return CValue(c_sign(n), twice: true) }
+  if t == float_type {
+    return CValue(c_float_digits(c_is_hex(digits) ? "{whole_from(digits)}" : digits), twice: true)
+  }
+  return c_whole(whole_from(digits), t == long_type, c_is_hex(digits) ? digits : "")
+}
+fn c_sign(n: int) -> text {         // ';'
+  let sign = words[nodes[kid(n, 0)].word]; let other = sign == "\"" ? "" : c_escaped(sign, 0)
+  return sign == "'" ? "'\\''" : "'{(other == "" ? sign : other)}'"
+}
+fn c_whole(x: long, is_long: bool, digits: text = "") -> CValue {      // digits: as it is written, 0xFF
+  let y = is_long ? x : long(c_low_bits(x))
+  if y == -2147483648 && !is_long { return CValue("INT32_MIN", twice: true) }
+  if y < -2147483647 || y > 2147483647 { return CValue("INT64_C({y})", twice: true) }
+  if digits != "" && y >= 0 { return CValue(digits, twice: true) }
+  return CValue("{y}", y < 0 ? c_unary : c_atom, twice: true)
+}
+fn c_low_bits(x: long) -> int {     // the lower 32 bits: 0xffffffff is -1
+  let low = x & 0xffffffff
+  return int(low > 2147483647 ? low - (long(1) << 32) : low)
+}
+fn c_hex(n: int) -> CValue {      // #FFCC66
+  if c_is_tabled(n) { return c_place_of_number(n, false) }
+  let c = nodes[n].number
+  let parts = [c_float((c >> by & 255) / 255.0).text for by in [16, 8, 0]]
+  return CValue("(V)\{{join(parts, ", ")}}")
+}
+fn c_dot_name(n: int) -> text = c_member(nodes[n].decl, nodes[n].which)
+fn c_named(n: int) -> CValue {
+  let node = nodes[n]
+  if node.means == .yes_no { return CValue(node.which == 1 ? "true" : "false", twice: true) }
+  if node.means == .member { return CValue(c_dot_name(n), twice: true) }
+  if node.means == .local { return c_local(node.decl) }
+  let kind = decls[node.decl].kind
+  if c_is_bare(n) { return c_out_of_c(c_bare(n), n) }
+  if kind == .top_let && c_just_number(node.decl) > 0 {  // no variable for what is one already
+    return CValue("({c_value(c_just_number(node.decl)).text})", twice: true)
+  }
+  if kind in [.top_let, .top_var] { return CValue(c_use_value(node.decl), twice: true) }
+  if kind == .function { return CValue(c_use_function(node.decl), twice: true) }
+  return c_film_name(n)
+}
+fn c_local(l: int) -> CValue {
+  let name = c_local_name(l)
+  if belongs_to_settings(l) { return CValue(c_let_of_settings(l, c_scope), twice: true) }
+  if locals[l].carried_by > 0 { return CValue(c_carried(l), twice: true) }
+  if c_locals[l].form == .lent { return CValue("(*{name})", twice: true) }
+  if c_locals[l].form == .array {
+    let t = locals[l].type
+    return CValue("({c_type(t)})\{({c_type(types[t].of)} *){name}, {locals[l].length}, PART_}")
+  }
+  return CValue(name, twice: true)
+}
+// let _ = f(): counted among the locals of its owner, so a change elsewhere does not touch the name
+fn c_local_name(l: int) -> text {
+  if locals[l].word != int(Word.thrown) { return c_name(locals[l].word) }
+  let before = [i for i in 0..l if locals[i].owner == locals[l].owner]
+  return "thrown_{before.count}_"
+}
+
+fn c_vector(n: int) -> CValue {
+  let parts = c_texts(c_seen_row(kids_of(n)))
+  return CValue("({c_type(nodes[n].type)})\{{join(parts, ", ")}}")
+}
+
+// ---- texts ----
+fn c_text(n: int) -> CValue {
+  if nodes[n].count == 1 { return CValue("TEXT_({c_quoted(words[nodes[kid(n, 0)].word])})", fixed: true) }
+  return CValue("text_({c_form(n)})", own: true)
+}
+fn c_form(n: int, from: int = 0) -> text {  // the text and its values as text_, print_ and stop_ want them;
+                                                       // from: the first part that counts
+  if nodes[n].kind != .text { return "\"%t\", {c_seen(n).text}" }
+  var form = ""; var holes: [int] = []
+  for k, i in kids_of(n) {
+    if i < from { continue }
+    if nodes[k].kind == .letters { form += c_percents(words[nodes[k].word]) }
+    else { form += "%{words[nodes[k].word]}{c_letter_of(nodes[nodes[k].b].wanted)}"; holes += [nodes[k].b] }
+  }
+  var all = [c_quoted(form)]
+  for v, i in c_seen_row(holes) { all += [c_as_text(v, nodes[holes[i]].wanted)] }
+  return join(all, ", ")
+}
+fn c_percents(letters: text) -> text {                 // each % becomes %%
+  var out = ""; var from = 0
+  for i in 0..letters.count { if letters[i] == "%" { out += "{letters[from..i]}%"; from = i } }
+  return "{out}{letters[from..letters.count]}"
+}
+fn c_letter_of(t: int) -> text {  // how put_form_ in onda-run.h takes it
+  let form = types[t].form
+  if form == .text || form == .enum_ { return "t" }
+  if form == .long { return "l" }
+  if form == .yes_no { return "b" }
+  if form == .fraction { return "f" }
+  if form == .colour || form == .vector && types[t].count == 3 { return "v" }
+  if form == .vector { return types[t].count == 2 ? "u" : "w" }
+  return "i"
+}
+fn c_as_text(v: CValue, t: int) -> text {
+  if types[t].form != .enum_ { return v.text }
+  let decl = types[t].decl
+  if !(decl in c_enum_texts) { c_enum_texts += [decl] }
+  return "{c_top(decl)}_texts_[{v.text}]"
+}
+
+// ---- lists ----
+fn c_list(n: int, keep: bool) -> CValue {
+  let t = nodes[n].type; let all = kids_of(n); let name = c_type(t)
+  if types[t].form == .traits { return c_traits(n) }
+  if all.count == 0 { return CValue("({name})\{0}", fixed: true) }
+  let of = types[t].of
+  let how = c_owns(of) && (keep || types[t].form == .fixed) ? CHow.kept : .seen
+  let things = join(c_texts(c_row(all, [how for k in all])), ", ")
+  if types[t].form == .fixed { return CValue("({name})\{\{{things}}}", own: c_owns(of)) }
+  let array = "({c_type(of)}[])\{{things}}"
+  if keep { return CValue("new_{name}_({array}, {all.count})", own: true) }
+  return CValue("({name})\{{array}, {all.count}, PART_}")
+}
+fn c_each(n: int, keep: bool) -> CValue {              // [e for x in xs]
+  let t = nodes[n].type; let name = c_made_up_name("list")
+  if types[t].form == .fixed && c_is_zeros(n) { return CValue("({c_type(t)})\{}") }
+  let is_new = c_owns(t) && !keep
+  write_line("{(is_new ? "OWN_({c_type(t)})" : c_type(t))} {name} = \{0};")
+  write_each(n, name)
+  return CValue(name, own: c_owns(t) && keep, twice: true, saved: !keep)
+}
+fn c_filled(n: int, keep: bool) -> CValue {            // [x; count]
+  let t = nodes[n].type; let of = types[t].of
+  if types[t].form != .fixed {
+    c_want_of_list("FILLED_({c_type(of)}, {c_type(t)})")
+    let row = c_seen_row([nodes[n].a, nodes[n].b])
+    return CValue("filled_{c_type(t)}_({c_args(row)}, {c_where(n)})", own: true)
+  }
+  return c_all_at_once(n, keep)
+}
+fn c_all_at_once(n: int, keep: bool) -> CValue {       // a fixed one of these: a loop writes its things
+  let t = nodes[n].type; let name = c_made_up_name("list"); let owns = c_owns(t)
+  if c_is_zeros(n) { return CValue("({c_type(t)})\{}") }
+  write_line("{(owns && !keep ? "OWN_({c_type(t)})" : c_type(t))} {name}{(owns ? " = \{0}" : "")};")
+  write_things_into(n, "{name}.v")
+  return CValue(name, own: owns && keep, twice: true, saved: !keep)
+}
+fn c_is_zeros(n: int) -> bool {   // a list of numbers that are all 0: C has \{0} for it
+  let node = nodes[n]; let of = types[types[node.type].of].form
+  if !(of in [.whole, .fraction, .yes_no, .byte, .short, .long, .vector]) { return false }
+  if node.kind == .filled { return c_is_zero(node.a) && !c_shows(node.b) }
+  return node.kind == .each && nodes[node.b].kind != .only && c_is_zero(node.b) && !c_shows(node.a)
+}
+fn c_reversed(n: int, keep: bool) -> CValue {          // reversed(list)
+  let t = nodes[n].type
+  if types[t].form == .fixed { return c_all_at_once(n, keep) }
+  let things = c_things(nodes[kid(n, 0)].b)
+  c_want_of_list("REVERSED_({c_type(types[t].of)}, {c_type(t)})")
+  return CValue("reversed_{c_type(t)}_({things.first}, {things.count}, {c_where(n)})", own: true)
+}
+fn c_pick(n: int, all: [int]) -> CValue {              // pick(share, list)
+  let t = nodes[n].type; let v = c_seen(all[0]); let share = c_waits(all, 0) ? c_waiting(all[0], v, .seen) : v
+  let things = c_things(all[1])
+  let one = CValue("{things.first}[picked_({share.text}, {things.count}, {c_where(n)})]")
+  if c_owns(t) { return CValue("copy_{c_type(t)}_({one.text})", own: true) }
+  return c_is_run(all[1]) ? c_out_of_c(one, n) : one
+}
+fn c_last(count: text) -> text {  // the place of the last of so many
+  let n = whole(count) else { return "{count} - 1" }
+  return "{n - 1}"
+}
+fn c_along(n: int, all: [int]) -> CValue {             // mix(list, x)
+  let t = nodes[n].type; let list = all[0]
+  let things = c_waits(all, 0) ? c_things_of(c_waiting(list, c_seen(list), .seen), list) : c_things(list)
+  let x = c_seen(all[1]).text; let count = things.count
+  let way = c_save("float", "way", "along_({x}, {count}, {c_where(n)})")
+  let i = c_save("int", "i", "thing_before_({way}, {count})")
+  let ends = "{things.first}[{i}], {things.first}[{i} + ({i} < {c_last(count)})]"
+  let mix = types[t].form == .fraction ? "lerp_" : types[t].form == .look ? "mix_looks_" : "mix_{c_type(t)}_"
+  return CValue("{mix}({ends}, {way} - {i})")
+}
+
+// ---- a c ? a : b, and a body that gives a value ----
+fn c_choice(n: int, keep: bool, in_degrees: bool = false) -> CValue {
+  let node = nodes[n]; let c = c_value(node.a); let type = c_type(node.type)
+  let made = !keep && c_shows_one(n) ? c_made_up_name("made") : ""
+  let is_new = c_is_new(n) || c_shows_new(node.b) || c_shows_new(node.c)
+  let is_kept = c_owns(node.type) && made == "" && (keep || is_new)
+  if made != "" { write_line("OWN_({type}) {made} = \{0};") }
+  let mark = c_here
+  c_deep += 1
+  let yes = c_side(node.b, is_kept, in_degrees, made)
+  let between = c_here
+  let no = c_side(node.c, is_kept, in_degrees, made)
+  c_deep -= 1
+  if c_here == mark {
+    let sides = [c_in_line(yes, node.type), c_in_line(no, node.type)]
+    if n in c_picks { return CValue("pick_{type}_({c.text}, {sides[0]}, {sides[1]})") }
+    return CValue("{c_in(c, c_either)} ? {sides[0]} : {sides[1]}", c_ask, own: is_kept)
+  }
+  let name = c_made_up_name("value")                   // one needs lines of its own
+  write_behind(mark, is_kept && !keep ? "OWN_({type}) {name} = \{0};" : "{type} {name};")
+  write_behind(c_next(mark), "if ({c.text}) \{")
+  var end = between == mark ? c_next(c_next(mark)) : between
+  c_deep += 1
+  for line in c_in_lines(yes, name) { write_behind(end, line); end = c_next(end) }
+  c_deep -= 1
+  write_behind(end, "} else \{")
+  c_deep += 1
+  for line in c_in_lines(no, name) { write_line(line) }
+  write_close()
+  let is_saved = !c_owns(node.type) || is_kept && !keep
+  return CValue(name, own: is_kept && keep, twice: true, saved: is_saved)
+}
+// Is one side new, and would the other have to be copied to be kept? If nobody keeps the value, the new one
+// waits in a variable of its own, and nothing is copied: c ? xs : (made_1_ = f(x))
+fn c_shows_one(n: int) -> bool {
+  if !c_is_new(n) { return false }
+  let b = nodes[n].b; let c = nodes[n].c
+  for e in [b, c] { if nodes[e].kind == .choice || c_shows_new(e) { return false } }
+  return c_would_copy(b) || c_would_copy(c)
+}
+// Nobody else has it, so nothing changes it while somebody looks at it
+fn c_is_nobodys(n: int) -> bool = c_is_new(n) && !c_shows_one(n)
+fn c_would_copy(n: int) -> bool =
+  nodes[n].type != never_type && !c_is_new(n) && !c_is_fixed(n) && !c_may_hand_on(n)
+fn c_is_fixed(n: int) -> bool =   // "abc" [] [:]
+  nodes[n].kind == .text && nodes[n].count == 1
+    || nodes[n].kind in [.list, .empty_table] && nodes[n].count == 0
+struct CSide { value: CValue; ends: [text] = [] }      // ends: the calls of a side that never comes back
+fn c_side(n: int, is_kept, in_degrees: bool, made: text) -> CSide {
+  if nodes[n].type == never_type { return CSide(CValue(), c_ending(n)) }
+  if made != "" && c_is_new(n) { return CSide(CValue("({made} = {c_kept(n)})")) }
+  return CSide(is_kept ? c_kept_value(n) : in_degrees ? c_degrees(n) : c_value(n))
+}
+fn c_in_line(side: CSide, t: int) -> text {
+  if side.ends.count == 0 { return c_in(side.value, c_ask) }
+  let empty = c_empty(t)          // {} inside of other braces, too
+  return "({join(side.ends, ", ")}, {(empty == "\{0}" ? "({c_type(t)})\{}" : empty)})"
+}
+fn c_in_lines(side: CSide, name: text) -> [text] =
+  side.ends.count > 0 ? ["{does};" for does in side.ends] : ["{name} = {side.value.text};"]
+
+struct CReturn {                  // what return does where we are
+  type: int = 0                   // of the value that it gives
+  into: text = ""  // the variable that takes it, in a body that gives a value; "": leaves the function
+  label: text = ""                // where it goes then; in a stroke the variable that says it is done
+  loops: int = 0                  // so many loops are open in the body
+  owner: int = 0                  // the node that it ends: as in locals
+  jumps: bool = false             // somebody needs the label
+  leaves: bool = false            // in a stroke: with break
+}
+var c_return = CReturn()
+var c_is_end = false              // nothing comes after this statement: a return need not jump
+
+fn c_body(n: int, keep: bool) -> CValue {              // { ...; return x }
+  if c_on_chip { return c_stroke_body(n) }
+  let t = nodes[n].type; let name = c_made_up_name("value"); let outer = c_return; let was_end = c_is_end
+  let is_new = c_owns(t) && !keep
+  write_line("{(is_new ? "OWN_({c_type(t)})" : c_type(t))} {name} = {c_empty(t)};")
+  c_return = CReturn(t, name, c_made_up_name("done"), n)
+  c_is_end = true
+  write_open("\{")
+  write_statements(n)
+  write_close()
+  if c_return.jumps { write_line("{c_return.label}:;") }
+  c_return = outer; c_is_end = was_end
+  return CValue(name, own: c_owns(t) && keep, twice: true, saved: !keep)
+}
+fn c_empty(t: int) -> text =
+  c_simple_type(types[t].form, types[t].count) in ["int", "uint8_t", "uint16_t", "int64_t", "float"] ? "0"
+  : types[t].form == .yes_no ? "false" : "\{0}"

@@ -1,0 +1,125 @@
+// write_extern.onda: what C declares: its structs (extern struct), its variables (extern var), and what stays
+// as it is while Onda is at work (extern let): variables, too, or constants.
+//
+// C has them in a header that stands before this text. So no struct is written here a second time: the text
+// asks for its fields by the names that C gives them, and what the .onda file says of each is held against
+// the header while the C is compiled (FIELD_ in onda-run.h). A name for such a struct, a parameter too, is a
+// pointer to where it lies: nothing is copied.
+use system
+
+// ---- what the .onda file says, held against the header ----
+struct CArray { of, many: text }                       // V x[32][3]: V and [32][3]
+fn c_array(t: int) -> CArray {
+  var of = t; var many = ""
+  while types[of].form == .fixed { many += "[{types[of].count}]"; of = types[of].of }
+  return CArray(c_type(of), many)
+}
+fn c_is_in_header(t: int) -> bool = types[t].form == .fixed ? c_is_in_header(types[t].of) : is_of_c(t)
+
+var c_made_of_c: [int] = []       // by decl: a node where Onda makes such a struct; 0: it makes none
+var c_of_c = 0                    // chain
+fn write_structs_of_c() {
+  c_go_to_end(c_of_c)
+  for d, i in decls {
+    if d.own || nodes[d.node].mark != .extern_ { continue }
+    let name = words[d.word]
+    let is_var = d.kind == .top_var && (c_is_in_header(d.type) || stays_in_c(i))
+    if is_var { let a = c_array(d.type); write_line("VAR_({name}, {a.of}{a.many}, {c_where(d.node)})") }
+    if d.kind != .struct_ { continue }
+    for k in kids_of(d.node) { write_field_of_c(name, k) }
+    if c_made_of_c[i] > 0 {
+      let sizes = join(["SIZE_({name}, {words[nodes[k].word]})" for k in kids_of(d.node)], " + ")
+      write_line("MADE_({name}, {sizes}, {c_where(c_made_of_c[i])})")
+    }
+  }
+}
+fn write_field_of_c(name: text, k: int) {              // if it leads elsewhere: the first thing there
+  let t = nodes[k].type; let leads = leads_away(k)
+  let a = c_array(leads && types[t].form == .list ? types[t].of : t)
+  let field = "{words[nodes[k].word]}{(leads ? "[0]" : "")}"
+  let type = a.of == "int" ? "int{a.many}, unsigned{a.many}" : "{a.of}{a.many}"
+  write_line("{(a.of == "int" ? "WHOLE" : "FIELD")}_({name}, {field}, {type}, {c_where(k)})")
+}
+
+// ---- fields ----
+fn c_is_run(n: int) -> bool =     // a list that lies elsewhere in C: scene.tris
+  nodes[n].kind == .field && nodes[n].means == .field && is_of_c(nodes[nodes[n].a].type)
+    && types[nodes[n].type].form == .list
+fn c_is_bare(n: int) -> bool {    // a fixed list as C has it: V p[3], not the struct A_V_3 that Onda makes
+  let node = nodes[n]
+  if types[node.type].form != .fixed { return false }
+  if node.kind == .place { return c_is_bare(node.a) }
+  if node.kind == .field { return node.means == .field && is_of_c(nodes[node.a].type) }
+  return node.kind == .name && node.means == .top && nodes[decls[node.decl].node].mark == .extern_
+}
+fn c_field_of_c(n: int) -> CValue {
+  let node = nodes[n]; let k = kid(decls[node.decl].node, node.which); let name = words[node.word]
+  if c_is_run(n) {
+    let things = c_run(n); let of = c_type(types[node.type].of)
+    return CValue("({c_type(node.type)})\{({of} *){things.first}, {things.count}, PART_}")
+  }
+  let v = c_dotted(c_seen(node.a), name)
+  if leads_away(k) { return CValue("(*{v.text})", twice: v.twice) }
+  return c_out_of_c(v, n)
+}
+fn c_run(n: int) -> CThings {
+  let node = nodes[n]; let struct_ = decls[node.decl].node; let name = words[node.word]
+  let count = nodes[nodes[kid(struct_, node.which)].a].b                    // the n_tris of [Tri; n_tris]
+  let of = c_one_of_c(node.a); let many = c_dotted(of, words[nodes[count].word]).text
+  return CThings(c_dotted(of, name).text, "how_many_({many})")
+}
+fn c_one_of_c(n: int) -> CValue { // a struct of C, so that it may stand in a line twice
+  let v = c_seen(n); let type = c_type(nodes[n].type)
+  if v.twice { return v }
+  if !c_lies_somewhere(n) { return CValue(c_save(type, "one", v.text), twice: true) }
+  return CValue("(*{c_save("const {type} *", "one", c_address(v))})", twice: true)
+}
+fn c_lies_somewhere(n: int) -> bool =                  // is it a place, and not a new value?
+  nodes[n].kind in [.name, .field, .place] && nodes[c_root_name(n)].kind == .name
+fn c_bare(n: int) -> CValue {
+  let node = nodes[n]; let name = words[node.word]
+  if node.kind == .name { return CValue(c_use_value(node.decl), twice: true) }
+  if node.kind == .field {        // f(x).ends: what f gives has to stay until the list is looked at
+    return c_dotted(c_lies_somewhere(node.a) ? c_seen(node.a) : c_one_of_c(node.a), name)
+  }
+  let list = c_bare(node.a); let i = c_aside(node.b); let count = "{c_length(node.a)}"
+  return CValue("{list.text}[{c_checked(i, node.b, node.a, count, n)}]")
+}
+fn c_out_of_c(v: CValue, n: int) -> CValue {           // v: a place that C declares; as Onda wants its value
+  let t = nodes[n].type
+  if c_is_changed { return v }
+  if types[t].form == .fixed {
+    c_want_of_list("ARRAY_OF_C_({c_type(types[t].of)}, {c_type(t)}, {types[t].count})")
+    return CValue("{c_type(t)}_of_({c_things_in_c(v.text, t)})")
+  }
+  return t == int_type ? CValue("(int){v.text}", c_unary, twice: v.twice) : v
+}
+fn c_things_in_c(list: text, t: int) -> text =         // V (*)[3] as A_V_3 *, unsigned * as int *
+  types[t].of == int_type || types[types[t].of].form == .fixed ? "({c_type(types[t].of)} *){list}" : list
+fn write_into_c(a: int, value: text) {                 // a: a fixed list that C declares
+  let t = nodes[a].type
+  c_want_of_list("ARRAY_OF_C_({c_type(types[t].of)}, {c_type(t)}, {types[t].count})")
+  write_line("put_{c_type(t)}_({c_things_in_c(c_place(a).text, t)}, {value});")
+}
+
+// ---- to hand one over ----
+fn c_param_type(t: int) -> text = is_of_c(t) ? "const {c_type(t)} *" : c_type(t)
+fn c_handed(v: CValue, n: int) -> text {               // v: the value of the argument n
+  if !is_of_c(nodes[n].wanted) { return v.text }
+  if v.twice || c_lies_somewhere(n) { return c_address(v) }
+  return "&{c_save(c_type(nodes[n].wanted), "value", v.text)}"
+}
+
+// ---- to make one ----
+fn c_made_field(v: CValue, n, t: int) -> text {        // v: the value n for a field of the type t
+  if types[t].form != .fixed { return v.text }
+  let begin = "({c_type(t)})\{"
+  if nodes[n].kind == .list && types[types[t].of].form != .fixed && c_begins(v.text, begin) {
+    return v.text[begin.count..v.text.count - 1]       // [a, b, c], written out
+  }
+  return c_things_one_by_one(c_simple(v, t, "value").text, t)
+}
+fn c_things_one_by_one(list: text, t: int) -> text {
+  let of = types[t].of; let all = ["{list}.v[{i}]" for i in 0..types[t].count]
+  return "\{{join(types[of].form == .fixed ? [c_things_one_by_one(x, of) for x in all] : all, ", ")}}"
+}

@@ -1,0 +1,63 @@
+// spots.onda: which fields of spot are known where. How strokes run, flow says first of all, so it knows
+// little yet. And where a stroke lies on its way is known only if its material has .lifts, flow or fade.
+use system
+
+let known_in_flow = ["p", "local", "n", "id", "mat", spelled_as(.width)]
+
+fn check_spot(p: int, who: text, field: Word, is_lifted: bool) {       // p: what is worked out for the field
+  let all = uses_from(p, false)
+  for u in all {
+    if field != .light || !decls[u.decl].own || as_word(decls[u.decl].word) != .turned { continue }
+    tell_node(u.node, "how its thing is turned knows only a stroke of a material, in {spelled_as(.paint)}, \
+      {spelled_as(.glow)}, {spelled_as(.plain)}, {spelled_as(.fade)} and {spelled_as(.flow)}. \
+      {who} comes after them")
+    return
+  }
+  if !check_spot_piece(p, who, all, -1, field, is_lifted) { return }
+  for u, i in all { if !check_spot_piece(decls[u.decl].piece, who, all, i, field, is_lifted) { return } }
+}
+fn check_spot_piece(p: int, who: text, all: [Use], last: int, field: Word, is_lifted: bool) -> bool {
+  for q in every_piece(p) { for r in pieces[q].spot_parts {
+    let name = name_of(r.what); let why = not_known(name, field, is_lifted)
+    if why == "" { continue }
+    let way = calls_to(all, last)
+    let there = way == "" ? "{spelled_as(.spot)}.{name} is not known here"
+      : "{who} calls {way}, and {spelled_as(.spot)}.{name} is not known there"
+    tell_node(r.node, "{there}: {why}")
+    return false
+  } }
+  return true
+}
+fn not_known(name: text, field: Word, is_lifted: bool) -> text {       // why; "" if it is known
+  let flow_ = spelled_as(.flow); let lifts_ = ".{spelled_as(.lifts)}"
+  let can = "{spelled_as(.paint)}, {spelled_as(.glow)}, {spelled_as(.plain)} and {spelled_as(.fade)}"
+  if field == .flow {
+    return name in known_in_flow ? "" : "{flow_} comes first and says how the strokes run. \
+      It may read {join([".{k}" for k in known_in_flow], " ")}"
+  }
+  if name == spelled_as(.width) { return "only {flow_} has it" }
+  if !(name in ["s", "t"]) || is_lifted { return "" }
+  return field == .light ? "only {can} of a material with {lifts_} or {flow_} have it"
+    : "its material needs {lifts_} among its {spelled_as(.traits)}, or {flow_}"
+}
+fn is_lifted(material: int) -> bool {
+  for s in fields_set(material) {
+    let w = as_word(nodes[nodes[s].a].word)
+    if w in [.flow, .fade] || w == .traits && may_have(nodes[s].b, .lifts) { return true }
+  }
+  return false
+}
+fn may_have(e: int, trait: Word) -> bool {        // among these traits; true if only the running film knows
+  let d = nodes[e]
+  if d.kind == .dot { return d.word == int(trait) }
+  if d.kind == .two { return may_have(d.a, trait) || may_have(d.b, trait) }
+  if d.kind == .name && d.means == .top && decls[d.decl].kind == .top_let {
+    return may_have(nodes[node_of(d.decl)].b, trait)
+  }
+  if d.kind == .name && d.means == .local && is_let_of_material(d.decl) {
+    return may_have(nodes[locals[d.decl].node].b, trait)
+  }
+  if d.kind != .list { return true }
+  for k in kids_of(e) { if may_have(k, trait) { return true } }
+  return false
+}

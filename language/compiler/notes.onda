@@ -1,0 +1,65 @@
+// notes.onda: what is right as it stands, but looks as if something else were meant.
+use system
+
+fn note_glides() {
+  for d, n in nodes {
+    if is_own(n) { continue }
+    if d.kind == .part_of_shot { note_part(n) }
+    if d.kind == .call && d.means == .top { note_bare_glides(n); note_turns(n) }
+  }
+}
+fn note_turns(n: int) {                           // turn: 90, and 90° is meant
+  let d = nodes[n].decl; let slots = slots_of(d)
+  if !decls[d].own { return }
+  for k in kids_of(n) {
+    let which = nodes[k].which; let e = nodes[k].b; let a = nodes[e].kind == .minus ? nodes[e].a : e
+    if which >= slots.count || !(as_word(slots[which].word) in [.turn, .roll]) { continue }
+    let x = as_float(known(e))
+    if known(e).known && is_bare_number(a) && abs(x) > 6.2832 {
+      note_token(nodes[e].token, "{name_of(slots[which].word)} is more than a full turn here. \
+        Do you mean {x}{spelled_as(.degrees)}?")
+    }
+  }
+}
+fn note_part(n: int) {                            // from .1 to .8, or from 10 to 80, in a shot of 6 seconds
+  let a = nodes[n].a; let b = nodes[n].b; let length = length_round(nodes[n].token)
+  let from = as_float(known(a)); let to = as_float(known(b)); let seconds = spelled_as(.seconds)
+  let is_plain = is_plain_number(a) && is_plain_number(b)
+  if !is_share(a) && known(a).known && from >= length {
+    let share = is_plain ? ". Its share is written {shares(from, to)}" : ""
+    note_token(nodes[n].token, "the shot takes {length}{seconds}, so this never begins{share}")
+  } else if is_plain && to < 1 && length > 3 {
+    note_token(nodes[n].token, "these are seconds, and the shot takes {length}. Its share is written \
+      {shares(from * 100, to * 100)}; if seconds are meant, {spelled_as(.from)} \
+      {name_at(nodes[a].token)}{seconds} says so")
+  } else if is_plain && to > length {
+    note_token(nodes[n].token, "the shot takes {length}{seconds}, so this never arrives. Its share is \
+      written {shares(from, to)}; if seconds are meant, \
+      {spelled_as(.to)} {name_at(nodes[b].token)}{seconds} says so")
+  }
+}
+fn is_plain_number(n: int) -> bool = nodes[n].kind == .number && nodes[n].sign == .no_word
+fn shares(from, to: float) -> text {
+  let percent = spelled_as(.modulo)
+  return "{spelled_as(.from)} {from}{percent} {spelled_as(.to)} {to}{percent}"
+}
+fn length_round(token: int) -> float {            // of the shot in which it stands; elsewhere of the longest
+  var longest = 0.0
+  for s in film.shots {
+    if token in nodes[s.node].from..=nodes[s.node].to { return s.seconds }
+    longest = max(longest, s.seconds)
+  }
+  return longest
+}
+fn note_bare_glides(n: int) {                     // Camera(from: a ~> b from 10% to 80%, to: ...)
+  let names = [s.word for s in slots_of(nodes[n].decl)]
+  if !(int(Word.from) in names || int(Word.to) in names) { return }
+  for k in kids_of(n) {
+    let e = nodes[nodes[k].b]
+    if e.kind != .glide || e.c == 0 || e.round { continue }
+    let from = spelled_as(.from); let to = spelled_as(.to); let glide = spelled_as(e.sign)
+    let name = name_of(decls[nodes[n].decl].word)
+    note_token(nodes[e.c].token, "this {from} belongs to the glide, not to {name}. \
+      Brackets make that plain: (a {glide} b {from} ... {to} ...)")
+  }
+}

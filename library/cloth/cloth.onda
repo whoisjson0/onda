@@ -1,0 +1,174 @@
+// cloth: washing, flags, sails, curtains: a sheet held along one edge that hangs, swells and flaps, and tears off.
+// Its way is worked out once a shot, in a `let` at the top; the thing draws it:
+//   let sheet = cloth_run((0, 3, 9), (2.4, 3, 9), long: 2)
+//   world { cloth(sheet) }
+
+use wind
+use walls
+
+// The whole way of a cloth: what cloth_run gives and the others read.
+//   wide, tall: points in a row, and rows; freed: when the last peg gave, else 1e9
+export struct ClothWay { all: [vec3]; wide, tall: int; from, freed: float; marks: [vec3] }
+
+let kept = 24                                         // moments kept in a second
+let fine = 8                                          // steps between two of them
+
+// The whole way of a cloth through the shot.
+//   from, to: the two ends of the edge that is held
+//   long: how far it reaches from there, metres
+//   falls: which way it lies at the start. Washing: down. A flag: the edge goes down the pole, `falls` downwind
+//   heavy: .5 silk, 1 a bed sheet, 3 canvas
+//   pegs: evenly along the edge; each gives when it blows this hard there, metres a second. 1e9: never
+//   lets_go: the second when all pegs give
+//   sag: how far the line hangs through in its middle, metres
+//   seed: another number, another flapping
+//   airy: the share of the wind that it feels
+//   walls: what it lies against
+//   ties: places that the two lower corners are tied to, first the one below `from`: a sail, an awning, a hammock
+//   slack: metres of rope from there to the corner
+//   ties_go: the second when both ropes give
+//   where: for what is worked out in the space of a boat: the place in the world where that has its (0, 0, 0)
+export fn cloth_run(from, to: vec3, long: float = 2, falls: vec3 = (0, -1, 0), heavy: float = 1,
+    pegs: [float] = [1e9, 1e9, 1e9], lets_go: float = 1e9, sag: float = 0, seed: int = 0, airy: float = 1,
+    walls: [Wall] = [], ties: [vec3] = [], slack: float = .2, ties_go: float = 1e9,
+    where: vec3 = (0, 0, 0)) -> ClothWay {
+  let span = len(to - from)
+  let cell = max(max(span, long) / 14, .02)
+  let wide = clamp(int(span / cell + .5), 4, 14) + 1
+  let tall = clamp(int(long / cell + .5), 4, 14) + 1
+  let w = span / (wide - 1)
+  let h = long / (tall - 1)
+  let rest = [w, h, hypot(w, h), 2 * w, 2 * h]
+  let down = norm(falls)
+  let out = norm(cross(to - from, down) + (0, 0, 1e-6))
+  let bonds = bonds_of(wide, tall)
+
+  var p: [vec3] = []
+  for j in 0..tall { for i in 0..wide {
+    p += [edge(from, to, sag, i / (wide - 1.0)) + down * (j * h) + out * (.02 * w * sin(1.4 * i + seed) * j)]
+  } }
+  var held: [int] = []
+  var until = pegs
+  for i in 0..pegs.count { held += [int((wide - 1) * (pegs.count > 1 ? i / (pegs.count - 1.0) : 0) + .5)] }
+
+  var old = p
+  var all: [vec3] = []
+  let d = 1.0 / (kept * fine)
+  let middle = div(p.count, 2)
+  var freed = 1e9
+  let begin = -1.5                                    // when the shot begins it has hung for a while
+  for step in 0..(int((shot.length - begin) * kept) + 2) * fine {
+    let time = begin + step * d
+    if step % fine == 0 { all += p }
+    let next = p
+    let air = wind_then(where + p[middle], time) * airy
+    let v = len(air)
+    let side = (-air.z, 0, air.x)
+
+    var on = 0
+    for i in 0..held.count {
+      if v > until[i] || time > lets_go { until[i] = -1 }
+      if until[i] >= 0 { on += 1 }
+    }
+    if on == 0 && freed > 1e8 { freed = time }
+
+    // weight and wind: the air presses on the face, rubs along it, and waves run from the edge that is held
+    for j in 0..tall { for i in 0..wide {
+      let k = j * wide + i
+      let i0 = max(i - 1, 0)
+      let i1 = min(i + 1, wide - 1)
+      let j0 = max(j - 1, 0)
+      let j1 = min(j + 1, tall - 1)
+      let face = norm(cross(next[j * wide + i1] - next[j * wide + i0], next[j1 * wide + i] - next[j0 * wide + i])
+        + (1e-6, 0, 0))
+      let whirl = air * (1 + .4 * wander(time * 9 - .33 * i - .2 * j, 140 + seed))
+        + side * (.6 * wander(time * 10 - .42 * i - .25 * j, 150 + seed))
+      let through = whirl + (0, v * .4 * wander(time * 9.5 - .38 * j - .4 * i, 160 + seed), 0) - (next[k] - old[k]) / d
+      let hit = dot(face, through)
+      let a = (face * (hit * abs(hit) * .42) + through * (len(through) * .035)) / heavy - (0, 9.8, 0)
+      let most = 900 / max(len(a), 900)
+      p[k] = put_out(next[k] + (next[k] - old[k]) * .996 + a * (most * d * d), next[k], walls, where)
+    } }
+    old = next
+
+    // the threads keep their length
+    for round in 0..7 {
+      for b in bonds {
+        let gap = p[b.y] - p[b.x]
+        let far = len(gap)
+        let want = rest[b.kind]
+        if b.kind >= 3 && far > want * .7 && far < want { continue }
+        let by = gap * ((far - want) / max(far, 1e-5) * (b.kind >= 3 && far < want ? .08 : .5))
+        p[b.x] += by
+        p[b.y] -= by
+      }
+      for i in 0..held.count { if until[i] >= 0 { p[held[i]] = edge(from, to, sag, held[i] / (wide - 1.0)) } }
+      if time < ties_go { for tie, i in ties {
+        let k = (tall - 1) * wide + (i == 0 ? 0 : wide - 1)
+        let rope = p[k] - tie
+        if len(rope) > slack { p[k] = tie + rope * (slack / len(rope)) }
+      } }
+    }
+  }
+  return ClothWay(all, wide, tall, begin, freed, [(div(k, wide) * h, (k % wide) * w, 0) for k in 0..wide * tall])
+}
+
+// Two points that keep their distance. kind: 0 along the row, 1 to the next row, 2 aslant, 3 and 4 over the next one
+struct Bond { x, y, kind: int }
+fn bonds_of(wide, tall: int) -> [Bond] {
+  var all: [Bond] = []
+  for i in 0..wide { for j in 0..tall {
+    let k = j * wide + i
+    if i + 1 < wide { all += [Bond(k, k + 1, 0)] }
+    if j + 1 < tall { all += [Bond(k, k + wide, 1)] }
+    if i + 1 < wide && j + 1 < tall { all += [Bond(k, k + wide + 1, 2), Bond(k + 1, k + wide, 2)] }
+    if i + 2 < wide { all += [Bond(k, k + 2, 3)] }
+    if j + 2 < tall { all += [Bond(k, k + 2 * wide, 4)] }
+  } }
+  return all
+}
+// A place on the edge that is held; u: 0 at `from`, 1 at `to`
+fn edge(from, to: vec3, sag, u: float) -> vec3 = mix(from, to, u) - (0, 4 * sag * u * (1 - u), 0)
+// Not into the ground, not into a wall
+fn put_out(p, was: vec3, walls: [Wall], where: vec3) -> vec3 {
+  var q = p
+  let low = height(where.x + q.x, where.z + q.z) - where.y + .03
+  if q.y < low {
+    q = mix(q, was, .6)
+    q.y = low
+  }
+  return out_of_walls(q, walls, .03)
+}
+
+// Its points now, for a drawing of your own: c.tall rows, the edge that is held first, each of c.wide points from
+//   `from` to `to`
+export fn cloth_now(c: ClothWay) -> [vec3] {
+  let n = c.wide * c.tall
+  let x = clamp((t - c.from) * kept, 0, div(c.all.count, n) - 1.001)
+  let i = int(x)
+  let k = x - i
+  return [mix(c.all[i * n + j], c.all[(i + 1) * n + j], k) for j in 0..n]
+}
+
+let white = mix(sun_colour, #FFFFFF, .6)
+let dark = mix(haze * .55, rgb(.25, .22, .5), .4)
+// A colour as it is by day, in the light of the hour: red in the evening, blue and darker at night
+fn by_hour(c: colour) -> colour {
+  let night = smooth(.45, .27, .3 * sky[2].r + .6 * sky[2].g + .1 * sky[2].b)
+  let grey = rgb(1, 1, 1) * (.3 * c.r + .6 * c.g + .1 * c.b)
+  let pale = mix(c, grey, .45)
+  let red = smooth(.15, .4, sky[2].r - sky[2].g)
+  let evening = mix(c, pale * mix(sky[5], sky[1], clamp(1.7 * grey.r - .35, 0, 1)) * 1.3, red)
+  return mix(evening, mix(pale * sky[0] * 1.3, sky[1], .25), night)
+}
+// The picture of it. lit, shade: two colours of its own, as they are by day; without them it is white washing
+export thing cloth(c: ClothWay, lit: colour = white, shade: colour = dark, id: int = 0) {
+  let l = by_hour(lit)
+  let s = by_hour(shade)
+  mesh(c.wide - 1, cloth_now(c), Cloth(l, mix(l, s, .42), s, id: id), c.marks)
+}
+material Cloth (lit, half, shade: colour) {
+  traits = [.local, .nearsize, .casts, .nocrease]
+  nib = 9
+  paint = abs(spot.light) + .22 * spot.luck > .26 ? lit : abs(spot.light) + .22 * spot.luck > .02 ? half : shade
+}

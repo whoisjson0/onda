@@ -1,0 +1,72 @@
+=== signs_right S
+fn is_digit(c: byte) -> bool = c in "0"..="9"
+fn f(s: text, i: int) -> int {
+  let c = s[i]; let dash: byte = "-"; let ends: [byte] = [";", ","]; var all = 0
+  if c == ";" || "z" >= c && c != "\n" { return 1 }
+  if c in [" ", "\\", 9] || c in ends || dash == c { return 2 }
+  all = all * 10 + c - "0"
+  return is_digit(c) ? all : byte("#")
+}
+--- right
+=== sign_of_two S
+fn f(s: text, i: int) -> bool {
+  let c = s[i]
+  let a = s[i] == "ab"; let b = s[2] == "é"; let d = c == "xyz"; let e = "ab" != s[i + 1]
+  let g = c < ""; let h = c in ["ab", "c"]; let k = c in "a"..="zz"; let l = c == (i > 2 ? "a" : "bc")
+  return a
+}
+--- 3:20: a byte is one plain letter, digit or sign, as ";", and this text has 2 bytes. Longer ones are compared as a part: s[i..i + 2]
+--- 3:42: a byte is one plain letter, digit or sign, as ";", and this text has 2 bytes. Longer ones are compared as a part: s[2..4]
+--- 3:60: a byte is one plain letter, digit or sign, as ";", and this text has 3 bytes. Longer ones are compared as a part: text[i..i + 3]
+--- 4:16: a byte is one plain letter, digit or sign, as ";", and this text is empty
+--- 4:34: a byte is one plain letter, digit or sign, as ";", and this text has 2 bytes
+=== sign_wanted S
+let y: byte = "xy"
+let z: [byte] = ["a", "bc", "d"]
+fn f(c: byte) { let a = c }
+fn g() -> byte = "é"
+fn h() { f("ab"); f("a"); let a = byte("ab"); var b: byte = 3; b = "" }
+--- 1:16: y: a byte is one plain letter, digit or sign, as ";", and this text has 2 bytes
+--- 2:24: a byte is one plain letter, digit or sign, as ";", and this text has 2 bytes
+--- (the same in line 5)
+--- 4:19: the result: a byte is one plain letter, digit or sign, as ";", and this text has 2 bytes
+--- 5:13: c of f: a byte is one plain letter, digit or sign, as ";", and this text has 2 bytes
+--- 5:69: this: a byte is one plain letter, digit or sign, as ";", and this text is empty
+=== sign_beside_int S
+fn f(s: text, n: int) {
+  let a = n == ";"; let b = n - "1"; let c = n in ["a"]; let d = n in "a"..="z"
+  for k in "a"..="z" { print("{k}") }
+  for k in byte("a")..=byte("z") { print("{k}") }
+  let e = s[0] << "a"; let g = "z" - 2
+}
+--- 2:11: a whole number (int) and a text cannot be compared. The number of a sign is byte("#")
+--- 2:29: a whole number (int) - a text does not go. The number of a sign is byte("#")
+--- 2:46: a whole number (int) cannot be in a list of text. The number of a sign is byte("#")
+--- 2:72: a range wants a whole number (int), and this is a text. The number of a sign is byte("#")
+--- (the same in line 3)
+--- 5:11: << works on whole numbers, not on a byte and a text. The number of a sign is byte("#")
+--- 5:33: a text - a whole number (int) does not go. The number of a sign is byte("#")
+=== sign_no_sign S
+fn f(s: text, c: byte) {
+  let a = c == s; let b = c == "{c}"; let d = c + "a"; let e = c == -"a"; let g = c in s; let h = [";"] == c
+  let k: int = "a"; let l = int("a"); let m = "a" < "b"; let o = min(c, "a")
+}
+--- 2:11: a byte and a text cannot be compared
+--- 2:47: texts are joined in a text: "{a}{b}"; out += "..." makes one longer
+--- 2:69: minus needs a number or a vector, and this is a text
+--- 2:88: in wants a list, a range or a table after it, and this is a text. Write x in ["a", "b"]
+--- 2:99: a list [text] and a byte cannot be compared
+--- 3:17: k wants a whole number (int), and this is a text
+--- 3:34: int works on numbers, and this is a text. What stands in it is read with let x = whole(...) else { ... }
+--- 3:48: < compares numbers, not a text and a text
+--- 3:74: min works on numbers, and this is a text
+=== a_byte_or_a_number S
+fn f(s: text, i: int, n: int) -> byte {
+  let a: byte = i < s.count ? s[i] : 0; let b: byte = i > 2 ? 1 : 0; let c: [byte] = [i > 2 ? s[0] : ";", 3]
+  let d: byte = i < s.count ? s[i] : 256; let e: byte = i < s.count ? s[i] : n; let g: short = i > 2 ? 65535 : a
+  let h = i > 2 ? s[0] : 0
+  return i > 2 ? h : a
+}
+--- 3:17: d wants a byte, 0 to 255, and this is a whole number (int): write byte(...)
+--- 3:57: e wants a byte, 0 to 255, and this is a whole number (int): write byte(...)
+--- 5:10: the result wants a byte, 0 to 255, and this is a whole number (int): write byte(...)

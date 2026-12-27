@@ -1,0 +1,604 @@
+// write_statements.onda: statements, each on a line of its own.
+use system
+
+var c_block = 0                   // the body that is being written
+var c_block_at = 0                // and how many of its statements are done or in work
+
+fn write_statements(body: int) {
+  let outer = c_block; let outer_at = c_block_at; let was_end = c_is_end; let token = c_token
+  let all = kids_of(body)
+  for n, i in all {
+    c_block = body; c_block_at = i + 1
+    c_is_end = was_end && i == all.count - 1
+    c_token = nodes[n].token
+    write_statement(n)
+  }
+  c_block = outer; c_block_at = outer_at; c_is_end = was_end; c_token = token
+}
+fn write_statement(n: int) {
+  let kind = nodes[n].kind
+  if c_if != "" && !c_is_always_done(n, c_block) && !c_has_best(n) { write_asked(n); return }
+  if kind == .let_ || kind == .var_ { write_let(n) }
+  else if kind == .set { write_set(n) }
+  else if kind == .do_ { write_do(n) }
+  else if kind == .if_ { write_if(n) }
+  else if kind == .for_ { write_for(n) }
+  else if kind == .while_ { write_while(n) }
+  else if kind == .return_ { write_return(n) }
+  else if kind == .break_ { write_line("break;") }
+  else if kind == .continue_ { write_line("continue;") }
+  else if kind == .group { write_group(n) }
+  else if kind == .stands { write_stands(n) }
+  else if kind == .layer { write_layer(n) }
+  else if kind == .told { write_told(n) }
+  else { stop("{where_is(n)}: there is no C for a {kind}") }
+}
+fn write_group(n: int) {          // it ends with the block of C, also at a return or a break
+  let place = c_seen(nodes[n].a).text
+  write_open("\{")
+  write_line("GROUP_({place});")
+  write_statements(nodes[n].b)
+  write_close()
+}
+fn write_stands(n: int) {         // place (p, turn: a, axis: d, size: k) { ... }
+  let given = c_given(nodes[n].a); let row = c_seen_row([g.node for g in given])
+  var args = ["" for g in given]
+  for g, i in given { args[g.which] = row[i].text }
+  write_open("\{")
+  write_line("PLACE_({join(args, ", ")}, {c_where(n)});")
+  write_statements(nodes[n].b)
+  write_close()
+}
+
+fn write_layer(n: int) {
+  let which = c_seen(nodes[n].a).text
+  write_open("\{")
+  write_line("LAYER_({which}, {c_where(n)});")
+  write_statements(nodes[n].b)
+  write_close()
+}
+
+// ---- let and var ----
+var c_is_read: [bool] = []        // by local: does anybody ask for its value?
+var c_is_read_top: [bool] = []    // by decl, the same for a let and a var at the top
+fn c_find_read() {
+  var is_not = [false for n in nodes]  // on the left of =, or only asked for a length that is known
+  for n, i in nodes {
+    if n.kind == .set { is_not[c_root_name(n.a)] = true }
+    if n.kind != .field || n.sign != .count { continue }
+    if known(i).known { is_not[n.a] = true }
+    let is_fixed = types[nodes[n.a].type].form == .fixed                 // (f ? a : b).count
+    if is_fixed && !c_shows(n.a) { for k in c_all_below(n.a) { is_not[k] = true } }
+  }
+  c_note_read(is_not)
+  for n, k in nodes {                                  // for _, i in xs: only the length, too
+    if !(n.kind in [.for_, .each]) || nodes[n.a].kind != .name || known_length(n.a) < 0 { continue }
+    if !c_is_read[nodes[kid(k, 0)].decl] { is_not[n.a] = true }
+  }
+  c_note_read(is_not)
+}
+fn c_note_read(is_not: [bool]) {
+  c_is_read = [false for l in locals]; c_is_read_top = [false for d in decls]
+  for n, i in nodes {
+    if n.kind != .name || is_not[i] { continue }
+    if n.means == .local { c_is_read[n.decl] = true }
+    if n.means == .top { c_is_read_top[n.decl] = true }
+  }
+}
+fn c_declared(l: int, type: text) -> text =            // C warns of a variable that nobody reads
+  "{(c_is_read[l] ? "" : "UNUSED_ ")}{c_spaced(type)}{c_local_name(l)}"
+fn c_spaced(type: text) -> text = type[type.count - 1] == "*" ? type : "{type} "       // V *p, but V p
+fn c_owner_type(t: int) -> text = c_owns(t) ? "OWN_({c_type(t)})" : c_type(t)
+
+fn write_let(n: int) {
+  let node = nodes[n]; let l = node.decl; let t = locals[l].type; let b = node.b; let name = c_local_name(l)
+  c_locals[l] = CLocal(loops: c_loops.count, from_c: node.kind == .let_ && c_comes_from_c(b))
+  if node.c > 0 { write_let_else(n); return }
+  if c_on_chip && types[t].form == .list { write_stroke_list(n); return }
+  if c_fits_array(n) { write_array(n); return }
+  if node.kind == .let_ && c_can_look(b, l) {
+    c_locals[l].view = true
+    if is_of_c(t) { c_locals[l].form = .lent }
+    write_line("{c_declared(l, c_param_type(t))} = {c_handed(c_value(b), b)};")
+    return
+  }
+  let is_made = nodes[b].type == nodes[b].wanted; let is_fixed = types[t].form == .fixed
+  if is_made && is_fixed && c_is_zeros(b) { write_line("{c_declared(l, c_type(t))} = \{0};"); return }
+  let is_each = nodes[b].kind == .each
+  if is_made && (is_each || is_fixed && (nodes[b].kind == .filled || is_reversed(b))) {   // straight into it
+    write_line("{c_declared(l, c_owner_type(t))}{(is_each || c_owns(t) ? " = \{0}" : "")};")
+    if is_each { write_each(b, name) } else { write_things_into(b, "{name}.v") }
+    return
+  }
+  let is_as_it_comes = c_locals[l].from_c && nodes[b].type == t                          // C's own, or new
+  let value = is_as_it_comes ? c_value(b, true).text : c_kept(b)
+  write_line("{c_declared(l, c_owner_type(t))} = {c_alone(value)};")
+}
+// A list of few plain things that never changes lies in a C array.
+fn c_fits_array(n: int) -> bool {
+  let l = nodes[n].decl; let b = nodes[n].b; let t = locals[l].type
+  let is_list = types[t].form == .list && nodes[b].type == t
+  return nodes[n].kind == .let_ && is_list && c_is_written_out(b)
+    && locals[l].length in 1..=64 && !c_owns(types[t].of)
+}
+fn c_is_written_out(n: int) -> bool = nodes[n].kind in [.list, .each, .filled] || is_reversed(n)
+fn write_array(n: int) {
+  let l = nodes[n].decl; let b = nodes[n].b; let of = c_type(types[locals[l].type].of)
+  let is_fixed = nodes[b].kind == .list && nodes[n].kind == .let_
+  write_array_of(b, c_declared(l, is_fixed ? "const {of}" : of), c_local_name(l))
+  c_locals[l].form = .array
+}
+// [a, b, c], [f(x) for x in xs], [x; n] or reversed(xs); head: its type and name
+fn write_array_of(b: int, head, name: text) {
+  if nodes[b].kind == .list { write_table("{head}[] =", c_texts(c_seen_row(kids_of(b)))); return }
+  if c_is_zeros(b) { write_line("{head}[{known_length(b)}] = \{0};"); return }
+  write_line("{head}[{known_length(b)}];")
+  if nodes[b].kind == .each { write_each_into_array(b, name) } else { write_things_into(b, name) }
+}
+fn write_things_into(n: int, into: text) {             // those of [x; count] and reversed(xs) into an array
+  let t = nodes[n].type; let of = types[t].of; let i = c_made_up_name("i"); var one = ""
+  let count = types[t].form == .fixed ? types[t].count : known_length(n)
+  if nodes[n].kind == .filled { one = c_simple(c_seen(nodes[n].a), of, "value").text }
+  else { one = "{c_things(nodes[kid(n, 0)].b).first}[{count - 1} - {i}]" }
+  write_line("for (int {i} = 0; {i} < {count}; {i}++)")
+  write_line("  {into}[{i}] = {(c_owns(of) ? "copy_{c_type(of)}_({one})" : one)};")
+}
+fn write_let_else(n: int) {       // let x = f() else why { ... }
+  let node = nodes[n]; let l = node.decl; let t = locals[l].type
+  if nodes[node.b].kind == .place && types[nodes[nodes[node.b].a].type].form == .table {
+    let found = c_find(node.b, c_asks_why(node.c)); let key = types[nodes[nodes[node.b].a].type].key
+    write_open("if ({found.found} < 0) \{")
+    write_why(node.c, "OWN_(Str)", "no_{c_type(key)}_({found.key})")
+    write_else_body(node.c)
+    let there = "{found.table}.v[{found.found}]"
+    write_line("{c_declared(l, c_owner_type(t))} = {(c_owns(t) ? "copy_{c_type(t)}_({there})" : there)};")
+    return
+  }
+  let r = c_save("OWN_({c_type(nodes[node.b].type)})", "maybe", c_kept(node.b))
+  write_open("if (!{r}.ok) \{")
+  write_why(node.c, "Str", "{r}.why")
+  write_else_body(node.c)
+  let moved = c_owns(t) ? "moved_{c_type(t)}_(&{r}.v)" : "{r}.v"
+  let is_kept = node.kind == .var_ && c_comes_from_c(node.b)
+  write_line("{c_declared(l, c_owner_type(t))} = {(is_kept ? "owned_{c_type(t)}_({moved})" : moved)};")
+}
+fn c_asks_why(n: int) -> bool = nodes[n].count > 0 && c_is_read[nodes[kid(n, 0)].decl]
+fn write_why(n: int, type, value: text) {              // the name for the reason
+  if nodes[n].count == 0 { return }
+  let l = nodes[kid(n, 0)].decl
+  c_locals[l] = CLocal(view: true, loops: c_loops.count)
+  if c_is_read[l] { write_line("{type} {c_local_name(l)} = {value};") }
+}
+fn write_else_body(n: int) {
+  let was_end = c_is_end
+  c_is_end = false
+  write_statements(nodes[n].b)
+  c_is_end = was_end
+  write_close()
+}
+
+// ---- calls ----
+fn write_do(n: int) {
+  let node = nodes[n]
+  write_line_told(n)
+  if node.c > 0 {
+    let r = c_save("OWN_({c_type(nodes[node.b].type)})", "maybe", c_made(node.b, true).text)
+    write_open("if (!{r}.ok) \{")
+    write_why(node.c, "Str", "{r}.why")
+    write_else_body(node.c)
+    return
+  }
+  if nodes[node.b].type == never_type { for does in c_ending(node.b) { write_line("{does};") } return }
+  let does = c_made(node.b, true).text
+  if does != "" { write_line("{does};") }              // x at time has written its lines already
+}
+
+// ---- place = value ----
+fn write_set(n: int) {
+  let node = nodes[n]; let ready = c_ready.count
+  if n in c_best { c_note_choice(n) }
+  let is_early = c_order_shows(node.a, node.b)         // first i, then f(), then the place: xs[i] = f()
+  if is_early || c_index_does(node.a) { write_places_first(node.a) }
+  if node.sign == .becomes { write_becomes(n, is_early) } else { write_grow(n, is_early) }
+  c_forget_ready(ready)
+}
+fn c_index_does(place: int) -> bool {                  // xs[f()]: does f do more than give a number?
+  let node = nodes[place]
+  if !(node.kind in [.field, .place]) { return false }
+  return node.kind == .place && c_does(node.b) || c_index_does(node.a)
+}
+fn write_places_first(place: int) {                    // the numbers in xs[i][k], from left to right
+  if !(nodes[place].kind in [.field, .place]) { return }
+  write_places_first(nodes[place].a)
+  if nodes[place].kind != .place || c_is_simple(nodes[place].b) { return }
+  let b = nodes[place].b; let t = nodes[b].wanted
+  let name = c_save(c_owner_type(t), "place", c_kept(b))
+  c_ready += [b]; c_ready_texts += [name]
+}
+fn write_becomes(n: int, is_early: bool) {
+  let a = nodes[n].a; let b = nodes[n].b; let t = nodes[a].type
+  if nodes[a].kind == .place && types[nodes[nodes[a].a].type].form == .table {
+    let table = nodes[a].a; let row = c_row([nodes[a].b, b], [.seen, .kept])
+    let value = is_early ? c_save(c_type(t), "value", row[1].text) : row[1].text
+    write_line("set_in_{c_type(nodes[table].type)}_({c_address(c_place(table))}, {row[0].text}, {value});")
+    return
+  }
+  if c_same_place(a, b) { write_line("(void){c_place(a).text};"); return }  // x = x: cc wants no such line
+  let more = c_added(a, b)
+  if more > 0 { write_longer_list(n, a, more, is_early); return }
+  if c_begins_with(a, b) { write_longer_text(n, a, b, false, 1); return }
+  if types[t].form == .list && nodes[b].kind == .place && nodes[nodes[b].b].kind == .range {
+    let range = nodes[nodes[b].b]                      // xs = xs[0..k]
+    if c_is_zero(range.a) && c_same_place(a, nodes[b].a) && nodes[nodes[b].a].type == t {
+      let to = c_seen(range.b)
+      let count = range.sign == .up_to ? to.text : c_one_more(range.b, to)
+      write_line("cut_{c_type(t)}_({c_address(c_place(a))}, {count}, {c_where(b)});")
+      return
+    }
+  }
+  let new = c_is_camera_angle(a) ? c_degrees(b).text : c_owns(t) ? c_kept(b) : c_value(b).text
+  let value = is_early ? c_save(c_type(t), "value", new) : new
+  if c_is_bare(a) { write_into_c(a, value); return }
+  if !c_owns(t) { write_line("{c_alone(c_place(a).text)} = {c_alone(value)};"); return }
+  let where = types[t].form == .list ? ", {c_where(n)}" : ""
+  write_line("set_{c_type(t)}_({c_address(c_place(a))}, {value}{where});")
+}
+// xs = xs + more: more, for xs need not be copied; else 0. The first half has seen to it that more does not
+// change xs
+fn c_added(a, b: int) -> int {
+  if types[nodes[a].type].form != .list || nodes[b].kind != .two || nodes[b].sign != .plus { return 0 }
+  return c_same_place(a, nodes[b].a) ? nodes[b].b : 0
+}
+fn c_begins_with(a, b: int) -> bool {  // s = "{s} and more", where the rest does not come back to s
+  if nodes[a].type != text_type || nodes[b].kind != .text || nodes[b].count == 0 { return false }
+  let first = nodes[kid(b, 0)]
+  if first.kind == .letters || words[first.word] != "" || !c_same_place(a, first.b) { return false }
+  for k, i in kids_of(b) {
+    if i > 0 && nodes[k].kind != .letters && c_reads_place(nodes[k].b, a) { return false }
+  }
+  return true
+}
+fn write_grow(n: int, is_early: bool) {                // += -= *= /= %=
+  let a = nodes[n].a; let b = nodes[n].b; let t = nodes[a].type; let form = types[t].form
+  if form == .text { write_longer_text(n, a, b, is_early); return }
+  if form == .list { write_longer_list(n, a, b, is_early); return }
+  let sign = nodes[n].sign
+  let does = sign_of_set(sign)
+  let new = c_is_camera_angle(a) && does in [.plus, .minus] ? c_degrees(b) : c_seen(b)
+  let value = is_early ? c_simple(new, nodes[b].wanted, "value") : new; let place = c_place(a)
+  if form == .fraction && does != .modulo {
+    let set = does == .plus ? "+=" : does == .minus ? "-=" : does == .times ? "*=" : "/="
+    write_line("{place.text} {set} {value.text};")
+    return
+  }
+  let to = place.twice ? place
+    : CValue("(*{c_save("{c_type(t)} *", "place", c_address(place))})", twice: true)
+  write_line("{c_alone(to.text)} = {c_worked_out(does, t, to, value, a, b, n).text};")
+}
+// from: the first part of b that is added
+fn write_longer_text(n, a, b: int, is_early: bool, from: int = 0) {
+  let to = c_address(c_place(a)); let reads_itself = c_reads_place(b, a)
+  if from > 0 || nodes[b].kind == .text && !reads_itself && !is_early {
+    write_line("add_text_({to}, {c_where(n)}, {c_form(b, from)});")
+    return
+  }
+  let more = c_simple(c_seen(b), text_type, "more").text
+  write_line("put_Str_({to}, {more}.p, {more}.n, {c_where(n)});")
+}
+fn write_longer_list(n, a, b: int, is_early: bool) {
+  let name = c_type(nodes[a].type); let of = types[nodes[a].type].of; let count = nodes[b].count
+  let where = c_where(n); let place = c_place(a)
+  if nodes[b].kind == .list && (count == 1 || !c_reads_place(b, a) && !is_early) {
+    if count == 0 { write_line("(void){c_in(place, c_unary)};") }
+    let is_named = count > 1 && !place.twice
+    let to = is_named ? c_save("{name} *", "place", c_address(place)) : c_address(place)
+    for k in kids_of(b) {
+      let one = c_owns(of) ? c_kept(k) : c_value(k).text
+      write_line("add_{name}_({to}, {(is_early ? c_save(c_type(of), "value", one) : one)}, {where});")
+    }
+    return
+  }
+  let is_new = c_is_new(b); let more = is_new ? c_kept(b) : c_seen(b).text
+  let things = is_early ? c_save(name, "more", more) : more
+  write_line("{(is_new ? "take" : "append")}_{name}_({c_address(place)}, {things}, {where});")
+}
+fn c_reads_place(n, place: int) -> bool {              // does n name what the place lies in?
+  let root = c_root(place); let e = c_effects(n)
+  return root.top > 0 && c_has_var(e.reads, root.top) || root.local > 0 && root.local in e.reads_own
+}
+
+// ---- if and while ----
+fn write_if(n: int) {
+  if c_has_best(n) { write_plain_if(n); return }
+  let c = c_value(nodes[n].a)
+  write_open("if ({c.text}) \{")
+  write_statements(nodes[n].b)
+  write_else(nodes[n].c)
+}
+fn write_else(n: int) {
+  if n == 0 { write_close(); return }
+  let mark = c_here
+  if nodes[n].kind == .if_ {
+    let c = c_value(nodes[n].a)
+    if c_here == mark {
+      c_deep -= 1
+      write_open("} else if ({c.text}) \{")
+      write_statements(nodes[n].b)
+      write_else(nodes[n].c)
+      return
+    }
+    c_deep -= 1
+    write_behind(mark, "} else \{")                    // its condition needs lines of its own
+    c_deep += 1
+    write_open("if ({c.text}) \{")
+    write_statements(nodes[n].b)
+    write_else(nodes[n].c)
+    write_close()
+    return
+  }
+  c_deep -= 1
+  write_open("} else \{")
+  write_statements(n)
+  write_close()
+}
+fn write_while(n: int) {
+  let rounds = c_on_chip ? c_save("int", "rounds", "0") : ""
+  write_loop_begins(n)
+  let mark = c_here; let was_end = c_is_end
+  c_is_end = false; c_return.loops += 1
+  c_deep += 1
+  var c = c_value(nodes[n].a)
+  c_deep -= 1
+  // a stroke has to end
+  if c_on_chip { c = CValue("{c_in(c, c_both)} && ROUND_({rounds}, {c_where(n)})", c_both) }
+  if c_here == mark { write_open("while ({c.text}) \{") }
+  else {                          // what its condition needs is worked out in each round
+    write_behind(mark, "while (true) \{")
+    c_deep += 1
+    write_line("if (!{c_in(c, c_unary)})")
+    write_line("  break;")
+  }
+  write_statements(nodes[n].b)
+  write_loop_end(was_end)
+}
+fn write_loop_end(was_end: bool) {
+  write_close()
+  write_loop_ends()
+  c_is_end = was_end; c_return.loops -= 1
+  if c_on_chip && c_return.jumps {                     // a return in it ends the body round it, too
+    write_line("if ({c_return.label})")
+    write_line("  break;")
+  }
+}
+
+// ---- for, also in [e for x in xs]: n is the .for_ or the .each ----
+fn write_for(n: int) {
+  let was_end = c_is_end
+  c_is_end = false; c_return.loops += 1
+  write_in_use_begins(n)
+  write_loop_begins(n)
+  let plain = c_plain_loop(n)
+  if plain.best.count + plain.tests.count > 0 { write_plain(n, plain) }
+  else { write_loop(n); write_statements(nodes[n].b) }
+  write_loop_end(was_end)
+  write_in_use_ends(n)
+}
+fn write_each(n: int, into: text) {                    // into: a variable that is empty so far
+  write_in_use_begins(n)
+  if types[nodes[n].type].form == .fixed { write_each_into_array(n, "{into}.v") }
+  else { write_each_into_list(n, into) }
+  write_in_use_ends(n)
+}
+fn write_each_into_list(n: int, into: text) {
+  let next = c_made_up_name("next")                    // where the next thing goes: there is room for all
+  let b = nodes[n].b; let only = nodes[b].kind == .only
+  let is_less = only || types[nodes[nodes[n].a].type].form == .text   // than there is room for
+  write_loop_begins(n)
+  write_loop(n, into, next)
+  if only { write_open("if ({c_value(nodes[b].a).text}) \{") }
+  write_line("*{next}++ = {c_kept(only ? nodes[b].b : b)};")
+  if only { write_close() }
+  write_close()
+  if is_less { write_line("{into}.n = (int)({next} - {into}.p);") }
+  write_loop_ends()
+}
+fn write_room(n: int, into, next, count: text) {       // for the things of the .each n; into "": of no .each
+  if into == "" { return }
+  let t = nodes[n].type; let of = c_type(types[t].of)
+  write_line("{of} *{next} = first_{c_type(t)}_(&{into}, {count}, {c_where(n)});")
+}
+fn write_each_into_array(n: int, into: text) {
+  let next = c_save("int", "n", "0")
+  write_loop_begins(n)
+  write_loop(n)
+  write_line("{into}[{next}++] = {c_kept(nodes[n].b)};")
+  write_close()
+  write_loop_ends()
+}
+// Its head and the names that it brings; the block stays open. into, next: see write_room
+fn write_loop(n: int, into: text = "", next: text = "") {
+  let over = nodes[n].a; let first = nodes[kid(n, 0)].decl
+  let second = nodes[n].count > 1 ? nodes[kid(n, 1)].decl : 0
+  c_locals[first] = CLocal(view: true, loops: c_loops.count)
+  if second > 0 { c_locals[second] = c_locals[first] }
+  if nodes[over].kind == .range { write_range(n, first, second, into, next) }
+  else if types[nodes[over].type].form == .table { write_table_loop(n, first, second, into, next) }
+  else if types[nodes[over].type].form == .text { write_text_loop(n, first, second, into, next) }
+  else { write_list_loop(n, first, second, into, next) }
+}
+fn c_stands_still(n, body: int) -> bool {              // may it be asked for anew in each round of the body?
+  if nodes[n].kind == .field && nodes[n].sign == .count && c_view(nodes[n].a) != "" { return true }
+  var p = n
+  while nodes[p].kind == .field { p = nodes[p].a }
+  return (nodes[p].kind == .number || nodes[p].kind == .name) && !c_order_shows(n, body)
+    && !c_may_seem_changed(n, body)
+}
+// For all that C knows, writing 3 into some list may change the count of this one, unless that is a local's.
+fn c_may_seem_changed(n, body: int) -> bool {
+  let root = c_root(n)
+  let is_near = root.top == 0 && !(root.local > 0 && c_locals[root.local].form == .lent)
+  return !is_near && (c_signs(body) & (c_acts | 8)) > 0
+}
+// The second name of a range counts the rounds: one more variable in the head of the loop
+struct CCounter { start, next, line: text = "" }
+fn c_counter(second: int, is_long: bool) -> CCounter {
+  if second == 0 || !c_is_read[second] { return CCounter() }
+  let i = is_long ? c_made_up_name("k") : c_local_name(second)
+  let may_wrap = !is_long && c_known[second].bounds.low < 0
+  return CCounter(", {i} = 0", ", {(may_wrap ? "{i} = add_({i}, 1)" : "{i}++")}",
+    is_long ? "{c_declared(second, "int")} = (int){i};" : "")
+}
+fn write_range(n, l, second: int, into, next: text) {
+  let range = nodes[nodes[n].a]; let name = c_local_name(l); let is_open = range.sign == .up_to
+  if range.c > 0 { write_by(n, l, second, into, next); return }
+  var row = c_seen_row([range.a, range.b])
+  let is_saved = into != "" && !row[1].twice
+  if into != "" {
+    row = [c_simple(row[0], int_type, "from"), c_simple(row[1], int_type, "end")]
+    let is_count = is_open && row[0].text == "0" && c_bounds(range.b).low >= 0
+    let count = "count_({row[0].text}, {row[1].text}, {(is_open ? 0 : 1)}, {c_where(n)})"
+    write_room(n, into, next, is_count ? row[1].text : count)
+  }
+  var to = c_in(row[1], c_shift); var more = ""
+  if !is_saved && !c_stands_still(range.b, nodes[n].b) {
+    to = c_made_up_name("end"); more = ", {to} = {row[1].text}"
+  }
+  let is_long = !is_open && c_bounds(range.b).high == 2147483647       // int cannot go beyond it
+  let k = c_counter(second, is_long); let from = "{row[0].text}{k.start}{more}"
+  if !is_long {
+    write_open("for (int {name} = {from}; {name} {(is_open ? "<" : "<=")} {to}; {name}++{k.next}) \{")
+    return
+  }
+  let i = c_made_up_name("i")
+  write_open("for (int64_t {i} = {from}; {i} <= {to}; {i}++{k.next}) \{")
+  write_line("{c_declared(l, "int")} = (int){i};")
+  if k.line != "" { write_line(k.line) }
+}
+// for z in a..b by c: whole numbers as an ordinary loop of C, if the step is known; all else by the number of
+// the round, z = a + i * c and never a sum
+fn write_by(n, l, second: int, into, next: text) {
+  let range = nodes[nodes[n].a]; let t = locals[l].type; let body = nodes[n].b
+  let row = c_seen_row([range.a, range.b, range.c]); let count = range_count(nodes[n].a)
+  let is_int = t == int_type; let is_plain = is_int && known(range.c).known
+  if is_plain && into == "" { write_plain_by(n, l, second, row[0], row[1], false); return }
+  let from = c_held_as(range.a, row[0], t, "from", body)
+  let to = into == "" ? row[1] : c_held_as(range.b, row[1], t, "end", body)
+  let step = c_held_as(range.c, row[2], t, "step", body)
+  let how = "{(is_int ? "" : "float_")}{(c_on_chip ? "near_" : "")}"
+  let ends = "{from.text}, {to.text}, {step.text}, {range.sign == .up_to_and}"
+  var rounds = count >= 0 ? "{count}" : "steps_{how}({ends}, {c_where(range.c)})"
+  if into != "" {
+    if count < 0 { rounds = c_save("int", "count", "count_(0, {rounds}, 0, {c_where(n)})") }
+    write_room(n, into, next, rounds)
+    if is_plain { write_plain_by(n, l, second, from, to, true); return }
+  }
+  let is_long = is_int || into == "" && count < 0 && !c_on_chip
+  let is_named = second > 0 && c_is_read[second]
+  let i = is_named && !is_long ? c_local_name(second) : c_made_up_name("i"); var more = ""
+  if into == "" && count < 0 { let n_ = c_made_up_name("n"); more = ", {n_} = {rounds}"; rounds = n_ }
+  write_open("for ({(is_long ? "int64_t" : "int")} {i} = 0{more}; {i} < {rounds}; {i}++) \{")
+  let way = "{i} * {c_in(step, c_unary)}"
+  let place = known(range.a).known && as_float(known(range.a)) == 0 ? way : "{c_in(from, c_plus)} + {way}"
+  write_line("{c_declared(l, c_type(t))} = {(is_int ? "(int)({place})" : place)};")
+  if is_named && is_long { write_line("int {c_local_name(second)} = (int){i};") }
+}
+fn write_plain_by(n, l, second: int, from, end: CValue, is_held: bool) {
+  let range = nodes[nodes[n].a]; let by = known(range.c).whole; let is_up = by > 0
+  let less = range.sign == .up_to ? 1 : 0; let last = c_bounds(range.b)
+  let fits_int = is_up ? last.high - less + by <= 2147483647 : last.low + less + by >= -2147483648
+  let i = fits_int ? c_local_name(l) : c_made_up_name("i")
+  var to = c_in(end, c_shift); var more = ""
+  if !is_held && !known(range.b).known && !c_stands_still(range.b, nodes[n].b) {
+    to = c_made_up_name("end"); more = ", {to} = {end.text}"
+  }
+  let goes_on_ = "{i} {(is_up ? "<" : ">")}{(less == 1 ? "" : "=")} {to}"
+  let k = c_counter(second, !fits_int); let next = "{i} {(is_up ? "+=" : "-=")} {abs(by)}{k.next}"
+  write_open("for ({(fits_int ? "int" : "int64_t")} {i} = {from.text}{k.start}{more}; {goes_on_}; {next}) \{")
+  if !fits_int { write_line("{c_declared(l, "int")} = (int){i};") }
+  if k.line != "" { write_line(k.line) }
+}
+// v, the value of k, as something that stays the same while the body runs
+fn c_held_as(k: int, v: CValue, t: int, what: text, body: int) -> CValue {
+  let is_one = nodes[k].type == t || is_number_as_it_stands(k)
+  if is_one && (known(k).known || c_stands_still(k, body)) { return v }
+  return CValue(c_save(c_type(t), what, v.text), twice: true)
+}
+fn write_list_loop(n, first, second: int, into, next: text) {
+  let over = nodes[n].a; let t = nodes[over].type; let of = types[t].of
+  let i = second > 0 ? c_local_name(second) : c_made_up_name("i")
+  let is_held = nodes[n].copy && !c_is_nobodys(over) && !c_changes_only_its_place(n)
+  let things = is_held ? c_things_of(c_simple(c_held(n, over), t, "list"), over)
+    : c_things(over, c_is_read[first])
+  write_room(n, into, next, things.count)
+  var to = things.count; var more = ""
+  if !is_held && c_length(over) < 0 && c_view(over) == "" && c_may_seem_changed(over, nodes[n].b) {
+    to = c_made_up_name("end"); more = ", {to} = {things.count}"
+  }
+  write_open("for (int {i} = 0{more}; {i} < {to}; {i}++) \{")
+  if !c_is_read[first] { return }
+  if is_of_c(of) && (is_held || !nodes[n].copy) {
+    c_locals[first].form = .lent
+    write_line("{c_param_type(of)}{c_local_name(first)} = &{things.first}[{i}];")
+  } else { write_line("{c_type(of)} {c_local_name(first)} = {things.first}[{i}];") }
+}
+// for x, i in xs { xs[i] = f(x) }: x has been read before, and nothing else of the list is changed
+fn c_changes_only_its_place(n: int) -> bool {
+  let over = nodes[n].a
+  if nodes[n].count < 2 || c_owns(types[nodes[over].type].of) || !c_has_place(over) { return false }
+  let root = c_root(over); let i = nodes[kid(n, 1)].decl
+  for k in c_all_below(nodes[n].b) {
+    let node = nodes[k]; let f = c_called_function(k)
+    if f >= 0 && root.top > 0 && c_changes_var(c_functions[f], root.top) { return false }
+    if !(node.kind in [.set, .lend]) { continue }
+    var p = node.a
+    while nodes[p].kind in [.field, .place] && !c_same_place(nodes[p].a, over) { p = nodes[p].a }
+    let by = nodes[nodes[p].b]
+    let is_its_own = nodes[p].kind == .place && by.kind == .name && by.means == .local && by.decl == i
+    if c_same_root(node.a, over) && !is_its_own { return false }
+  }
+  return true
+}
+fn c_held(n, over: int) -> CValue {  // the list as it is at the start: a copy, if the loop changes it
+  if !nodes[n].copy || c_is_nobodys(over) { return c_seen(over) }
+  return CValue(c_save(c_owner_type(nodes[over].type), "list", c_kept(over)), twice: true)
+}
+fn write_text_loop(n, first, second: int, into, next: text) {          // letter by letter
+  let over = nodes[n].a; let s = c_simple(c_held(n, over), nodes[over].type, "text"); let k = c_counter(second, false)
+  let from = c_made_up_name("from"); let end = c_made_up_name("end"); let count = c_dotted(s, "n").text
+  write_room(n, into, next, count)                     // it has no more letters than bytes
+  write_open("for (int {from} = 0, {end}{k.start}; {from} < {count}; {from} = {end}{k.next}) \{")
+  write_line("{end} = letter_end_({s.text}, {from});")
+  if c_is_read[first] {
+    write_line("Str {c_local_name(first)} = \{{c_dotted(s, "p").text} + {from}, {end} - {from}, PART_};")
+  }
+}
+fn write_table_loop(n, first, second: int, into, next: text) {         // the value first, then its key
+  let over = nodes[n].a; let t = nodes[over].type; let i = c_made_up_name("i")
+  let table = c_simple(c_held(n, over), t, "table")
+  write_room(n, into, next, c_dotted(table, "n").text)
+  write_open("for (int {i} = 0; {i} < {c_dotted(table, "n").text}; {i}++) \{")
+  if second > 0 && c_is_read[second] {
+    write_line("{c_type(types[t].key)} {c_local_name(second)} = {c_dotted(table, "k").text}[{i}];")
+  }
+  if c_is_read[first] {
+    write_line("{c_type(types[t].of)} {c_local_name(first)} = {c_dotted(table, "v").text}[{i}];")
+  }
+}
+
+// ---- return ----
+fn write_return(n: int) {
+  let b = nodes[n].b
+  if b == 0 {
+    if types[c_return.type].form == .maybe { write_line("return (R_nothing)\{.ok = true};") }
+    else if !c_is_end { write_line("return;") }
+    return
+  }
+  let was = c_returned
+  c_returned = b
+  let value = c_kept(b)
+  c_returned = was
+  if c_return.into == "" { write_line("return {c_alone(value)};"); return }
+  write_line("{c_return.into} = {c_alone(value)};")
+  if c_on_chip { write_stroke_return(); return }
+  if !c_is_end { write_line("goto {c_return.label};"); c_return.jumps = true }
+}

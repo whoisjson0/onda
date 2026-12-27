@@ -1,0 +1,32 @@
+// Letters as tall as a house stand in a meadow, and the camera passes close by: `words_cut`, in the last lines
+use letters
+film "The standing title" { haze_range = Haze(near: 150, far: 1700, most: .8) }
+ink grass, heath, leaf
+look day {
+  grass  .68 .80 .32 | .30 .62 .38 | .12 .32 .50
+  heath  .98 .70 .34 | .70 .48 .46 | .28 .26 .56
+  leaf   .36 .70 .28 | .08 .50 .42 | .08 .20 .46
+  sky 1 .90 .62 | 1 .82 .60 | .92 .86 .78 | .62 .84 .92 | .34 .72 .94 | .18 .56 .92 | .10 .42 .86
+  sun 1 .97 .80; haze .60 .74 .97; under 1 .46 .24
+}
+ground {
+  fn height(x, z: float) -> float = 5 * noise(x / 70, z / 70, 1) + .8 * noise(x / 18, z / 18, 2)
+    + 260 * smooth(300, 1500, hypot(x, z)) * noise(x / 330, z / 330, 3)       // mountains far off
+  fn kind(p, n: vec3) -> Ink =
+    noise(p.x / 30, p.z / 45, 7) + .3 * noise(p.x / 7, p.z / 7, 8) > .86 ? heath : grass
+  fn lie(here: Ink) -> Lie = Lie(tuft: true, length: 1.7)
+}
+material Ground 1 { ink = grass; traits = [.soft]; gap = 0 }
+material Tree 2 { ink = leaf; traits = [.soft] }
+scenery { for c in cells(15, reach: 700, seed: 10) {
+  if c.near < 40 || hypot(c.x, c.z) < 34 || noise(c.x / 60, c.z / 60, 3) < .5 { continue }
+  let foot = (c.x, height(c.x, c.z) - .6, c.z)
+  tree(foot, 6 + 7 * rnd(c.a, c.b, 4), Tree(id: c.a * 13 + c.b & 1023), seed: c.a + c.b)
+} }
+shot "Passing" 6s {
+  camera = Camera(from: (-40 ~> 12, height(-10, -30) + 3.4, -44 ~> -21),
+    to: (-4 ~> 9, height(0, 0) + (7 ~> 5), 4), angle: 48°)
+  sun = (-.62, .36, .42); clouds = true; shadow_size = 70; half_from = .03; lit_from = .2
+  shadow_at = (0, height(0, 0), -6)
+  world { words_cut("LONG MEADOW", (0, height(0, 0), 0), size: 7, weight: 1.5, foot: height) }
+}

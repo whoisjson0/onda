@@ -1,0 +1,288 @@
+// field: wheat, barley, grass, poppies that stand on the land and move in the wind.
+//   world { field((0, 0, 40)) }
+// Three things that pass into each other. The roof of the field is one net over the land, fine where the camera comes
+// close; its strokes take their tone from the waves. Out of it stand single stalks, as far as one can tell them apart.
+// Both ask the same wave how far they lie down, so a gust goes through near and far as one.
+use wind
+
+// Ripe corn
+export ink field_ripe = ripe_of(1) | ripe_of(.76) * rgb(1, .92, .84)
+  | mix(ripe_of(.56), mix(look.sky[6], look.under, .45), .42)
+// Grass and corn that is still green
+export ink field_green = green_of(1) | green_of(.70) * rgb(.80, 1, .96) | mix(green_of(.44), look.sky[6], .34)
+// The flowers in it
+export ink field_poppy = in_air(rgb(.96, .27, .15) * light_of()) | in_air(rgb(.80, .15, .14) * light_of())
+  | mix(in_air(rgb(.46, .08, .16) * light_of()), look.under, .25)
+// What stands on it
+export enum FieldSort { wheat, barley, grass, poppies }
+
+fn bright(c: colour) -> float = .3 * c.r + .6 * c.g + .1 * c.b
+fn light_of() -> colour = mix(rgb(1, 1, 1), look.sun, .55) * clamp(.16 + 1.15 * bright(look.sky[2]), .26, 1)
+// The later it is, the more all of it goes over into the colour of the air
+fn in_air(c: colour) -> colour {
+  let late = .05 + .17 * smooth(.85, .62, bright(look.sky[2])) + .48 * smooth(.5, .2, bright(look.sky[2]))
+  return mix(c, look.haze * (bright(c) / max(bright(look.haze), .05)), late)
+}
+fn ripe_of(k: float) -> colour = in_air(rgb(.98, .78, .36) * light_of() * k)
+fn green_of(k: float) -> colour = in_air(rgb(.62, .76, .30) * light_of() * k)
+
+// ---- the waves
+let way = hypot(wind_most.x, wind_most.z) > .01 ? norm((wind_most.x, 0, wind_most.z)) : (1, 0, 0)
+let most = max(hypot(wind_most.x, wind_most.z), 1)
+let apart = mix(4.5, 10, smooth(3, 22, most))           // metres from crest to crest
+// How the wind presses there. wave: dark to light, about 0 to 1; lean: 0 upright, 1 flat
+struct Push { wave, lean, speed: float }
+// One train of crests. Each is a long line across the wind, bent, that ends somewhere. Its front is steep, and behind
+// it the corn gets up slowly. x: 0 to 1, the crest; y: the same for the narrow trough that runs before it
+fn crests(s, c, long, loose: float, seed: int) -> vec2 {
+  let bent = 1.5 * noise(s / (3.4 * long), c / 34, seed) + .9 * noise(c / 15, s / (6 * long), seed + 1)
+  let turns = s / long + bent + .16 * loose + 500
+  let which = floor(turns); let x = turns - which
+  let rise = x < .86 ? pow(x / .86, 1.7) : smooth(1, .86, x)
+  return (rise * ends(which, c, seed), smooth(.11, .01, x) * ends(which - 1, c, seed))
+}
+fn ends(which, c: float, seed: int) -> float =        // each crest is there only for a part of the way
+  mix(.3, 1, smooth(.36, .60, noise(which * 5.37 + .12 * t, c / 17 + which * 2.7, seed + 2)))
+// loose: -.5 to .5, a stalk or stroke that goes a little sooner or later than the others, so no crest is a drawn line.
+// run: how far the air has gone since the shot began. The crests follow it at two thirds of its speed
+fn push_at(p, run: vec3, loose: float = 0) -> Push {
+  let top = (p.x, height(p.x, p.z) + 3, p.z); let v = wind_at(top); let speed = hypot(v.x, v.z)
+  let much = 1 - exp(-speed / 5); let strong = smooth(5, 16, speed)
+  let q = p - run * .67; let s = dot(q, way); let c = q.z * way.x - q.x * way.z
+  let q2 = p - run * .50; let a = dot(q2, way); let b = q2.z * way.x - q2.x * way.z
+  let large = crests(s, c, apart, loose, 31)
+  let small = crests(a + .22 * b, b - .22 * a, .43 * apart, loose, 41)
+  let before = wind_then(top, t - .35)
+  let arrives = clamp((speed - hypot(before.x, before.z)) / (.35 * most), 0, 1)
+  let still = .16 * (noise(p.x / 9, p.z / 13, 6) - .5)                 // without wind it is only uneven
+  let wave = .43 + still + .05 * strong + much * (mix(.36, .50, strong) * large.x + .17 * small.x)
+    - strong * (.21 * large.y + .08 * small.y) + .45 * arrives
+  let bent = 1 - exp(-pow(speed / 14, 1.4))
+  return Push(clamp(wave, 0, 1.2), clamp(bent + much * .5 * (wave - .5), 0, 1), speed)
+}
+
+// ---- where it stands
+struct Plot { centre, along, deep: vec3; half_wide, half_deep, tall, ripe: float; sort, id: int; run: vec3 }
+// metres to the nearest edge, below 0 outside. The edge is torn
+fn inside(l: Plot, p: vec3, lane: [vec3]) -> float {
+  let q = p - l.centre; let u = dot(q, l.along); let v = dot(q, l.deep)
+  let torn = 1.7 * (noise(p.x / 5, p.z / 5, 11) - .5) + .8 * (noise(p.x / 1.1, p.z / 1.1, 12) - .5)
+  var far = min(l.half_wide - abs(u), l.half_deep - abs(v)) + torn
+  if lane.count > 0 { far = min(far, near_way(p, lane).x - 1.6 + .35 * torn) }
+  return far
+}
+fn frayed(p: vec3) -> vec3 =                          // no edge is cut with scissors
+  p + (noise(p.x / 1.3, p.z / 1.3, 15) - .5, 0, noise(p.x / 1.3, p.z / 1.3, 16) - .5) * 2
+    + (noise(p.x / 4, p.z / 4, 17) - .5, 0, noise(p.x / 4, p.z / 4, 18) - .5) * 5
+// x: metres to the way through these places; y, z: which way it goes there
+fn near_way(p: vec3, places: [vec3]) -> vec3 {
+  var best = (1e6, 0, 0)
+  for i in 1..places.count {
+    let a = places[i - 1]; let w = places[i] - a; let long = max(w.x * w.x + w.z * w.z, 1e-6)
+    let k = clamp(((p.x - a.x) * w.x + (p.z - a.z) * w.z) / long, 0, 1)
+    let far = hypot(p.x - a.x - w.x * k, p.z - a.z - w.z * k)
+    if far < best.x { let l = sqrt(long); best = (far, w.x / l, w.z / l) }
+  }
+  return best
+}
+fn pressed(p: vec3, track: [vec3]) -> vec3 {          // x: how much, 0 to 1; y, z: which way
+  if track.count < 2 { return (0, 0, 0) }
+  let w = near_way(p, track)
+  return (smooth(.95, .45, w.x + .4 * (noise(p.x / .7, p.z / .7, 13) - .5)), w.y, w.z)
+}
+// the drawn land lies in squares, straight between corners
+fn on_land(x, z, near: float) -> float {
+  var cell = 3.0; while 88 * cell < near && cell < 400 { cell *= 2 }
+  let a = floor(x / cell) * cell; let b = floor(z / cell) * cell; let u = (x - a) / cell
+  let near_side = mix(height(a, b), height(a + cell, b), u)
+  let far_side = mix(height(a, b + cell), height(a + cell, b + cell), u)
+  return max(height(x, z), mix(near_side, far_side, (z - b) / cell))
+}
+
+// ---- the roof
+// Places along one side of the field: close together where the camera comes near, chosen once a shot
+fn places_of(l: Plot, side, other: vec3, half, other_half, fine: float) -> [float] {
+  var all = [-half]; var x = -half
+  while x < half {
+    var near = 1e6
+    for c in plan.cams {
+      let q = c.o - l.centre; let past = max(abs(dot(q, other)) - other_half, 0)
+      near = min(near, len((x - dot(q, side), past, c.o.y - l.centre.y)))
+    }
+    x += max(fine * near, .45); all += [min(x, half)]
+  }
+  return all
+}
+// towards: away from the camera, so that the strokes stand upright in the picture
+material Roof (run, towards: vec3, ripe: float, sort: int) {
+  traits = [.local, .noedge, .nocrease]; nib = 8
+  length = 11; gap = 0
+  flow = rows(towards); paint = roof_paint(run, ripe, sort)
+}
+fn rows(way_: vec3) -> Course {
+  let side = (way_.z, 0, -way_.x)
+  return Course(s: dot(spot.p, way_), t: dot(spot.p, side), along: way_, across: side)
+}
+fn ink_at(p: vec3, luck, ripe: float, sort: int) -> Ink {
+  let red = noise(p.x / 7, p.z / 7, 21) + .3 * noise(p.x / 1.5, p.z / 1.5, 22) + .7 * luck
+  if sort == 3 && red > .66 { return field_poppy }
+  // in patches
+  let late = .6 * noise(p.x / 21, p.z / 21, 23) + .4 * noise(p.x / 5, p.z / 5, 24) + .35 * luck
+  return late < 1.7 * ripe - .35 ? field_ripe : field_green
+}
+fn shaded(k: float, c: Ink) -> colour =
+  k > .86 ? mix(c.lit * 1.14, look.sky[1], .22) : k > .52 ? c.lit : k > .28 ? c.half : c.shade
+fn roof_paint(run: vec3, ripe: float, sort: int) -> colour {
+  let p = spot.p; let down = spot.local.z; let seen_ = push_at(p, run, spot.luck).wave
+  let w = mix(seen_, .56, .6 * smooth(70, 420, spot.dist))              // far off all of it is one tone
+  // close by the flowers stand there one by one
+  let own = sort == 3 && spot.dist < 26 + 14 * spot.luck ? 2 : sort
+  let c = ink_at(p, spot.luck, ripe, own)
+  if spot.shadow { return w > .75 ? mix(c.shade, c.half, .4) : c.shade }
+  let deep = .22 * smooth(26, 7, spot.dist)           // close by one looks in between the stalks
+  return shaded(w + .24 * spot.luck - deep - .42 * down, c)
+}
+fn to_edge(l: Plot, p: vec3, lane: [vec3], far, cell: float) -> vec3 {
+  let d = .1; let here = inside(l, p, lane); let gx = (inside(l, p + (d, 0, 0), lane) - here) / d
+  let gz = (inside(l, p + (0, 0, d), lane) - here) / d; let steep = max(hypot(gx, gz), .3)
+  return (gx, 0, gz) * (min(-far / steep, .7 * cell) / steep)
+}
+thing roof(l: Plot, lane, track: [vec3], free: fn(vec3) -> bool) {
+  var fine = .020; var us = places_of(l, l.along, l.deep, l.half_wide, l.half_deep, fine)
+  var vs = places_of(l, l.deep, l.along, l.half_deep, l.half_wide, fine)
+  while us.count * vs.count > 20000 {
+    fine *= 1.2; us = places_of(l, l.along, l.deep, l.half_wide, l.half_deep, fine)
+    vs = places_of(l, l.deep, l.along, l.half_deep, l.half_wide, fine)
+  }
+  var ps: [vec3] = []; var ms: [vec3] = []; var ins: [bool] = []
+  for v, j in vs { for u, i in us {
+    var p = l.centre + l.along * u + l.deep * v; let near = camera_near(p.x, p.z)
+    // close by the outermost stalks stand alone, before the roof begins
+    let far = inside(l, p, lane) - .5 * smooth(40, 15, near)
+    // what lies just outside is drawn to the edge: so no steps
+    if far <= 0 || !free(frayed(p)) {
+      let cell = min(i > 0 ? u - us[i - 1] : us[1] - u, j > 0 ? v - vs[j - 1] : vs[1] - v)
+      if far < 0 && far > -1.5 * cell { p += to_edge(l, p, lane, far, cell) }
+      ps += [(p.x, height(p.x, p.z) - .15, p.z)]; ms += [(p.x, p.z, 0)]
+      ins += [false]; continue
+    }
+    let flat = pressed(p, track).x; let rim = mix(smooth(-.2, 1.8, far), 1, smooth(14, 50, near))
+    let lies = (1 - .38 * push_at(p, l.run).lean) * (1 - .8 * flat)
+    let up = l.tall * mix(.50, .92, smooth(6, 42, near)) * lies * rim
+    ps += [(p.x, on_land(p.x, p.z, near) + up, p.z)]; ms += [(p.x, p.z, flat)]; ins += [true]
+  } }
+  let eye = plan.cams[6]; let ahead = norm((eye.ahead.x + eye.up.x, 0, eye.ahead.z + eye.up.z))
+  let part = Roof(l.run, ahead, l.ripe, l.sort, id: l.id); let n = us.count
+  for j in 1..vs.count { for i in 1..n {
+    let a = (j - 1) * n + i - 1; let b = a + 1
+    let c = a + n; let d = c + 1
+    if !(ins[a] || ins[b] || ins[c] || ins[d]) { continue }
+    if !seen((ps[a] + ps[d]) * .5, .6 * len(ps[a] - ps[d])) { continue }
+    let up = (0, 1, 0)
+    tri(ps[a], ps[c], ps[d], up, up, up, ms[a], ms[c], ms[d], part)
+    tri(ps[a], ps[d], ps[b], up, up, up, ms[a], ms[d], ms[b], part)
+  } }
+}
+
+// What went through it, seen from farther away: there the net is too wide for so narrow a thing
+material Trodden (ripe: float, sort: int) {
+  traits = [.lifts, .local, .noedge, .nocrease]
+  nib = 7; length = 9; gap = 0
+  paint = trodden_paint(ripe, sort) }
+fn trodden_paint(ripe: float, sort: int) -> colour {
+  let c = ink_at(spot.p, spot.luck - 1, ripe, sort)
+  return spot.shadow || spot.luck < .22 ? c.shade : c.half
+}
+thing trodden(l: Plot, lane, track: [vec3], free: fn(vec3) -> bool) {
+  var ps: [vec3] = []; var ms: [vec3] = []; var far = 0.0
+  for i in 1..track.count {
+    let a = track[i - 1]; let w = level(track[i] - a); let long = len(w)
+    let side = norm((w.z, 0, -w.x)); let n = int(long / 1.2) + 1
+    for k in (i == 1 ? 0 : 1)..=n {
+      let q = a + w * (k / float(n)); let near = camera_near(q.x, q.z); let mid = far + long * k / n
+      let grows = free(q) ? smooth(.2, 1, inside(l, q, lane)) : 0
+      let up = l.tall * mix(.12, .96, smooth(14, 36, near)) * (1 - .3 * push_at(q, l.run).lean)
+      for j in [-1, 1] {
+        let half = (.42 + .3 * noise(mid / 1.7, 5 + j, 14)) * grows; let at_rim = q + side * (j * half)
+        ps += [(at_rim.x, on_land(at_rim.x, at_rim.z, near) + up, at_rim.z)]; ms += [(j * half, mid, 0)]
+      }
+    }
+    far += long
+  }
+  mesh(1, ps, Trodden(l.ripe, l.sort, grain: .y, id: l.id), ms)
+}
+fn level(v: vec3) -> vec3 = (v.x, 0, v.z)
+
+// ---- single stalks
+let close = cells(.21, reach: 11, seed: 5)
+let farther = cells(.45, reach: 60, seed: 6)
+thing stalk(l: Plot, q: Cell, thick, reach: float, lane, track: [vec3], free: fn(vec3) -> bool) {
+  let flat_p = (q.x, l.centre.y, q.z); let d1 = flat_p - l.centre
+  if abs(dot(d1, l.along)) > l.half_wide + 1.5 || abs(dot(d1, l.deep)) > l.half_deep + 1.5 { return }
+  let p = (q.x, height(q.x, q.z), q.z); let off = len(p - cam.o); let far = inside(l, p, lane)
+  if off > reach || off < .8 || !seen(p + (0, .5 * l.tall, 0), 1.3 * l.tall) { return }
+  if !free(frayed(p)) || far < -.8 * rnd(q.a, q.b, 8) { return }
+  let r1 = rnd(q.a, q.b, 1); let r2 = rnd(q.a, q.b, 2)
+  let r3 = rnd(q.a, q.b, 3); let luck = r3 - .5
+  let w = push_at(p, l.run, luck); let press = pressed(p, track)
+  let tall = l.tall * (.86 + .30 * r1) * mix(.55, 1, smooth(reach, .7 * reach, off))
+  // it swings back and forth about the place where the wind holds it
+  let clock = shot.start + t; let quick = 5 + 2.5 * r2 + .25 * w.speed
+  let swing = (.02 + .10 * (1 - exp(-w.speed / 9))) * sin(clock * quick - .5 * dot(p, way) + 5 * r3)
+  let a = 82° * w.lean * (.82 + .3 * r2) + 57° * swing
+  let sideways = .24 * (r2 - .5) + .5 * swing * (r1 - .5)
+  var aim = way * sin(a) + (-way.z, 0, way.x) * sideways + (0, max(cos(a), .08), 0)
+  // beside an open place they lean over it, and some lie down
+  for k in 0..4 {
+    let out = [(1, 0, 0), (0, 0, 1), (-1, 0, 0), (0, 0, -1)][k]; let there = p + out * 1.1
+    if free(there) && inside(l, there, lane) >= 0 { continue }
+    aim += (out + (.5 * luck, 0, .5 * (r1 - .5))) * (r2 < .15 ? 2.5 : .2 + .5 * r1)
+  }
+  aim = norm(mix(aim, (press.y + .5 * luck, .10 + .10 * r1, press.z + .5 * (r1 - .5)), press.x))
+  let knee = p + norm(aim * .55 + (0, .6 * (1 - .8 * press.x), 0)) * (tall * .5)
+  let neck = knee + aim * (tall * .5)
+  let ink = ink_at(p, .8 * luck, l.ripe, l.sort); let is_flower = ink == field_poppy
+  let body = is_flower ? field_green : ink; let c = shaded(w.wave + .5 * luck, body)
+  let edge = smooth(2.5, .3, far)
+  let low = mix(mix(body.shade, body.half, r2), body.lit, .8 * edge)          // at the edge the sun comes in
+  let bow = norm(aim + way * (.25 + .5 * w.lean) - (0, l.sort == 1 ? .7 : .3, 0))
+  if l.sort >= 2 {                                    // a blade, or a flower on its stem
+    line(p, knee, .012 * thick, low); line(knee, neck, .010 * thick, c)
+    if is_flower {
+      let red = shaded(w.wave + .7 * luck, field_poppy)
+      line(neck - aim * .03, neck + aim * .045, .10 * thick, red, Pen(min: 2))
+    } else { line(neck, neck + bow * (.22 * l.tall), .012 * thick, c, Pen(min: 1, taper: true)) }
+    return
+  }
+  let ear = l.sort == 1 ? .12 : .13
+  line(p, knee, .009 * thick, low); line(knee, neck, .008 * thick, mix(c, body.half, .4))
+  line(neck, neck + bow * ear, (l.sort == 1 ? .016 : .022) * thick, c, Pen(min: 1.3, taper: true))
+  if l.sort == 1 {                                    // the long beard of barley
+    for k in 0..(off < 14 ? 3 : 1) {
+      let out = norm(bow + (.22 * (k - 1), .05, .22 * (rnd(q.a, k, 7) - .5)))
+      let end = neck + bow * ear + out * .15
+      line(neck + bow * (.4 * ear), end, .006 * thick, body.lit, Pen(min: .8, taper: true))
+    }
+  }
+}
+
+fn everywhere(p: vec3) -> bool = true
+// A field on the land. place: its middle; of it only x and z count
+export thing field(place: vec3, wide: float = 120, deep: float = 160, turn: float = 0,
+  sort: FieldSort = .wheat, size: float = 0, ripe: float = -1, lane: [vec3] = [], track: [vec3] = [],
+  free: fn(vec3) -> bool = everywhere) {
+//   wide, deep: metres; turn: from z to x. size: how high it stands, 0: as this sort does. ripe: 0 green, 1 gold.
+//   lane: places of a way that is left open; track: places where something went and pressed it down.
+//   free: false where nothing grows
+  let kind = sort == .wheat ? 0 : sort == .barley ? 1 : sort == .grass ? 2 : 3
+  let tall = size > 0 ? size : [1.05, .90, .65, .75][kind]
+  let much = ripe >= 0 ? ripe : [1.0, .92, .12, .10][kind]
+  let c = (place.x, height(place.x, place.z), place.z)
+  let l = Plot(c, (cos(turn), 0, -sin(turn)), (sin(turn), 0, cos(turn)), wide / 2, deep / 2, tall, much, kind,
+    hash(int(10 * place.x), int(10 * place.z), kind) & 65535, wind_run(c + (0, 10, 0), 0, t))
+  roof(l, lane, track, free); if track.count > 1 { trodden(l, lane, track, free) }
+  for q in close { stalk(l, q, 1, 12, lane, track, free) }
+  for q in farther {
+    if rnd(q.a, q.b, 9) < smooth(60, 20, q.near) { stalk(l, q, 1.6, 60, lane, track, free) }
+  }
+}

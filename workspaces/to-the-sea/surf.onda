@@ -1,0 +1,62 @@
+// surf.onda: stacks as the sea leaves them, and the wall of water that a wave throws up at them.
+
+// ---- a stack: broad below, a notch where the waves work, ledges that all lie aslant, clefts; it leans, grass on its head
+struct Sea_stack { p: vec2; size, high: float; lean: vec2; seed: int }
+let stacks: [Sea_stack] = [Sea_stack((110, 4352), 8.6, 32, (.07, -.05), 3), Sea_stack((205, 4405), 12.5, 37, (-.075, .05), 4), Sea_stack((121, 4362), 4.6, 9, (.12, .1), 6), Sea_stack((219, 4392), 6.0, 17, (.10, -.06), 8)]
+let crags: [Sea_stack] = [Sea_stack((357, 4416), 3.9, 6.5, (.10, .05), 9), Sea_stack((364, 4419), 4.8, 10, (.08, .06), 10), Sea_stack((350.5, 4414.5), 2.6, 3.4, (.1, 0), 11), Sea_stack((358, 4346), 3.8, 6, (.08, -.06), 12), Sea_stack((365.5, 4343), 4.8, 9.5, (.06, -.05), 13), Sea_stack((351.5, 4346.5), 2.4, 3.0, (.1, 0), 14)]          // at both ends of the sand
+fn stack_at(s: Sea_stack, a, y: float) -> vec3 {   // the place on its skin, a round it, y over the water
+  let v = clamp(y / s.high, 0, 1); let cx = cos(a); let cz = sin(a); let k = 60.0 + 7 * s.seed
+  let bed = y + .20 * s.size * (cx * cos(1.9 * s.seed) + cz * sin(1.9 * s.seed)) + 1.1 * (noise(cx * 2 + k, cz * 2 + k, 950) - .5); let layer_ = bed / 3.3; let n = int(floor(layer_)); let f = layer_ - n
+  var r = 1.20 - .60 * pow(v, .75) + .10 * smooth(1, -4, y); r *= .80 + .42 * noise(cx * 1.5 + k, cz * 1.5 + k + .5 * v, 951)               // broad below; not round
+  r *= 1 - .17 * exp(-pow((y - 1.9) / 1.4, 2)); r += .13 * (rnd(n, s.seed, 952) - .5) + .085 * (f < .16 ? 1 : .55 - .75 * f)                                          // the notch, the ledges
+  let c = abs(noise(a / 30° + k, y / 22 + .3 * n, 953) - .5); r -= .20 * smooth(.09, .0, c) * smooth(0, 4, y); r += .05 * (noise(a / 8° + k, y / 1.7, 954) - .5)
+  r *= pow(max(1 - pow(v, 14), 0), .5)
+  return (s.p.x + s.lean.x * y + cx * r * s.size, y, s.p.y + s.lean.y * y + cz * r * s.size)
+}
+thing sea_stacks() {
+  for s, i in stacks + crags { let rows = int(s.high * 2.1) + 8; let columns = 46; var ps: [vec3] = []; var ms: [vec3] = []
+    for r in 0..=rows { for c in 0..=columns { let a = 360° * (c % columns) / columns; let y = -4 + (s.high + 4) * r / rows; ps += [stack_at(s, a, y)]; ms += [(6.28 * s.size * c / float(columns), y, s.high)] } }
+    mesh(columns, ps, Sea_rock(id: i), ms) }
+}
+material Sea_rock 137 { haze = .999; ink = rock; traits = [.lifts, .local, .casts]; gap = 0; nib = 7; length = 8; paint = stack_colour() }
+fn stack_colour() -> colour {
+  let p = spot.p; let l = spot.local; let k = spot.luck; let light_ = .95 * night_light() - .06; let bed = noise(p.y / 1.15 + .5 * noise(p.x / 6, p.z / 6, 955), 4 + spot.id, 956); let joint = noise(l.x / 1.5 + .8 * noise(p.y / 3.2, 2, 957), floor(p.y / 3.3) * 3.7, 958)
+  if spot.n.y > .50 && p.y > .55 * l.z { return k > .3 ? mix(foam.half, grass.half, .5) : light_ > .5 ? mix(grass.half, leaf.half, .4) : mix(leaf.shade, grass.shade, .5) }          // grass, and what the birds leave
+  let c = moon_tone(rock, light_ + .12 * (bed - .5)); if p.y < 3.6 + 1.6 * noise(l.x / 2, 1, 959) { return k > .33 && light_ > .1 ? mix(rock.half, sky[0], .4) : noise(p.x / .8, p.z / .8 + p.y, 960) > .5 ? mix(fir.shade, rock.shade, .5) : rock.shade }
+  if p.y > .42 * l.z && noise(l.x / .55, floor(p.y / 3.3), 961) > .76 && noise(l.x / 5, p.y / 5, 962) > .42 { return mix(c, foam.half, .5) }                                     // white runs below the ledges
+  return bed < .30 || joint < .20 ? mix(c, rock.shade, .6) : bed > .72 ? mix(c, rock.lit, .22) : c
+}
+
+// ---- the wall of water: one torn body, white on its head, blue grey where it is in its own shade. It rises, hangs, falls back in strands
+let wall_pull = 6.6                                // slower than a stone: it is large and full of air
+fn wall_long(size: float) -> float = 2 * sqrt(2 * size / wall_pull)
+fn wall_top(u, size, age: float, seed: int) -> float {
+  let f = (.62 + .34 * noise(u * 2.2 + 20, 3.1 * seed + 20, 963) + .15 * noise(u * 9 + 20, seed + 20, 964)) * (1 - .55 * u * u); let a = age - .30 * abs(u) - .25 * noise(u * 5 + 20, seed + 40, 965); if a <= 0 { return 0 }
+  return max(sqrt(2 * wall_pull * size * f) * a - wall_pull / 2 * a * a, 0)
+}
+// foot: where the wave meets the rock; out: away from it, to the sea; bend: how far it goes round the rock
+thing wave_wall(foot, out: vec3, size, age, bend: float, seed: int) {
+  let long = wall_long(size); if age <= 0 || age > long || !seen(foot + (0, .5 * size, 0), 1.1 * size) { return }
+  let side = (out.z, 0, -out.x); let life = age / long; let columns = 48; let rows = 20
+  for sheet_ in 0..2 { var ps: [vec3] = []; var ms: [vec3] = []; let small = sheet_ == 0 ? 1.0 : .62; let own = seed + 50 * sheet_
+    for r in 0..=rows { for c in 0..=columns { let u = 2.0 * c / columns - 1; let w = r / float(rows); let top = wall_top(u, size * small, age, own); let over = smooth(.10, .55, life) * (.6 + .8 * noise(u * 3.4 + 20, seed + 60, 979)); let y = top * (w - .20 * over * pow(w, 5))          // the heads break over, all to the side the wind goes
+        let away = (.05 + .16 * sheet_) * size + .20 * size * w * w * (.35 + life) + .07 * size * life + .06 * size * (noise(u * 7 + 20, w * 2 + age + 20, 966) - .5)
+        ps += [foot + side * (u * (.50 + .12 * w * life) * size) - out * (bend * u * u * size) + out * away + (0, y - .4, 0) - side * (.34 * top * over * pow(w, 2.4))]; ms += [(u * size, y, w)] } }
+    mesh(columns, ps, Wall_of_water(life, size, id: own & 4095), ms) }
+  // drops, only where its edge comes apart
+  for i in 0..110 { let u = 1.9 * rnd(i, seed, 967) - .95; let late = .10 + .5 * rnd(i, seed, 968); let top = wall_top(u, size, age, seed); let y = top + size * .16 * rnd(i, seed, 969) * smooth(.12, .45, life) - .06 * size * late; if top < .15 * size || y < 1 { continue }
+    let p = foot - side * (.30 * top * smooth(.10, .55, life)) + side * (u * .56 * size) - out * (bend * u * u * size) + out * ((.26 + .16 * rnd(i, seed, 970)) * size * (.4 + life)) + (0, y, 0); let v = wall_pull * (age - .5 * long)
+    line(p + (0, .012 * size + max(v, 0) * .03, 0), p - (0, .012 * size, 0), size * (.004 + .007 * rnd(i, seed, 971)), i % 3 == 0 ? spray_white.half : spray_white.lit, Pen(min: 1, most: 7, taper: true)) }
+}
+material Wall_of_water 138 (life, size: float) { haze = .999; ink = foam; traits = [.lifts, .local, .noedge, .nocrease]; gap = 0; nib = 7; length = 12; along = (0, 1, 0); across = (1, 0, 0); fade = wall_gone(life, size); paint = wall_colour(life) }
+fn wall_gone(life, size: float) -> float {         // whole at first; then it opens from below and between its strands, its head frays
+  let l = spot.local; let strand = .66 * noise(l.x / (.065 * size) + 40, (l.y + 5 * life) / (.30 * size) + 20, 972 + spot.id % 16) + .34 * noise(l.x / (.021 * size) + 40, l.y / (.10 * size) + 20, 973)
+  let open_ = mix(-.05, .74, smooth(.30, 1.0, life)) * mix(1.12, .72, l.z) + .30 * smooth(.55, 1, l.z) * smooth(.15, .5, life); let head = l.z > .70 + .26 * noise(l.x / (.030 * size) + 40, 6 * life + 20, 974) + .22 * noise(l.x / (.010 * size) + 40, l.y / (.03 * size) + 20, 978) - .12 * life
+  return strand + .10 * spot.luck < open_ || head || abs(l.x) > size * (.985 - .16 * noise(l.y / (.10 * size) + 20, 2, 975)) ? 1 : 0
+}
+fn wall_colour(life: float) -> colour {
+  let l = spot.local; let fine = noise(l.x / 1.1 + 40, l.y / 5.5 - 1.4 * life + 20, 976); let large = noise(l.x / 5 + 40, l.y / 8 + 20, 977)
+  let c = .78 * l.z + .55 * (fine - .5) + .50 * (large - .5) + .16 * spot.luck + .16 * night_light() - .02
+  return c > .60 ? spray_white.lit : c > .36 ? spray_white.half : c > .16 ? mix(spray_white.half, spray_white.shade, .6) : spray_white.shade
+}
+ink spray_white = rgb(.86, .90, 1) | rgb(.55, .64, .90) | rgb(.29, .37, .69)

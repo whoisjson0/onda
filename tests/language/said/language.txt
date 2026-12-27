@@ -1,0 +1,2662 @@
+=== fnvar S
+fn inc(var x: int) { x += 1 }
+fn apply(f: fn(int), v: int) { f(v) }
+export fn go() { apply(inc, 5); print("done") }
+--- 3:24: inc changes its x, and a function that is handed over only takes values
+=== handed_changes_view S
+var top: [[int]] = [[1, 2, 3], [4]]
+fn clear() { top = [] }
+fn show(xs: [int], f: fn()) { f(); print("{xs[0]} {xs.count}") }
+export fn go() { show(top[0], clear) }
+--- 4:18: while top[0] is in use here, clear changes it (p.onda:2). Copy it first: let c = top[0]
+=== handed_changes_loop S
+var top: [[int]] = [[1, 2, 3], [4, 5]]
+fn clear() { top = [[9]] }
+fn all(f: fn()) { for x in top { f(); print("{x[0]} {x.count}") } }
+export fn go() { all(clear) }
+--- right
+=== handed_changes_lent S
+var top: [[int]] = [[1, 2, 3], [4, 5]]
+fn clear() { top = [] }
+fn put(var xs: [int], f: fn()) { f(); xs += [1, 2, 3, 4, 5]; print("{xs.count}") }
+export fn go() { put(&top[0], clear); print("{top.count}") }
+--- 4:18: top[0] is handed over to be changed, and put, clear uses top at the top, too. Let one of the two do it
+=== pass_handed_changes S
+var total = 0
+fn add(i: int) { total += i }
+pass each[i](f: fn(int)) on cores { f(i) }
+export fn go() { each[1000](add); print("{total}") }
+--- 4:29: add changes total (p.onda:2), and the points of the pass each are worked out at the same time, on all cores. What is handed over to a pass only works something out and gives it back
+=== pass_in_pass S
+var a: [int] = [0 for i in 0..100]
+pass inner[i]() on cores { sum(&a[i], 1) }
+pass outer[i]() on cores { inner[100]() }
+export fn go() { outer[10](); print("{a[0]}") }
+--- 3:28: the points of the pass outer are worked out at the same time, on all cores already, so none of them can start the pass inner
+=== join_changes S
+var names: [text] = ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "b"]
+fn other() -> text { names = ["ccccccccccccccccccccccccccccccccccccccccccccccccccccc"]; return "--" }
+export fn go() { let j = join(names, other()); print(j) }
+--- 3:26: while names is in use here, other changes it (p.onda:2). Copy it first: let c = names
+=== hole_changes S
+var name = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+fn other() -> text { name = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"; return "--" }
+export fn go() { let j = "{name}{other()}"; print(j) }
+--- right
+=== list_changes S
+var name = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+fn other() -> text { name = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"; return "--" }
+export fn go() { let j = [name, other()]; print(join(j, " ")) }
+--- right
+=== struct_changes S
+struct Pair { a, b: text }
+var name = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+fn other() -> text { name = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"; return "--" }
+export fn go() { let j = Pair(name, other()); print("{j.a} {j.b}") }
+--- 4:26: while name is in use here, other changes it (p.onda:3). Copy it first: let c = name
+=== in_last S
+export fn go() {
+  let xs = [1, 2, 3]
+  let r = { let q = xs; return q.count } in xs
+  print("{r}")
+}
+--- 3:42: in is a word of the language and cannot be a name
+=== in_last2 S
+fn count_of(p: [[int]]) -> int = p[0].count
+export fn go() {
+  let xs = [1, 2, 3]
+  print("{count_of([xs]) in xs}")
+}
+--- right
+=== never_if S
+export fn go() { if stop("no") { print("a") } }
+--- 1:21: stop(...) stands on a line of its own: if x < 0 { stop("...") }
+=== never_arg S
+fn f(x: int, y: text) -> int = x
+export fn go() { print("{f(3, stop("no"))}") }
+--- 2:31: stop(...) stands on a line of its own: if x < 0 { stop("...") }
+=== never_range S
+export fn go() { for i in 0..stop("no") { print("a") } }
+--- 1:30: stop(...) stands on a line of its own: if x < 0 { stop("...") }
+=== never_vec S
+export fn go() { let p = (stop("no"), 1, 2); print("{p}") }
+--- 1:27: stop(...) stands on a line of its own: if x < 0 { stop("...") }
+=== never_choice S
+fn f(c: bool) -> int { return c ? 3 : stop("no") }
+export fn go() { print("{f(true)}"); print("{f(false)}") }
+--- right
+=== never_return S
+fn f(c: bool) -> [int] { return stop("no") }
+export fn go() { print("{f(true).count}") }
+--- 1:33: stop(...) stands on a line of its own: if x < 0 { stop("...") }
+=== never_not S
+export fn go() { let a = !stop("no"); print("{a}") }
+--- 1:27: stop(...) stands on a line of its own: if x < 0 { stop("...") }
+=== never_and S
+export fn go() { let a = true && stop("no"); print("{a}") }
+--- 1:34: stop(...) stands on a line of its own: if x < 0 { stop("...") }
+=== never_struct S
+struct A { x: [int]; y: text }
+export fn go() { let a = A([1], stop("no")); print("{a.x.count}") }
+--- 2:33: stop(...) stands on a line of its own: if x < 0 { stop("...") }
+=== never_set S
+export fn go() { var a = [1]; a = stop("no"); print("{a.count}") }
+--- 1:35: stop(...) stands on a line of its own: if x < 0 { stop("...") }
+=== never_let_typed S
+export fn go() { let a: [int] = stop("no"); print("{a.count}") }
+--- 1:33: stop(...) stands on a line of its own: if x < 0 { stop("...") }
+=== var_order S
+var a: [int] = [b.count, b[0]]
+var b: [int] = [5, 2]
+var c = f()
+fn f() -> int = d + 1
+var d = 41
+export fn go() { print("{a[0]} {a[1]} {c}") }
+--- right
+=== enum_empty S
+enum A { }
+struct B { }
+export fn go() { let b = B(); print("x") }
+--- right
+=== struct_hang S
+struct C { a: A }
+struct A { b, c: B }
+struct B { d, e: A }
+export fn go() { print("x") }
+--- 2:1: an A would contain itself without end: hold the others in a list, [A]
+=== self_grow S
+struct A { n: int; kids: [A] }
+export fn go() {
+  var a = A(1, [])
+  a.kids += [a]; a.kids += [a]; a.kids += a.kids
+  print("{a.kids.count} {a.kids[1].kids.count} {a.kids[3].kids.count}")
+}
+--- right
+=== self_grow2 S
+export fn go() {
+  var xs = ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
+  for i in 0..20 { xs += [xs[0]] }
+  xs += xs
+  xs += xs[0..3]
+  xs[0] = xs[1]
+  xs = xs[2..5]
+  print("{xs.count} {xs[2]}")
+}
+--- right
+=== hang_film T
+struct C { a: A }
+struct A { b, c: B }
+struct B { d, e: A }
+--- 2:1: an A would contain itself without end: hold the others in a list, [A]
+=== fnvar_film T
+fn push(var p: vec3) { p.x += 1 }
+fn each(f: fn(vec3), p: vec3) { f(p) }
+world { each(push, (1, 2, 3)) }
+--- 3:14: push changes its p, and a function that is handed over only takes values
+=== light_picture T
+light(c) { return mix(c, colour_at(10, 10), .5) }
+--- 1:26: the picture is not there yet while a stroke is painted
+=== light_plan T
+light(c) { return c * plan.zoom }
+--- right
+=== dial_default_spot T
+dial d: float = spot.luck
+world { line((d, 0, 0), (0, 1, 0), .1, grass.lit) }
+--- 1:17: a dial cannot lean on spot: spot is there only in paint, glow, plain, fade and light
+=== dial_default_plan T
+dial d: float = plan.mid.x
+world { line((d, 0, 0), (0, 1, 0), .1, grass.lit) }
+--- 1:17: a dial cannot lean on plan: the plan is made from the camera of the shot
+=== dial_default_picture T
+dial d: float = picture.unit
+world { line((d, 0, 0), (0, 1, 0), .1, grass.lit) }
+--- 1:17: a dial cannot lean on picture: the picture is drawn later
+=== dial_default_self T
+dial d: float = d + 1
+world { line((d, 0, 0), (0, 1, 0), .1, grass.lit) }
+--- 1:17: d is being set here and cannot read itself
+=== over_before T
+over { draw_line((0, 0, 0), (0, 1, 0), .1, colour_at(5, 5) at t - 1) }
+--- 1:44: the picture is there only as it is now, so nothing of it can be asked for with at
+=== over_before2 T
+over { let d = distance_at(5, 5) at 0s; draw_line((0, d, 0), (0, 1, 0), .1, grass.lit) }
+--- 1:16: the picture is there only as it is now, so nothing of it can be asked for with at
+=== chip_maybe T
+fn root(x: float) -> float? { return sqrt(x) }
+fn r(x: float) -> float { let a = root(x) else { return 0 } return a }
+material Lamp 9 { paint = rgb(r(spot.luck), 0, 0) }
+world { box((0, 0, 0), (1, 1, 1), Lamp()) }
+--- 1:22: the paint of Lamp calls r, that calls root. All of this runs on the graphics chip, once for every stroke or pixel, and there it cannot be that something can fail. Work it out before: let x = ... at the top of the file
+=== chip_part_sum T
+let xs = [.1, .2, .3, .4]
+material Lamp 9 { paint = rgb(sum(xs[0..2]), 0, 0) }
+world { box((0, 0, 0), (1, 1, 1), Lamp()) }
+--- right
+=== chip_part_for T
+let xs = [.1, .2, .3, .4]
+fn all() -> float { var s = 0.0; for x in xs[1..3] { s += x } return s }
+material Lamp 9 { paint = rgb(all(), 0, 0) }
+world { box((0, 0, 0), (1, 1, 1), Lamp()) }
+--- right
+=== chip_choose_list T
+let xs = [.1, .2, .3, .4]
+let ys = [.4, .2, .3, .1]
+material Lamp 9 { paint = rgb((spot.luck > 0 ? xs : ys)[1], 0, 0) }
+world { box((0, 0, 0), (1, 1, 1), Lamp()) }
+--- right
+=== chip_give_list T
+let xs = [.1, .2, .3, .4]
+fn pick(all: [float], i: int) -> float = all[i]
+material Lamp 9 { paint = rgb(pick(xs, 1), 0, 0) }
+world { box((0, 0, 0), (1, 1, 1), Lamp()) }
+--- right
+--- note 2:4: from here on pick is your own; that of the language cannot be reached any more
+=== chip_give_fn T
+fn one(x: float) -> float = x
+fn use_it(f: fn(float) -> float) -> float = f(2)
+material Lamp 9 { paint = rgb(use_it(one), 0, 0) }
+world { box((0, 0, 0), (1, 1, 1), Lamp()) }
+--- right
+=== chip_big_fixed T
+fn f() -> float { var xs: [float; 100] = [0.0 for i in 0..100]; xs[3] = 1; return xs[3] }
+material Lamp 9 { paint = rgb(f(), 0, 0) }
+world { box((0, 0, 0), (1, 1, 1), Lamp()) }
+--- 1:42: the paint of Lamp calls f. All of this runs on the graphics chip, once for every stroke or pixel, and there it cannot be that a list is made whose length is not known beforehand, or is more than 64. Work it out before: let x = ... at the top of the file
+=== chip_table_loop T
+let xs = [1: .5, 2: .6]
+--- 1:12: a table begins empty, with [:], and is filled after that: m["a"] = 1
+=== chip_look T
+fn f() -> colour { let l = look; return l.haze }
+material Lamp 9 { paint = f() }
+world { box((0, 0, 0), (1, 1, 1), Lamp()) }
+--- right
+=== chip_text_compare T
+let names = ["a", "b"]
+material Lamp 9 { paint = names[0] == names[1] ? rgb(1, 0, 0) : rgb(0, 0, 0) }
+world { box((0, 0, 0), (1, 1, 1), Lamp()) }
+--- 2:27: the paint of Lamp runs on the graphics chip, once for every stroke or pixel, and there only lists of numbers, places, colours and structs of these can be read; names is a list [text]
+=== chip_ring T
+fn a(n: int) -> float = n < 0 ? 0 : b(n - 1)
+fn b(n: int) -> float = n < 0 ? 0 : a(n - 1)
+material Lamp 9 { paint = rgb(a(3), 0, 0) }
+world { box((0, 0, 0), (1, 1, 1), Lamp()) }
+--- 1:4: the paint of Lamp runs on the graphics chip, once for every stroke or pixel, and there a cannot call itself. Use a loop
+=== chip_ring_handed T
+fn a(n: int, f: fn(int) -> float) -> float = n < 0 ? 0 : f(n - 1)
+fn b(n: int) -> float = a(n, b)
+material Lamp 9 { paint = rgb(b(3), 0, 0) }
+world { box((0, 0, 0), (1, 1, 1), Lamp()) }
+--- 2:4: the paint of Lamp runs on the graphics chip, once for every stroke or pixel, and there b cannot call itself. Use a loop
+=== scenery_moving_mood T
+mood m(k: float) { scenery { box((k, 0, 0), (1, 1, 1), Rock()) } }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)); use m(0 ~> 1) }
+--- 1:35: scenery stands still for the whole shot, and this leans on k. What moves belongs in world; one moment is chosen with: ... at 0s
+=== scenery_let_moving T
+let k = t * 2
+scenery { box((k, 0, 0), (1, 1, 1), Rock()) }
+--- 2:16: scenery stands still for the whole shot, and this leans on t (through k: p.onda:1). What moves belongs in world; one moment is chosen with: ... at 0s
+=== scenery_handed T
+fn now() -> float = t
+fn call(f: fn() -> float) -> float = f()
+scenery { box((call(now), 0, 0), (1, 1, 1), Rock()) }
+--- 3:21: scenery stands still for the whole shot, and this leans on t (through now: p.onda:1). What moves belongs in world; one moment is chosen with: ... at 0s
+=== camera_cam T
+shot "One" 2s { camera = Camera(from: cam.o, to: (0, 1, 0)) }
+--- 1:26: camera is being set here and cannot read itself
+=== camera_cells T
+shot "One" 2s { camera = Camera(from: (float(cells(10, reach: 100, seed: 1).count), 3, 4), to: (0, 1, 0)) }
+--- 1:46: a dial cannot lean on plan (through cells: onda/film.onda:N): the plan is made from the camera of the shot
+=== ground_plan T
+let near = [c.x for c in cells(10, reach: 100, seed: 1)]
+ground { fn height(x, z: float) -> float = near[0] }
+--- 2:44: height belongs to the ground, which is built once for the whole shot, and this leans on plan (through near, cells: onda/film.onda:N), which is made after it
+=== ground_spot T
+ground { fn height(x, z: float) -> float = spot.luck }
+--- 1:44: height belongs to the ground, which is built once for the whole shot, and this leans on spot, which is there only while a stroke is painted
+=== no_shots F
+film "A" { }
+--- 1:1: the film has no colours yet: look NAME { ... }
+--- 1:7: the film needs a shot: shot "One" 4s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0), angle: 40°) }
+=== empty F
+--- 1:1: the film needs its name: film "My film" { }
+--- 1:1: the film has no colours yet: look NAME { ... }
+--- 1:1: the film needs a shot: shot "One" 4s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0), angle: 40°) }
+=== only_comment F
+// nothing
+--- 2:1: the film needs its name: film "My film" { }
+--- 2:1: the film has no colours yet: look NAME { ... }
+--- 2:1: the film needs a shot: shot "One" 4s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0), angle: 40°) }
+=== short_shot T
+shot "One" .001s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 1:12: a shot lasts at least one frame, and there are 24 in a second: 4s, 8beats, 50frames
+=== nan_shot T
+shot "One" (1e38 * 10 - 1e38 * 10) { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 1:12: a shot lasts at least one frame, and there are 24 in a second: 4s, 8beats, 50frames
+=== huge_shot T
+shot "One" 1e30s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 1:12: a shot lasts a day at most: 86400s
+=== stop_value T
+let a = rnd(1, 2, 3) > 2 ? 3 : stop("no")
+fn f(x: float) -> float { return x > 0 ? x : stop("below zero") }
+world { box((f(t), 0, 0), (1, 1, 1), Rock()) }
+--- 1:32: no
+=== material_id T
+world { box((0, 0, 0), (1, 1, 1), Rock(id: 70000)); box((0, 0, 0), (1, 1, 1), Rock(id: -1)) }
+--- right
+=== shot_let_self T
+let hill = 3.0
+shot "One" 2s { let hill = hill + 1; camera = Camera(from: (0, hill, -9), to: (0, 1, 0)) }
+--- right
+=== mood_param_dial T
+mood m(stars: float) { stars = stars }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)); use m(.5) }
+--- 1:24: stars is a let and keeps its value
+=== paint_calls_thing T
+material Lamp 9 { paint = { box((0, 0, 0), (1, 1, 1), Rock()); return rgb(0, 0, 0) } }
+--- 1:29: box draws, and here only values are worked out. What draws is a thing: thing name(...) { ... }
+=== let_draws T
+world { let x = { box((0, 0, 0), (1, 1, 1), Rock()); return 1 } }
+--- 1:19: box draws, and here only values are worked out. What draws is a thing: thing name(...) { ... }
+=== fn_draws_handed T
+fn f(g: thing()) { g() }
+--- 1:20: g draws, and here only values are worked out
+=== over_line_handed T
+thing house() { line((0, 0, 0), (0, 1, 0), .1, grass.lit) }
+thing twice(f: thing()) { f(); f() }
+over { twice(house) }
+--- 1:17: line adds to the world, and over comes after it. On the finished picture there are draw_line, draw_disc, draw_star and draw_streaks
+=== world_draw_disc T
+world { draw_disc((0, 0, 0), 1, grass.lit) }
+--- 1:9: picture (through draw_disc: onda/film.onda:N) is not there yet. On the finished picture one draws in over { }
+=== scenery_powder T
+scenery { powder((0, 0, 0), 1, 1, 1) }
+--- -9:7: powder needs its colour: film "..." { powder_ink = NAME }
+--- 1:11: scenery stands still for the whole shot, and this leans on t (through powder: onda/film.onda:N). What moves belongs in world; one moment is chosen with: ... at 0s
+=== list_dial_grow T
+dial xs: [float] = [1]
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)); xs += [2] }
+--- 2:67: a dial is set once, with =
+=== table_view S
+var table: [text: [int]] = [:]
+export fn go() {
+  table["a"] = [1, 2, 3]
+  let v = table["a"] else { return }
+  table["a"] = [9]
+  table["b"] = [8, 8]
+  print("{v.count} {v[0]}")
+}
+--- right
+=== table_view_loop S
+var table: [text: [int]] = [:]
+fn wipe() { table = [:] }
+export fn go() {
+  table["a"] = [1, 2, 3]; table["b"] = [4]
+  for v, k in table { wipe(); print("{k}: {v.count} {v[0]}") }
+}
+--- right
+=== let_then_change S
+var top: [[int]] = [[1, 2, 3], [4]]
+fn wipe() { top = [] }
+export fn go() { let a = top[0]; wipe(); print("{a[0]} {a.count}") }
+--- right
+=== struct_param_field S
+struct A { list: [int] }
+var top = A([1, 2, 3])
+fn wipe() { top = A([]) }
+fn show(a: A) { wipe(); print("{a.list[0]}") }
+export fn go() { show(top) }
+--- 5:18: while top is in use here, wipe changes it (p.onda:3). Copy it first: let c = top
+=== through_two S
+var top: [int] = [1, 2, 3]
+fn wipe() { top = [] }
+fn deeper(f: fn()) { f() }
+fn show(xs: [int]) { deeper(wipe); print("{xs[0]}") }
+export fn go() { show(top) }
+--- 5:18: while top is in use here, wipe changes it (p.onda:2). Copy it first: let c = top
+=== handed_wrap S
+var top: [int] = [1, 2, 3]
+fn wipe() { top = [] }
+fn show(xs: [int], f: fn()) { f(); print("{xs[0]}") }
+fn outer(f: fn()) { show(top, f) }
+export fn go() { outer(wipe) }
+--- 4:21: while top is in use here, wipe changes it (p.onda:2). Copy it first: let c = top
+=== long_index S
+export fn go() { let xs = [1, 2, 3]; let i: long = 4294967297; print("{xs[i]}") }
+--- 1:75: a place in a list is a whole number (int), and this is long: write int(...)
+=== long_square S
+export fn go() { let n = 100000; let b: long = n * n; print("{b}") }
+--- 1:48: this is worked out in 32 bits, and a long is wanted: write long(n) * ...
+=== long_square_call S
+export fn go() { let n = 100000; let b = long(n * n); print("{b}") }
+--- right
+=== long_div S
+export fn go() { let n = 100000; let b: long = div(n * n, 2); print("{b}") }
+--- 1:52: this is worked out in 32 bits, and a long is wanted: write long(n) * ...
+=== long_arg S
+fn f(b: long) { print("{b}") }
+export fn go() { let n = 100000; f(n * n) }
+--- 2:36: this is worked out in 32 bits, and a long is wanted: write long(n) * ...
+=== long_struct S
+struct A { b: long }
+export fn go() { let n = 100000; print("{A(n * n).b}") }
+--- 2:44: this is worked out in 32 bits, and a long is wanted: write long(n) * ...
+=== long_list S
+export fn go() { let n = 100000; let xs: [long] = [n * n, 1]; print("{xs[0]}") }
+--- 1:52: this is worked out in 32 bits, and a long is wanted: write long(n) * ...
+=== long_max S
+export fn go() { let n = 100000; let b: long = max(n * n, 5); print("{b}") }
+--- 1:52: this is worked out in 32 bits, and a long is wanted: write long(n) * ...
+=== long_choice S
+export fn go() { let n = 100000; let b: long = n > 3 ? n * n : 0; print("{b}") }
+--- 1:56: this is worked out in 32 bits, and a long is wanted: write long(n) * ...
+=== long_return S
+fn f(n: int) -> long = n * n
+export fn go() { print("{f(100000)}") }
+--- 1:24: this is worked out in 32 bits, and a long is wanted: write long(n) * ...
+=== long_compare S
+export fn go() { let n = 100000; let b: long = 5; print("{n * n > b}") }
+--- 1:59: this is worked out in 32 bits, and a long is wanted: write long(n) * ...
+=== long_in S
+export fn go() { let n = 100000; let bs: [long] = [5]; print("{n * n in bs}") }
+--- 1:64: this is worked out in 32 bits, and a long is wanted: write long(n) * ...
+=== long_each S
+export fn go() { let bs: [long] = [i * 100000 for i in 0..100000]; print("{bs[99999]}") }
+--- right
+=== shift_long S
+export fn go() { let n = 40; let b: long = 1 << n; let c: long = 1; print("{b} {c << 40} {c << 64} {c << -1}") }
+--- 1:91: an int has 32 bits and a long 64, so << takes 0 to 63 here, not 64
+--- 1:101: an int has 32 bits and a long 64, so << takes 0 to 63 here, not -1
+=== shift_int S
+export fn go() { let n = 33; print("{1 << n} {1 << -1} {-8 >> 1}") }
+--- 1:47: an int has 32 bits and a long 64, so << takes 0 to 31 here, not -1
+=== byte_ops S
+export fn go() { let b: byte = 200; let c: byte = 100; print("{b + c} {b * c} {-b} {b << 4} {b - c - c - c}"); var d: byte = 255; d = byte(d - 1); print("{d}") }
+--- right
+=== byte_wrap S
+fn f(x: int) -> byte = byte(x)
+export fn go() { print("{f(300)}") }
+--- right
+=== missing_return1 S
+fn f(x: int) -> int { if x > 0 { return 1 } }
+export fn go() { print("{f(0)}") }
+--- 1:23: f has to give a value on every way through: the last statement must be return ...
+=== missing_return2 S
+fn f(x: int) -> int { for i in 0..x { return i } }
+export fn go() { print("{f(0)}") }
+--- 1:23: f has to give a value on every way through: the last statement must be return ...
+=== missing_return3 S
+fn f(x: int) -> int { while true { if x > 3 { for i in 0..3 { break } break } } }
+export fn go() { print("{f(5)}") }
+--- 1:23: f has to give a value on every way through: the last statement must be return ...
+=== missing_return4 S
+fn f(x: int) -> int { while true { let a = g(x) else { break } } }
+fn g(x: int) -> int? = none("no")
+export fn go() { print("{f(5)}") }
+--- 1:23: f has to give a value on every way through: the last statement must be return ...
+=== missing_return5 S
+fn f(x: int) -> int { while true { if x > 3 { } else if x > 2 { } else { break } } }
+export fn go() { print("{f(1)}") }
+--- 1:23: f has to give a value on every way through: the last statement must be return ...
+=== missing_return6 S
+fn f(x: int) -> int { while true { while true { break } g(x) else { break } } }
+fn g(x: int) -> nothing? { return none("no") }
+export fn go() { print("{f(1)}") }
+--- 1:23: f has to give a value on every way through: the last statement must be return ...
+=== else_break_outside S
+fn g(x: int) -> int? = none("no")
+export fn go() { let a = g(1) else { break } print("{a}") }
+--- 2:38: break stands only in a loop
+=== else_loop_true S
+fn g(x: int) -> int? = none("no")
+export fn go() { let a = g(1) else why { while true { print(why); return } } print("{a}") }
+--- right
+=== lend_twice S
+fn f(var a: [int], var b: [int]) { a += [1]; b += [2] }
+export fn go() { var xs = [[1], [2]]; let i = 0; f(&xs[i], &xs[0]) }
+--- 2:50: one call uses xs[i] and changes xs[0]: that may be the same place. Copy one first: let c = ...
+=== lend_twice_known S
+fn f(var a: [int], var b: [int]) { a += [1]; b += [2] }
+export fn go() { var xs = [[1], [2]]; f(&xs[0], &xs[1]); print("{xs[0].count} {xs[1].count}") }
+--- right
+=== lend_field S
+struct A { x: [int]; n: int }
+fn f(var a: A, var b: [int]) { a = A([], 0); b += [2] }
+export fn go() { var a = A([1], 2); f(&a, &a.x) }
+--- 3:37: one call uses a and changes a.x: that may be the same place. Copy one first: let c = ...
+=== lend_and_read S
+fn f(var a: [int], b: [int]) { a = []; print("{b[0]}") }
+export fn go() { var xs = [1, 2]; f(&xs, xs) }
+--- 2:35: one call uses xs and changes xs: that may be the same place. Copy one first: let c = ...
+=== lend_and_choice S
+fn f(var a: [int], b: [int]) { a = []; print("{b[0]}") }
+export fn go() { var xs = [1, 2]; var ys = [3]; f(&xs, true ? xs : ys) }
+--- 2:49: one call uses xs and changes xs: that may be the same place. Copy one first: let c = ...
+=== lend_and_part S
+fn f(var a: [int], b: [int]) { a = []; print("{b[0]}") }
+export fn go() { var xs = [1, 2]; f(&xs, xs[0..1]) }
+--- 2:35: one call uses xs[..] and changes xs: that may be the same place. Copy one first: let c = ...
+=== lend_maybe S
+fn g(xs: [int]) -> [int]? = xs
+fn f(var a: [int], b: [int]) { a = []; print("{b[0]}") }
+export fn go() { var xs = [1, 2]; let ys = g(xs) else { return } f(&xs, ys) }
+--- right
+=== lent_loop S
+fn f(var a: [[int]], x: [int]) { a = []; print("{x[0]}") }
+export fn go() { var xs = [[1], [2]]; for x in xs { f(&xs, x) } }
+--- right
+=== lent_loop_field S
+struct A { x: [[int]] }
+fn f(var a: A, x: [int]) { a = A([]); print("{x[0]}") }
+export fn go() { var a = A([[1], [2]]); for x in a.x { f(&a, x) } }
+--- right
+=== loop_param S
+fn f(var xs: [[int]]) { for x in xs { xs = []; print("{x[0]}") } }
+export fn go() { var xs = [[1], [2]]; f(&xs) }
+--- right
+=== loop_grow S
+export fn go() { var xs = ["a"]; for x in xs { xs += [x]; xs += [x] } for i in 0..xs.count { xs += ["b"] } print("{xs.count}") }
+--- right
+=== loop_text S
+var name = "hello world this is a long text that lives in the heap"
+fn wipe() { name = "" }
+fn show(t: text) { wipe(); print(t) }
+export fn go() { show(name[0..5]) }
+--- 4:18: while name[..] is in use here, wipe changes it (p.onda:2). Copy it first: let c = name[..]
+=== loop_table S
+export fn go() { var t: [int: int] = [:]; t[1] = 1; for v, k in t { t[k + 1] = v; t[k + 2] = v } print("{t.count}") }
+--- right
+=== return_view S
+var top: [[int]] = [[1, 2]]
+fn first() -> [int] = top[0]
+fn wipe() { top = [] }
+export fn go() { let a = first(); wipe(); print("{a[1]}") }
+--- right
+=== view_let_local S
+export fn go() { var xs = [[1, 2], [3]]; let a = xs[0]; xs[0] = [7]; xs = []; print("{a[1]}") }
+--- right
+=== view_let_struct S
+struct A { name: text; list: [int] }
+export fn go() { var a = A("abc", [1]); let b = a; a.list += [2]; a.name += "x"; print("{b.name} {b.list.count} {a.name}") }
+--- right
+=== assign_part_self S
+struct A { kids: [A]; n: int }
+export fn go() { var a = A([A([A([], 3)], 2)], 1); a = a.kids[0]; print("{a.n}"); a = a.kids[0]; print("{a.n}") }
+--- right
+=== assign_elem_from_self S
+export fn go() { var xs = [["a", "b"], ["c"]]; xs[0] = [xs[0][1], xs[1][0]]; print(join(xs[0], " ")) }
+--- right
+=== index_changes S
+var top: [[int]] = [[1, 2, 3], [4]]
+fn wipe() -> int { top = [[9]]; return 0 }
+export fn go() { top[0][wipe()] = 5; print("{top[0][0]}") }
+--- 3:18: while top[0] is in use here, wipe changes it (p.onda:2). Copy it first: let c = top[0]
+=== value_changes_place S
+var top: [[int]] = [[1, 2, 3], [4]]
+fn wipe() -> int { top = []; return 0 }
+export fn go() { top[1][0] = wipe(); print("x") }
+--- right
+=== grow_changes S
+var top: [[int]] = [[1, 2, 3], [4]]
+fn wipe() -> [int] { top = []; return [1] }
+export fn go() { top[1] += wipe(); print("x") }
+--- 3:18: while top[1] is in use here, wipe changes it (p.onda:2). Copy it first: let c = top[1]
+=== grow_through_handed S
+var top: [int] = [1]
+fn wipe() -> [int] { top = []; return [1] }
+fn grow(f: fn() -> [int]) { top += f(); top[0] = f()[0] }
+export fn go() { grow(wipe); print("{top.count}") }
+--- 3:29: while top is in use here, wipe changes it (p.onda:2). Copy it first: let c = top
+=== compare_through_handed S
+var top = "a text that is long enough to live in the heap, surely it is"
+fn wipe() -> text { top = "b"; return "a text that is long enough to live in the heap, surely it is" }
+fn same(f: fn() -> text) -> bool = top == f()
+export fn go() { print("{same(wipe)}") }
+--- 3:36: while top is in use here, wipe changes it (p.onda:2). Copy it first: let c = top
+=== p_read_other S
+var a: [int] = [0 for i in 0..100]
+pass p[i]() -> int on cores = a[i] + helper(i)
+fn helper(i: int) -> int { a[i] = 3; return 1 }
+export fn go() { let r = p[100](); print("{r[3]}") }
+--- 3:28: the points of the pass p are worked out at the same time, so none may change a. Give the value back (-> float), let points meet with largest, smallest or sum, or give each a part of its own: var part: a by 64
+=== p_print S
+pass p[i]() on cores { print("{i}") }
+export fn go() { p[3]() }
+--- right
+=== p_given_fn_reads S
+var a: [int] = [0 for i in 0..100]
+fn read_a(i: int) -> int = a[i]
+pass p[i](f: fn(int) -> int) on cores { sum(&a[i], f(99 - i)) }
+export fn go() { p[100](read_a); print("{a[3]}") }
+--- 4:25: read_a reads a, and the points of the pass p change it: what it finds depends on who came first. Hand over the list instead: it is then what it was before the pass
+=== p_given_fn_changes S
+var a: [int] = [0 for i in 0..100]
+var log: [int] = []
+fn note(i: int) -> int { log += [i]; return 1 }
+pass p[i](f: fn(int) -> int) -> int on cores = f(i)
+export fn go() { let r = p[100](note); print("{log.count}") }
+--- 5:33: note changes log (p.onda:3), and the points of the pass p are worked out at the same time, on all cores. What is handed over to a pass only works something out and gives it back
+=== p_given_fn_deep S
+var log: [int] = []
+fn note(i: int) -> int { log += [i]; return 1 }
+fn twice(f: fn(int) -> int, i: int) -> int = f(i) + f(i)
+pass p[i](f: fn(int) -> int) -> int on cores = twice(f, i)
+export fn go() { let r = p[100](note); print("{log.count}") }
+--- 5:33: note changes log (p.onda:2), and the points of the pass p are worked out at the same time, on all cores. What is handed over to a pass only works something out and gives it back
+=== p_named_fn S
+var log: [int] = []
+fn note(i: int) -> int { log += [i]; return 1 }
+fn twice(f: fn(int) -> int, i: int) -> int = f(i) + f(i)
+pass p[i]() -> int on cores = twice(note, i)
+export fn go() { let r = p[100](); print("{log.count}") }
+--- 2:26: the points of the pass p are worked out at the same time, so none may change log. Give the value back (-> float), let points meet with largest, smallest or sum, or give each a part of its own: var part: log by 64
+=== p_part_and_param S
+var a: [int] = [i for i in 0..100]
+pass p[i](var part: a by 10, old: [int]) on cores { for k in 0..part.count { part[k] = old[99 - i * 10 - k] } }
+export fn go() { p[10](old: a); print("{a[0]} {a[99]}") }
+--- right
+=== p_part_grow S
+var a: [int] = [i for i in 0..100]
+pass p[i](var part: a by 10) on cores { part += [1] }
+export fn go() { p[10](); print("{a.count}") }
+--- 2:41: part is only a part of a list: it cannot grow or be replaced as a whole. Its places are set one by one: part[i] = ...
+=== p_part_grow_fn S
+var a: [int] = [i for i in 0..100]
+fn more(var xs: [int]) { xs += [1] }
+pass p[i](var part: a by 10) on cores { more(&part) }
+export fn go() { p[10](); print("{a.count}") }
+--- 3:46: more makes xs longer or replaces it, and part is only a part of a list: its places can be set one by one
+=== p_part_whole S
+var a: [int] = [i for i in 0..100]
+pass p[i](var part: a by 10) on cores { part = [1, 2] }
+export fn go() { p[10](); print("{a.count}") }
+--- 2:41: part is only a part of a list: it cannot grow or be replaced as a whole. Its places are set one by one: part[i] = ...
+=== p_part_whole_fn S
+var a: [int] = [i for i in 0..100]
+fn other(var xs: [int]) { xs = [5, 6, 7] }
+pass p[i](var part: a by 10) on cores { other(&part) }
+export fn go() { p[10](); print("{a.count} {a[0]}") }
+--- 3:47: other makes xs longer or replaces it, and part is only a part of a list: its places can be set one by one
+=== p_part_whole_let S
+var a: [int] = [i for i in 0..100]
+pass p[i](var part: a by 10) on cores { let c = part; part[0] = c[1] }
+export fn go() { p[10](); print("{a.count} {a[0]} {a[10]}") }
+--- right
+=== p_result_list S
+pass p[i]() -> [int] on cores = [i, i + 1]
+export fn go() { let r = p[3](); print("{r[2][1]}") }
+--- right
+=== p_result_text S
+pass p[i]() -> text on cores = "number {i}"
+export fn go() { let r = p[3](); print(join(r, " ")) }
+--- right
+=== p_chip_text S
+pass p[i]() -> text on chip = "number {i}"
+export fn go() { let r = p[3](); print(join(r, " ")) }
+--- 1:32: the pass p runs on the graphics chip, once for every stroke or pixel, and there it cannot be that a text is kept. Work it out before: let x = ... at the top of the file
+=== p_chip_list_result S
+pass p[i]() -> [int] on chip { return [i, i + 1] }
+export fn go() { let r = p[3](); print("{r[2][1]}") }
+--- 1:32: the pass p runs on the graphics chip, once for every stroke or pixel, and there it cannot be that a list is kept whose length is not known beforehand, or is more than 64. Work it out before: let x = ... at the top of the file
+=== p_chip_long S
+pass p[i]() -> long on chip = long(i) * 5
+export fn go() { let r = p[3](); print("{r[2]}") }
+--- right
+=== p_chip_byte S
+var bytes: [byte] = [1, 2, 3]
+pass p[i]() -> int on chip = bytes[i] + 1
+export fn go() { let r = p[3](); print("{r[2]}") }
+--- right
+=== p_chip_list_param S
+pass p[i](xs: [int]) -> int on chip = xs[i] + 1
+export fn go() { let r = p[3]([4, 5, 6]); print("{r[2]}") }
+--- right
+=== p_chip_text_param S
+pass p[i](xs: [text]) -> int on chip = xs.count
+export fn go() { let r = p[3](["a"]); print("{r[2]}") }
+--- 1:11: xs goes to the graphics chip, and only numbers, places, colours, structs of these and lists of them go there, not a list [text]
+=== p_chip_struct_param S
+struct A { name: text; n: int }
+pass p[i](a: A) -> int on chip = a.n
+export fn go() { let r = p[3](A("x", 3)); print("{r[2]}") }
+--- 2:11: a goes to the graphics chip, and only numbers, places, colours, structs of these and lists of them go there, not an A
+=== p_chip_fn_param S
+fn dbl(x: int) -> int = 2 * x
+pass p[i](f: fn(int) -> int) -> int on chip = f(i)
+export fn go() { let r = p[3](dbl); print("{r[2]}") }
+--- right
+=== p_meet_param S
+pass p[i](var a: [int]) on cores { sum(&a[0], 1) }
+export fn go() { p[3]([1]) }
+--- 1:11: a pass changes nothing that is handed over. A part of a list for every point: var part: list by 64
+--- 2:23: p changes a: write &name
+=== p_meet_local S
+pass p[i]() -> int on cores { var a = 0; sum(&a, i); largest(&a, 5); return a }
+export fn go() { let r = p[9](); print("{r[8]} {r[1]}") }
+--- right
+=== p_meet_len S
+var a: [int] = []
+pass p[i]() on cores { sum(&a[0], 1); if a.count > 3 { print("x") } }
+export fn go() { a = [0]; p[9](); print("{a[0]}") }
+--- right
+=== p_meet_read_later S
+var a: [int] = [0]
+fn seen() -> int = a[0]
+pass p[i]() -> int on cores { sum(&a[0], 1); return seen() }
+export fn go() { let r = p[9](); print("{a[0]}") }
+--- 2:20: the points of the pass p meet in a, so none can read it: what stands there depends on who came first. Read it after the pass
+=== p_meet_part S
+var a: [int] = [0, 0, 0, 0]
+pass p[i](var part: a by 2) on cores { sum(&a[0], 1) }
+export fn go() { p[2](); print("{a[0]}") }
+--- 2:45: every point of the pass p has its own part of a (part), so none may use the whole list
+=== p_calls_pass_changing S
+var a: [int] = [0, 0, 0, 0]
+pass q[i](var part: a by 1) on cores { part[0] += 1 }
+pass p[i]() on cores { q[4]() }
+export fn go() { p[100](); print("{a[0]}") }
+--- 3:24: the points of the pass p are worked out at the same time, on all cores already, so none of them can start the pass q
+=== p_calls_pass_meets S
+var a: [int] = [0, 0, 0, 0]
+pass q[i]() on cores { sum(&a[i], 1) }
+pass p[i]() on cores { q[4]() }
+export fn go() { p[100](); print("{a[0]}") }
+--- 3:24: the points of the pass p are worked out at the same time, on all cores already, so none of them can start the pass q
+=== p_old_meets S
+var a: [int] = [1, 2, 3, 4]
+pass p[i](old: [int]) on cores { sum(&a[i], old[3 - i]) }
+export fn go() { p[4](a); print("{a[0]} {a[3]}") }
+--- right
+=== p_old_struct S
+struct C { near: [int]; w: int }
+var c = C([1, 2, 3, 4], 2)
+pass p[i](old: C) on cores { sum(&c.near[i], old.near[3 - i]) }
+export fn go() { p[4](c); print("{c.near[0]} {c.near[3]}") }
+--- right
+=== p_field_part S
+struct C { near: [int]; w: int }
+var c = C([1, 2, 3, 4], 2)
+pass p[i](var part: c by 2) on cores { }
+export fn go() { p[2]() }
+--- 3:15: a part for every point comes from a list, and c is a C
+=== p_two_parts S
+var a: [int] = [1, 2, 3, 4]
+var b: [int] = [1, 2, 3, 4]
+pass p[i](var x: a by 2, var y: b by 1) on cores { x[0] = y[0] * 10; y[0] = 7 }
+export fn go() { p[2](); print("{a[0]} {a[2]} {b[1]} {b[2]}") }
+--- right
+=== p_part_size_changes S
+var a: [int] = [1, 2, 3, 4]
+var n = 0
+fn next() -> int { n += 1; return n }
+pass p[i](var x: a by next()) on cores { x[0] = 1 }
+export fn go() { p[2]() }
+--- 4:15: the size of a part is only worked out, and next changes something
+=== p_part_zero S
+var a: [int] = [1, 2, 3, 4]
+pass p[i](var x: a by 0) on cores { print("{x.count}") }
+export fn go() { p[2]() }
+--- right
+=== p_count_changes S
+var a: [int] = [1, 2, 3, 4]
+fn cut() -> int { a = [1]; return 3 }
+pass p[i](old: [int]) -> int on cores = old.count
+export fn go() { let r = p[cut()](a); print("{r[0]}") }
+--- 4:26: while a is in use here, cut changes it (p.onda:2). Copy it first: let c = a
+=== p_arg_changes S
+var a: [int] = [1, 2, 3, 4]
+fn cut() -> int { a = [1]; return 3 }
+pass p[i](old: [int], n: int) -> int on cores = old.count
+export fn go() { let r = p[2](a, cut()); print("{r[0]}") }
+--- 4:26: while a is in use here, cut changes it (p.onda:2). Copy it first: let c = a
+=== p_kept_result S
+pass p[x, y]() -> int on cores = x + 10 * y
+export fn go() { let r = p[3, 2](); print("{r.count} {r[5]}") }
+--- right
+=== p_negative S
+pass p[x]() -> int on cores = x
+export fn go() { let r = p[-3](); print("{r.count}") }
+--- right
+=== p_huge S
+pass p[x, y]() on cores { }
+export fn go() { p[100000, 100000]() }
+--- right
+=== p_handed S
+pass p[x]() on cores { }
+fn f(g: fn(int)) { g(3) }
+export fn go() { f(p) }
+--- 3:20: p is a pass: it is started with p[...](...)
+=== p_extern_fn S
+extern fn getpid() -> int
+pass p[x]() -> int on cores = getpid() - getpid()
+export fn go() { let r = p[3](); print("{r[1]}") }
+--- right
+=== p_struct_changes S
+struct C { near: [int]; w: int }
+var c = C([1, 2, 3, 4], 2)
+fn f(var x: C) { x.w = 3 }
+pass p[i]() on cores { f(&c) }
+export fn go() { p[2]() }
+--- 3:18: the points of the pass p are worked out at the same time, so none may change c.w. Give the value back (-> float), let points meet with largest, smallest or sum, or give each a part of its own: var part: c.w by 64
+=== p_loop_view S
+var c: [int] = [1, 2]
+pass p[i]() on cores { for x in c { c[0] = x } }
+export fn go() { p[2]() }
+--- 2:37: the points of the pass p are worked out at the same time, so none may change c. Give the value back (-> float), let points meet with largest, smallest or sum, or give each a part of its own: var part: c by 64
+=== set_count S
+export fn go() { var xs = [1, 2, 3]; xs.count = 1; print("{xs.count}") }
+--- 1:38: xs.count is only read. A list grows with += [x]; its beginning is x[0..n]
+=== lend_count S
+fn f(var n: int) { n = 1 }
+export fn go() { var xs = [1, 2, 3]; f(&xs.count); print("{xs.count}") }
+--- 2:41: xs.count is only read. A list grows with += [x]; its beginning is x[0..n]
+=== text_count S
+export fn go() { var xs = "abc"; xs.count = 1; print("{xs.count}") }
+--- 1:34: xs.count is only read. A text grows with += "..."; its beginning is x[0..n]
+=== lend_byte S
+fn f(var n: byte) { n = 65 }
+export fn go() { var xs = "abc"; f(&xs[0]); print("{xs}") }
+--- 2:37: the letters of a text do not change: make a new one, "{a}{b}"
+=== lend_text_part S
+fn f(var n: text) { n = "zzz" }
+export fn go() { var xs = "abc"; f(&xs[0..2]); print("{xs}") }
+--- 2:37: the letters of a text do not change: make a new one, "{a}{b}"
+=== largest_byte S
+export fn go() { var xs = "abc"; largest(&xs[0], 100); print("{xs}") }
+--- 1:43: the letters of a text do not change: make a new one, "{a}{b}"
+=== set_table_count S
+export fn go() { var xs: [int: int] = [:]; xs.count = 1; print("{xs.count}") }
+--- 1:44: xs.count is only read. A table grows with every new key
+=== set_ink_tone T
+world { var i = grass; i.lit = rgb(1, 0, 0); line((0, 0, 0), (0, 1, 0), .1, i.lit) }
+--- 1:24: i.lit comes from the look of the shot and is only read. A colour of your own: var c = i.lit
+=== set_ink_place T
+world { var i = grass; i[.lit] = rgb(1, 0, 0); line((0, 0, 0), (0, 1, 0), .1, i.lit) }
+--- 1:24: i[..] comes from the look of the shot and is only read. A colour of your own: var c = i[..]
+=== set_look_part T
+world { var l = day; l.haze = rgb(1, 0, 0); line((0, 0, 0), (0, 1, 0), .1, l.haze) }
+--- 1:22: l.haze is only read. Other colours stand in a look of their own at the top: look NAME { ... }
+=== lend_ink_tone T
+fn f(var c: colour) { c = rgb(1, 0, 0) }
+world { var i = grass; f(&i.lit); line((0, 0, 0), (0, 1, 0), .1, i.lit) }
+--- 2:27: i.lit comes from the look of the shot and is only read. A colour of your own: var c = i.lit
+=== at_system S
+export fn go() { let a = 3 at 5; print("{a}") }
+--- 1:26: at belongs to films, and these are system files
+=== haze_moves T
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)); haze_range = Haze() }
+--- 1:67: haze_range holds for the whole film: set it in the film block
+=== haze_t F
+film "A" { haze_range = Haze(near: 100 * t) }
+ink grass
+look day {
+  grass .5 .7 .3 | .3 .5 .3 | .1 .2 .4
+  sky 1 .9 .6 | 1 .8 .6 | .9 .8 .7 | .6 .8 .9 | .3 .7 .9 | .2 .5 .9 | .1 .4 .8
+  sun 1 1 .8; haze .6 .7 .9; under .9 .4 .2
+}
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 1:42: haze_range holds for the whole film, and this leans on t
+=== powder_ink_t F
+film "A" { powder_ink = t > 1 ? grass : stone }
+ink grass, stone
+look day {
+  grass .5 .7 .3 | .3 .5 .3 | .1 .2 .4
+  stone .5 .7 .3 | .3 .5 .3 | .1 .2 .4
+  sky 1 .9 .6 | 1 .8 .6 | .9 .8 .7 | .6 .8 .9 | .3 .7 .9 | .2 .5 .9 | .1 .4 .8
+  sun 1 1 .8; haze .6 .7 .9; under .9 .4 .2
+}
+world { powder((0, 0, 0), 1, 1, 1) }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 1:25: powder_ink holds for the whole film, and this leans on t
+=== guarded_empty T
+let birds: [vec3] = []
+world { if birds.count > 0 { line(birds[0], (0, 1, 0), .1, grass.lit) } }
+--- right
+=== guarded_place T
+let birds = [(0, 0, 0), (1, 1, 1)]
+let which = 5
+world { if which < birds.count { line(birds[which], (0, 1, 0), .1, grass.lit) } }
+--- right
+=== negative_place T
+world { var ps = [(0, 0, 0)]; ps += [(1, 1, 1)]; line(ps[-1], (0, 1, 0), .1, grass.lit) }
+--- 1:55: places are counted from 0, and none is below that. The last one is ps[ps.count - 1], the last three are ps[ps.count - 3..ps.count]
+=== local_fn_messages S
+fn apply(f: fn(int) -> int) { print("{f("a")}"); print("{f(&3)}"); print("{f()}"); print("{f(1, 2)}") }
+export fn go() { }
+--- 1:42: value 1 of f wants a whole number (int), and this is a text
+--- 1:60: f does not change value 1: leave out &
+--- 1:76: f needs value 1: int
+--- 1:97: f does not take so many values. It takes value 1: int
+=== same_t_reader T
+let k = t
+let still = k * 0
+scenery { box((still, 0, 0), (1, 1, 1), Rock()) }
+--- 3:16: scenery stands still for the whole shot, and this leans on t (through still, k: p.onda:1). What moves belongs in world; one moment is chosen with: ... at 0s
+=== at_still T
+scenery { box((t at 0s, 0, 0), (1, 1, 1), Rock()) }
+--- right
+=== at_moving_time T
+scenery { box((sin(t) at t, 0, 0), (1, 1, 1), Rock()) }
+--- 1:26: scenery stands still for the whole shot, and this leans on t. What moves belongs in world; one moment is chosen with: ... at 0s
+=== at_shot_e T
+scenery { box((shot.e, 0, 0), (1, 1, 1), Rock()) }
+--- 1:16: scenery stands still for the whole shot, and this leans on t. What moves belongs in world; one moment is chosen with: ... at 0s
+=== at_frame T
+scenery { box((shot.frame % 5, 0, 0), (1, 1, 1), Rock()) }
+--- 1:16: scenery stands still for the whole shot, and this leans on t. What moves belongs in world; one moment is chosen with: ... at 0s
+=== glide_outside T
+let a = 0 ~> 1
+scenery { box((a, 0, 0), (1, 1, 1), Rock()) }
+--- 2:16: scenery stands still for the whole shot, and this leans on t (through a: p.onda:1). What moves belongs in world; one moment is chosen with: ... at 0s
+=== scenery_let_shot T
+let a = shot.length
+scenery { box((a, 0, 0), (1, 1, 1), Rock()) }
+--- right
+=== paint_at T
+material Lamp 9 { paint = rgb(sin(t) at 0s, 0, 0) }
+world { box((0, 0, 0), (1, 1, 1), Lamp()) }
+--- 1:31: the paint of Lamp runs on the graphics chip, once for every stroke or pixel, and there it cannot be that another moment is asked for with at. Work it out before: let x = ... at the top of the file
+=== paint_spot_top T
+let a = spot.luck
+material Lamp 9 { paint = rgb(a, 0, 0) }
+world { box((0, 0, 0), (1, 1, 1), Lamp()) }
+--- 1:9: a is worked out once, and spot is another one for every stroke. Make it a function: fn a() -> ... = ...
+=== nib_t T
+material Lamp 9 { ink = grass; nib = 3 + t }
+world { box((0, 0, 0), (1, 1, 1), Lamp()) }
+--- 1:42: nib of a material is fixed for the whole film, and this leans on t. Only paint, glow, plain and fade are worked out for each stroke
+=== nib_value T
+material Lamp 9 (w: float) { ink = grass; nib = w }
+world { box((0, 0, 0), (1, 1, 1), Lamp(3)) }
+--- 1:49: this field of a material is the same for all its parts; w belongs to one part. Only paint, glow, plain and fade can read it
+=== part_wrong T
+material Lamp 9 (w: float) { ink = grass }
+world { box((0, 0, 0), (1, 1, 1), Part(material: Lamp)) }
+--- 2:50: Lamp has values of its own, so a part of it is made with them: Lamp(w, id: ...)
+=== part_wrong_choice T
+material Lamp 9 (w: float) { ink = grass }
+world { let m = t > 1 ? Lamp : Rock; box((0, 0, 0), (1, 1, 1), Part(material: m)) }
+--- 2:25: Lamp has values of its own, so a part of it is made with them: Lamp(w, id: ...)
+=== part_wrong_list T
+material Lamp 9 (w: float) { ink = grass }
+let ms = [Lamp, Rock]
+world { box((0, 0, 0), (1, 1, 1), Part(material: ms[0])) }
+--- 2:11: Lamp has values of its own, so a part of it is made with them: Lamp(w, id: ...)
+=== colour_vec T
+world { line((0, 0, 0), (0, 1, 0), .1, (1, 0, 0)) }
+--- 1:40: a colour is written rgb(1, 0, 0)
+=== mood_ring T
+mood a() { use b() }
+mood b() { use a() }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)); use a() }
+--- 1:1: the mood a uses itself
+=== let_ring T
+let a = f()
+fn f() -> float = a + 1
+--- 1:1: a needs itself to be worked out (through f)
+=== dial_fn T
+dial f: fn(float) -> float = sin
+--- 1:9: a function can be handed to a function, not kept
+--- 1:30: sin is a function: call it with ( )
+=== kept_fn T
+fn g(x: float) -> float = x
+let f = g
+--- 2:9: g is a function: call it with ( )
+=== sin_handed T
+fn apply(f: fn(float) -> float) -> float = f(1)
+world { line((apply(sin), 0, 0), (0, 1, 0), .1, grass.lit) }
+--- 2:21: sin is a function: call it with ( )
+=== default_param_reads T
+fn f(a: float, b: float = a) -> float = a + b
+--- 1:27: nothing here is called a
+=== var_param_value S
+fn f(var a: int) { a += 1 }
+export fn go() { f(3); f(&4); let x = 1; f(&x) }
+--- 2:20: f changes a: write &name
+--- 2:27: only a var can be handed over with &
+--- 2:45: x keeps its value. To change it, declare it with var
+=== struct_field_var S
+struct A { var x: int }
+export fn go() { }
+--- 1:12: a field changes if the name that holds it is a var: leave it out here
+=== set_count_crash S
+export fn go() { var xs = [1, 2, 3]; xs.count = 100000; print("{xs[90000]}") }
+--- 1:38: xs.count is only read. A list grows with += [x]; its beginning is x[0..n]
+=== race_big S
+var log: [int] = []
+fn note(i: int) -> int { log += [i]; return 1 }
+pass p[i](f: fn(int) -> int) -> int on cores = f(i)
+export fn go() { let r = p[1000000](note); print("{log.count}") }
+--- 4:37: note changes log (p.onda:2), and the points of the pass p are worked out at the same time, on all cores. What is handed over to a pass only works something out and gives it back
+=== race_pass S
+var a: [int] = [0, 0, 0, 0]
+pass q[i](var part: a by 1) on cores { for k in 0..1000 { part[0] += 1 } }
+pass p[i]() on cores { q[4]() }
+export fn go() { p[2000](); print("{a[0]}") }
+--- 3:24: the points of the pass p are worked out at the same time, on all cores already, so none of them can start the pass q
+=== stray_cr F
+film "A" { }
+ink grass
+--- 1:1: the film has no colours yet: look NAME { ... }
+--- 1:7: the film needs a shot: shot "One" 4s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0), angle: 40°) }
+=== min_of_three W
+let a = min(1.0, min(2.0, 3.0))
+print("{a}")
+--- right
+=== own_line T
+fn line2(x: float) -> float = x
+let a = line2(3)
+--- right
+=== own_noise T
+fn noise(x: float) -> float = x
+let a = noise(3)
+--- right
+--- note 1:4: from here on noise is your own; that of the engine cannot be reached any more
+=== own_line_name T
+thing line(a, b: vec3) { box(a, (1, 1, 1), Rock()) }
+world { line((0, 0, 0), (1, 1, 1)) }
+--- right
+--- note 1:7: from here on line is your own; that of the engine cannot be reached any more
+=== own_part T
+struct Part { x: int }
+let a = Part(3)
+--- right
+--- note 1:8: from here on Part is your own; that of the engine cannot be reached any more
+=== own_cam T
+struct Cam { x: int }
+let a = Cam(3)
+--- right
+--- note 1:8: from here on Cam is your own; that of the engine cannot be reached any more
+=== own_max T
+fn max(a, b: float) -> float = a > b ? a : b
+let a = max(1, 2)
+--- right
+--- note 1:4: from here on max is your own; that of the language cannot be reached any more
+=== own_let_t W
+let t = 3
+print("{t}")
+--- 1:5: t is the time and is simply there. Leave it out here; the caller writes `f(...) at t - .1` for another moment
+=== own_let_noise W
+let noise = 3
+print("{noise}")
+--- right
+=== own_let_box W
+let box = 3
+print("{box}")
+--- right
+=== own_field_count T
+struct A { count: int }
+let a = A(3)
+let b = a.count
+--- right
+=== own_field_words T
+struct A { film: int; let: int }
+let a = A(3, 4)
+--- 1:23: let is a word of the language and cannot be a name
+=== local_is_dial W
+let stars = 3
+print("{stars}")
+--- right
+=== param_is_ink T
+fn f(grass: float) -> float = grass
+let a = f(3)
+--- right
+=== local_is_ink W
+let grass = 3
+print("{grass}")
+--- right
+=== fn_after_use T
+let a = f(3)
+fn f(x: float) -> float = g(x)
+fn g(x: float) -> float = x * k
+let k = 2
+--- right
+=== let_ring_2 T
+let a = b
+let b = a
+--- 1:1: a needs itself to be worked out
+=== let_ring_fn T
+let a = f()
+fn f() -> float = a + 1
+--- 1:1: a needs itself to be worked out (through f)
+=== fn_ring_ok T
+fn even(n: int) -> bool = n == 0 ? true : odd(n - 1)
+fn odd(n: int) -> bool = n == 0 ? false : even(n - 1)
+let a = even(10)
+--- right
+=== unset_var W
+var a: float
+a = 3
+print("{a}")
+--- 1:13: var a needs a value: var a = ...
+=== unset_var_read W
+var a: float
+print("{a}")
+--- 1:13: var a needs a value: var a = ...
+=== unset_var_branch W
+var a: float
+if t > 1 { a = 3 }
+print("{a}")
+--- 1:13: var a needs a value: var a = ...
+=== seconds_plus_number W
+let a = 2s + 1
+print("{a}")
+--- right
+=== degrees_plus W
+let a = 90° + 1
+print("{a}")
+--- right
+=== int_to_float W
+let a: float = 3
+print("{a}")
+--- right
+=== int_times_float W
+let a = 3 * .5
+print("{a}")
+--- right
+=== big_int_to_float W
+let a: float = 16777217
+print("{a}")
+--- right
+=== int_div_neg W
+print("{div(-7, 2)} {-7 % 2} {div(7, -2)} {7 % -2}")
+--- right
+=== shift_much W
+print("{1 << 32} {1 << 33} {1 >> 40} {1 << -1}")
+--- 1:9: an int has 32 bits and a long 64, so << takes 0 to 31 here, not 32
+--- 1:19: an int has 32 bits and a long 64, so << takes 0 to 31 here, not 33
+--- 1:29: an int has 32 bits and a long 64, so >> takes 0 to 31 here, not 40
+--- 1:39: an int has 32 bits and a long 64, so << takes 0 to 31 here, not -1
+=== int_over W
+print("{2147483647 + 1}")
+--- right
+=== eq_float W
+print("{.1 + .2 == .3}")
+--- right
+=== for_down W
+for i in 3..0 { print("{i}") }
+--- right
+=== for_var_change W
+for i in 0..3 { i = 5 }
+--- 1:17: i keeps its value. for sets it anew in every round
+=== for_float W
+for i in 0..2.5 { print("{i}") }
+--- 1:10: a range counts whole numbers. Fractions need a step: for z in 0..1 by .25
+=== slice_beyond W
+let xs = [1, 2, 3]
+print("{xs[1..5].count}")
+--- right
+=== slice_back W
+let xs = [1, 2, 3]
+print("{xs[2..1].count}")
+--- right
+=== text_compare W
+if "abc" == "abc" { print("same") }
+--- right
+=== text_less W
+if "abc" < "abd" { print("less") }
+--- 1:5: < compares numbers, not a text and a text
+=== list_eq W
+if [1, 2] == [1, 2] { print("same") }
+--- 1:4: a list [int] cannot be compared as a whole: compare its parts
+=== vec_eq W
+if (1, 2, 3) == (1, 2, 3) { print("same") }
+--- right
+=== struct_eq T
+struct A { x: int }
+world { if A(1) == A(1) { print("same") } }
+--- 2:12: an A cannot be compared as a whole: compare its parts
+=== enum_order T
+enum A { one, two }
+world { if A.one < A.two { print("less") } }
+--- 2:12: the names of an enum have no order: use == or in [ ]
+=== choice_kinds W
+let a = t > 1 ? 1 : "a"
+--- 1:9: one side of the : is a whole number (int), the other a text
+=== choice_int_float W
+let a = t > 1 ? 1 : 2.5
+print("{a}")
+--- right
+=== at_minus W
+let a = noise(t, 0, 1) at t - 1
+print("{a}")
+--- right
+=== at_nested W
+let a = (sin(t) at 2s) at 3s
+print("{a}")
+--- right
+=== let_at_top_t T
+let speed = sin(t)
+let before = speed at 0s
+scenery { box((before, 0, 0), (1, 1, 1), Rock()) }
+--- right
+=== scenery_t_in_at T
+fn f() -> float = sin(t)
+scenery { box((f() at 1s, 0, 0), (1, 1, 1), Rock()) }
+--- right
+=== scenery_at_t T
+fn f() -> float = sin(t)
+scenery { box((f() at t - 1, 0, 0), (1, 1, 1), Rock()) }
+--- 2:23: scenery stands still for the whole shot, and this leans on t. What moves belongs in world; one moment is chosen with: ... at 0s
+=== paint_writes T
+var hits = 0
+material Lamp 9 { ink = grass; paint = { hits += 1; return grass.lit } }
+--- 1:1: a film keeps nothing from one frame to the next. For the whole film write let; for one frame a dial, set by the shots; inside a function var is fine
+=== paint_random_list T
+let xs = [1, 2, 3]
+material Lamp 9 { ink = grass; paint = grass.lit * xs[int(spot.p.x)] }
+world { box((0, 0, 0), (1, 1, 1), Lamp()) }
+--- right
+=== paint_grows T
+fn f(x: float) -> colour { var xs = [1.0]; xs += [x]; return grass.lit * xs[1] }
+material Lamp 9 { ink = grass; paint = f(spot.p.x) }
+world { box((0, 0, 0), (1, 1, 1), Lamp()) }
+--- 1:28: the paint of Lamp calls f. All of this runs on the graphics chip, once for every stroke or pixel, and there it cannot be that a list is kept whose length is not known beforehand, or is more than 64. Work it out before: let x = ... at the top of the file
+=== paint_text T
+fn f(x: float) -> colour { let s = "{x}"; return s.count > 3 ? grass.lit : grass.shade }
+material Lamp 9 { ink = grass; paint = f(spot.p.x) }
+world { box((0, 0, 0), (1, 1, 1), Lamp()) }
+--- 1:37: the paint of Lamp calls f. All of this runs on the graphics chip, once for every stroke or pixel, and there it cannot be that a text is used. Work it out before: let x = ... at the top of the file
+=== paint_recursion T
+fn f(n: int) -> float = n < 1 ? 1 : f(n - 1) * .5
+material Lamp 9 { ink = grass; paint = grass.lit * f(3) }
+world { box((0, 0, 0), (1, 1, 1), Lamp()) }
+--- 1:4: the paint of Lamp runs on the graphics chip, once for every stroke or pixel, and there f cannot call itself. Use a loop
+=== paint_print T
+fn f() -> colour { print("x"); return grass.lit }
+material Lamp 9 { ink = grass; paint = f() }
+world { box((0, 0, 0), (1, 1, 1), Lamp()) }
+--- 1:20: the paint of Lamp calls f. All of this runs on the graphics chip, once for every stroke or pixel, and there it cannot be that something is printed. Work it out before: let x = ... at the top of the file
+=== paint_fn_value T
+fn half(x: float) -> float = x * .5
+fn twice(f: fn(float) -> float, x: float) -> float = f(f(x))
+material Lamp 9 { ink = grass; paint = grass.lit * twice(half, 1) }
+world { box((0, 0, 0), (1, 1, 1), Lamp()) }
+--- right
+=== paint_long_double T
+material Lamp 9 { ink = grass; paint = grass.lit * float(int(spot.p.x * 100)) }
+world { box((0, 0, 0), (1, 1, 1), Lamp()) }
+--- right
+=== read_file T
+let a = read("x.txt")
+--- 1:9: nothing here is called read. Do you mean turned?
+=== clock_in_film T
+let a = clock()
+--- 1:9: nothing here is called clock. Do you mean Rock?
+=== use_system_in_film T
+use system
+let a = 3
+--- 1:1: use system is for programs that draw no film, and here is one (p.onda:-9): leave it out
+=== export_in_film T
+export fn f() -> int = 3
+--- 1:8: export is for libraries, and here is the film itself: all its files see each other without a word
+=== c_fn_in_film T
+extern fn getpid() -> int
+let a = getpid()
+--- 1:8: extern is only for files that say `use system`; a film has nothing outside itself
+=== long_neg_var S
+var a: long = -1
+export fn go() { a += 1; print("{a}") }
+--- right
+=== long_neg_let S
+let a: long = -1
+export fn go() { print("{a}") }
+--- right
+=== long_sum_var S
+var a: long = 1 << 40
+var b: long = 3 + 4
+export fn go() { a += 1; b += 1; print("{a} {b}") }
+--- right
+=== int_neg_var S
+var a = -1
+export fn go() { a += 1; print("{a}") }
+--- right
+=== float_neg_var S
+var a = -1.5
+export fn go() { a += 1; print("{a}") }
+--- right
+=== long_neg_list S
+let a: [long] = [-1, 2, -3]
+export fn go() { print("{a[0]} {a[2]}") }
+--- right
+=== long_neg_field S
+struct A { x: long; y: int }
+let a = A(-1, -2)
+var b = A(-1, -2)
+export fn go() { b.x += 1; print("{a.x} {b.x}") }
+--- right
+=== long_fn_var S
+fn f() -> long = 5
+var a: long = f()
+export fn go() { a += 1; print("{a}") }
+--- right
+=== sin_var S
+var a = sin(1)
+export fn go() { a += 1; print("{a}") }
+--- right
+=== text_var S
+let n = 3
+var a = "x{n}"
+export fn go() { a += "y"; print(a) }
+--- right
+=== order_grow_num S
+var xs = [1, 2]
+fn f() -> int { print("f"); return 1 }
+export fn go() { let i = xs.count; xs[i] += f() }
+--- right
+=== order_set_num S
+var xs = [1, 2]
+fn f() -> int { print("f"); return 1 }
+export fn go() { let i = xs.count; xs[i] = f() }
+--- right
+=== order_grow_field S
+struct A { n: int; ys: [int] }
+fn f() -> int { print("f"); return 1 }
+export fn go() { var xs = [A(1, [2])]; let i = xs.count; xs[i].n += f() }
+--- right
+=== order_grow_list S
+struct A { n: int; ys: [int] }
+fn f() -> [int] { print("f"); return [1] }
+export fn go() { var xs = [A(1, [2])]; let i = xs.count; xs[i].ys += f() }
+--- right
+=== order_grow_text S
+fn f() -> text { print("f"); return "a" }
+export fn go() { var xs = ["a"]; let i = xs.count; xs[i] += f() }
+--- right
+=== grow_changed_top S
+var xs = [1, 2, 3, 4]
+fn f() -> int { xs = []; return 1 }
+export fn go() { xs[1] += f(); print("{xs.count}") }
+--- 3:18: while xs[1] is in use here, f changes it (p.onda:2). Copy it first: let c = xs[1]
+=== set_changed_top S
+var xs = [1, 2, 3, 4]
+fn f() -> int { xs = []; return 1 }
+export fn go() { xs[1] = f(); print("{xs.count}") }
+--- right
+=== grow_grown_top S
+var xs = [1, 2, 3, 4]
+fn f() -> int { for i in 0..100000 { xs += [i] } return 1 }
+export fn go() { xs[1] += f(); print("{xs[1]}") }
+--- 3:18: while xs[1] is in use here, f changes it (p.onda:2). Copy it first: let c = xs[1]
+=== set_grown_top S
+var xs = [1, 2, 3, 4]
+fn f() -> int { for i in 0..100000 { xs += [i] } return 1 }
+export fn go() { xs[1] = f(); print("{xs[1]}") }
+--- right
+=== grow_nested_changed S
+var xs = [[1, 2], [3, 4]]
+fn f() -> int { xs[0] = [9]; return 1 }
+export fn go() { xs[0][1] += f(); print("{xs[0].count}") }
+--- 3:18: while xs[0][1] is in use here, f changes it (p.onda:2). Copy it first: let c = xs[0][1]
+=== set_nested_changed S
+var xs = [[1, 2], [3, 4]]
+fn f() -> int { xs[0] = [9]; return 1 }
+export fn go() { xs[0][1] = f(); print("{xs[0].count}") }
+--- right
+=== grow_nested_field S
+struct A { n: int; ys: [int] }
+var xs = [A(1, [2]), A(3, [4])]
+fn f() -> int { xs = [A(5, [6])]; return 1 }
+export fn go() { xs[1].n += f(); print("{xs.count}") }
+--- 4:18: while xs[1].n is in use here, f changes it (p.onda:3). Copy it first: let c = xs[1].n
+=== grow_nested_list S
+struct A { n: int; ys: [int] }
+var xs = [A(1, [2]), A(3, [4])]
+fn f() -> [int] { xs = [A(5, [6])]; return [1] }
+export fn go() { xs[1].ys += f(); print("{xs.count}") }
+--- 4:18: while xs[1].ys is in use here, f changes it (p.onda:3). Copy it first: let c = xs[1].ys
+=== grow_text_top S
+var s = "abc"
+fn f() -> text { s = "a longer text than it was before, by far"; return "x" }
+export fn go() { s += f(); print(s) }
+--- 3:18: while s is in use here, f changes it (p.onda:2). Copy it first: let c = s
+=== grow_text_hole S
+var s = "abc"
+fn f() -> text { s = "a longer text than it was before, by far"; return "x" }
+export fn go() { s += "{s} {f()} {s}"; print(s) }
+--- 3:18: while s is in use here, f changes it (p.onda:2). Copy it first: let c = s
+=== grow_table S
+var m: [text: int] = ["a": 1]
+fn f() -> int { for i in 0..1000 { m["{i}"] = i } return 1 }
+export fn go() { m["a"] += f(); print("{m["a"]} {m.count}") }
+--- 1:26: a table begins empty, with [:], and is filled after that: m["a"] = 1
+=== set_table_new S
+var m: [text: int] = ["a": 1]
+fn f() -> int { for i in 0..1000 { m["{i}"] = i } return 1 }
+export fn go() { m["b"] = f(); print("{m["b"]} {m.count}") }
+--- 1:26: a table begins empty, with [:], and is filled after that: m["a"] = 1
+=== vec_part_grow S
+var ps: [vec3] = [(1, 2, 3)]
+fn f() -> float { ps = []; return 1 }
+export fn go() { ps[0].x += f(); print("{ps.count}") }
+--- 3:18: while ps[0].x is in use here, f changes it (p.onda:2). Copy it first: let c = ps[0].x
+=== choice_views S
+var xs = [[1, 2], [3]]
+fn f() -> bool { xs = []; return true }
+fn show(a: [int], b: bool) { print("{a.count} {a[0]}") }
+export fn go() { show(xs[0], f()) }
+--- 4:18: while xs[0] is in use here, f changes it (p.onda:2). Copy it first: let c = xs[0]
+=== in_after_change S
+var xs = [1, 2, 3]
+fn f() -> int { xs = []; return 2 }
+export fn go() { print("{f() in xs} {xs.count}") }
+--- right
+=== eq_text_change S
+var s = "abc"
+fn f() -> text { s = "a longer text than it was before, by far"; return "abc" }
+export fn go() { print("{s == f()}") }
+--- 3:26: while s is in use here, f changes it (p.onda:2). Copy it first: let c = s
+=== join_change S
+var xs = ["a", "b"]
+fn f() -> text { xs = []; return "-" }
+export fn go() { print(join(xs, f())) }
+--- 3:24: while xs is in use here, f changes it (p.onda:2). Copy it first: let c = xs
+=== plus_change S
+var xs = [1, 2]
+fn f() -> [int] { xs = []; return [3] }
+export fn go() { let ys = xs + f(); print("{ys.count}") }
+--- 3:27: while xs is in use here, f changes it (p.onda:2). Copy it first: let c = xs
+=== slice_change S
+var xs = [1, 2, 3, 4]
+fn f() -> int { xs = [7]; return 1 }
+export fn go() { let ys = xs[0..f()]; print("{ys.count} {ys[0]}") }
+--- 3:27: while xs is in use here, f changes it (p.onda:2). Copy it first: let c = xs
+=== struct_make_change S
+struct A { a: [int]; b: int }
+var xs = [1, 2, 3, 4]
+fn f() -> int { xs = [7]; return 1 }
+export fn go() { let y = A(xs, f()); print("{y.a.count} {y.b}") }
+--- 4:26: while xs is in use here, f changes it (p.onda:3). Copy it first: let c = xs
+=== each_change S
+var xs = [1, 2, 3, 4]
+fn f(i: int) -> int { xs += [i]; return i }
+export fn go() { let ys = [f(x) for x in xs]; print("{ys.count} {xs.count}") }
+--- right
+=== return_top_view S
+var xs = [1, 2, 3, 4]
+fn f() -> [int] = xs
+export fn go() { let ys = f(); xs = []; print("{ys.count}"); for x in f() { xs += [x] } print("{xs.count}") }
+--- right
+=== order_plus S
+var n = 1
+fn f() -> int { n = 10; return 1 }
+export fn go() { print("{n + f()}") }
+--- right
+=== order_plus3 S
+var n = 1
+fn f() -> int { n = 10; return 1 }
+export fn go() { print("{n * 2 + f() + n}") }
+--- right
+=== order_args S
+var n = 1
+fn f() -> int { n += 1; return n }
+fn g(a, b, c: int) -> int = a * 100 + b * 10 + c
+export fn go() { print("{g(f(), f(), f())} {g(n, f(), n)}") }
+--- right
+=== order_grow_var S
+var n = 1
+fn f() -> int { n = 10; return 1 }
+export fn go() { n += f(); print("{n}") }
+--- 3:18: while n is in use here, f changes it (p.onda:2). Copy it first: let c = n
+=== order_vec S
+var n = 1.0
+fn f() -> float { n += 1; return n }
+export fn go() { let v = (f(), f(), f()); print("{v}"); let w = (n, f(), n); print("{w}") }
+--- right
+=== order_list S
+var n = 1
+fn f() -> int { n += 1; return n }
+export fn go() { let v = [f(), n, f()]; print("{v[0]} {v[1]} {v[2]}") }
+--- right
+=== order_struct S
+struct A { x, y, z: int }
+var n = 1
+fn f() -> int { n += 1; return n }
+export fn go() { let v = A(f(), n, f()); print("{v.x} {v.y} {v.z}"); let w = A(z: f(), y: n, x: f()); print("{w.x} {w.y} {w.z}") }
+--- right
+=== order_text S
+var n = 1
+fn f() -> int { n += 1; return n }
+export fn go() { print("{f()} {n} {f()}") }
+--- right
+=== order_index S
+var n = 0
+let xs = [1, 2, 3, 4, 5]
+fn f() -> int { n += 1; return n }
+export fn go() { print("{xs[n] + xs[f()] + xs[n] * 10}") }
+--- right
+=== order_compare S
+var n = 1
+fn f() -> int { n = 10; return 5 }
+export fn go() { print("{n < f()} {n == f()} {n in f()..20}") }
+--- right
+=== order_minmax S
+var n = 1
+fn f() -> int { n += 5; return 3 }
+export fn go() { print("{max(n, f())} {min(n, f(), n)} {clamp(n, f(), n)}") }
+--- right
+=== order_local S
+fn up(var x: int) -> int { x += 1; return x }
+export fn go() { var a = 1; print("{a + up(&a)}"); print("{up(&a) * 10 + up(&a)}") }
+--- right
+=== order_local2 S
+fn up(var x: int) -> int { x += 1; return x }
+fn g(a, b: int) -> int = a * 10 + b
+export fn go() { var a = 1; print("{g(a, up(&a))}") }
+--- right
+=== order_grow_local S
+fn up(var x: int) -> int { x += 1; return x }
+export fn go() { var a = 1; a += up(&a); print("{a}") }
+--- 2:29: what stands behind += changes a, too. Work it out before: let c = ...; a += c
+=== order_float S
+var n = 1.0
+fn f() -> float { n = 10; return 1 }
+export fn go() { print("{n + f()} {n * f() - n}"); n = 1; print("{mix(n, f(), n)}") }
+--- right
+=== order_colour F
+film "A" { }
+ink grass
+look day {
+  grass .5 .7 .3 | .3 .5 .3 | .1 .2 .4
+  sky 1 .9 .6 | 1 .8 .6 | .9 .8 .7 | .6 .8 .9 | .3 .7 .9 | .2 .5 .9 | .1 .4 .8
+  sun 1 1 .8; haze .6 .7 .9; under .9 .4 .2
+}
+fn up(var x: float) -> float { x += .1; return x }
+world { var a = .1; let c = rgb(a, up(&a), a); line((0, 0, 0), (0, 1, 0), .1, c) }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- right
+=== loop_over_changed_local S
+export fn go() { var xs = [1, 2, 3]; for x in xs { xs += [x] } print("{xs.count}") }
+--- right
+=== loop_over_field_changed S
+struct A { ys: [int] }
+export fn go() { var a = A([1, 2, 3]); for y in a.ys { a = A([]); print("{y}") } print("{a.ys.count}") }
+--- right
+=== loop_over_nested_replaced S
+export fn go() { var xs = [[1, 2], [3]]; for x in xs { for y in x { xs = []; print("{y}") } } print("{xs.count}") }
+--- right
+=== loop_over_table_changed S
+export fn go() { var m: [text: int] = [:]; m["a"] = 1; m["b"] = 2; for v, k in m { m["{k}x"] = v; print("{k}") } print("{m.count}") }
+--- right
+=== loop_over_text_changed S
+export fn go() { var s = "abc"; for i in 0..s.count { s += "x" } print(s) }
+--- right
+=== maybe_else_used S
+fn find(xs: [text], x: text) -> int? { for y, i in xs { if y == x { return i } } return none }
+export fn go() { let i = find(["a", "b"], "b") else { stop("no") }; print("{i}") }
+--- 1:89: none says why there is no value: none("too small")
+=== maybe_unused S
+fn find(x: int) -> int? { if x > 0 { return x } return none }
+export fn go() { let i = find(1); print("{i}") }
+--- 1:56: none says why there is no value: none("too small")
+--- 2:18: this can fail. Say what happens then: ... = ... else why { ... }
+=== maybe_added S
+fn find(x: int) -> int? { if x > 0 { return x } return none }
+export fn go() { print("{find(1) + 1}") }
+--- 1:56: none says why there is no value: none("too small")
+--- 2:26: this can fail. Take it apart first: let x = ... else why { ... }
+=== maybe_else_falls_through S
+fn find(x: int) -> int? { if x > 0 { return x } return none }
+export fn go() { let i = find(1) else { print("no") }; print("{i}") }
+--- 1:56: none says why there is no value: none("too small")
+--- 2:18: without a value it cannot go on here: the block after else must end with return, break, continue or stop(...)
+=== maybe_none_everywhere S
+export fn go() { let i = none; print("x") }
+--- 1:26: none says why there is no value: none("too small")
+=== maybe_list_of S
+fn find(x: int) -> int? { if x > 0 { return x } return none }
+export fn go() { let xs = [find(1)]; print("{xs.count}") }
+--- 1:56: none says why there is no value: none("too small")
+--- 2:27: this can fail. Say what happens then: ... = ... else why { ... }
+=== maybe_param S
+fn f(x: int?) -> int { return x else 3 }
+export fn go() { print("{f(3)}") }
+--- 1:33: else follows the { } of an if, or a value that may fail: let x = f() else { return }
+=== maybe_text_view S
+var names = ["abcdefghijklmnopqrstuvwxyz", "b"]
+fn first() -> text? { if names.count > 0 { return names[0] } return none }
+export fn go() { let n = first() else { return }; names = []; print(n) }
+--- 2:69: none says why there is no value: none("too small")
+=== maybe_table_view S
+var m: [text: [int]] = [:]
+export fn go() { m["a"] = [1, 2, 3]; let v = m["a"] else { return }; m["a"] = []; print("{v.count} {v[0]}") }
+--- right
+=== maybe_table_view2 S
+export fn go() { var m: [text: text] = [:]; m["a"] = "abcdefghijklmnopqrstuvwxyz"; let v = m["a"] else { return }; for i in 0..100 { m["{i}"] = "z" } m["a"] = "q"; print(v) }
+--- right
+=== table_value_grow S
+export fn go() { var m: [text: int] = [:]; m["a"] += 1; print("{m.count}") }
+--- 1:44: it may not be there yet: let old = m[..] else { ... }, then set it
+=== table_key_kind S
+export fn go() { var m: [text: int] = [:]; m[3] = 1; print("{m.count}") }
+--- 1:46: the key wants a text, and this is a whole number (int)
+=== return_param_list S
+fn same(xs: [int]) -> [int] = xs
+export fn go() { var a = [1, 2]; var b = same(a); b += [3]; a[0] = 9; print("{a.count} {b.count} {b[0]}") }
+--- right
+=== return_param_text S
+fn same(s: text) -> text = s
+export fn go() { var a = "ab"; var b = same(a); b += "c"; a += "d"; print("{a} {b}") }
+--- right
+=== return_part_of_param S
+struct A { ys: [int]; s: text }
+fn part(a: A) -> [int] = a.ys
+export fn go() { var a = A([1, 2], "x"); let b = part(a); a.ys[0] = 5; a.ys += [7, 8, 9, 10, 11]; print("{b[0]} {b.count}") }
+--- right
+=== return_var_param S
+fn both(var xs: [int]) -> [int] { xs += [1]; return xs }
+export fn go() { var a = [0]; let b = both(&a); a[0] = 9; print("{a[0]} {b[0]} {b.count}") }
+--- right
+=== swap_in_list S
+export fn go() { var xs = [[1], [2, 3]]; let a = xs[0]; xs[0] = xs[1]; xs[1] = a; print("{xs[0].count} {xs[1].count}") }
+--- right
+=== assign_from_itself S
+export fn go() { var xs = [[1], [2, 3]]; xs = [xs[1], xs[0], xs[1]]; print("{xs.count} {xs[0].count} {xs[2].count}") }
+--- right
+=== assign_part_from_whole S
+struct A { ys: [int] }
+export fn go() { var xs = [A([1]), A([2, 3])]; xs[0].ys = xs[1].ys; xs[1].ys[0] = 7; print("{xs[0].ys[0]}") }
+--- right
+=== assign_choice_self S
+export fn go() { var xs = [1, 2]; let ys = [3]; for i in 0..2 { xs = i == 0 ? xs : ys } print("{xs[0]}") }
+--- right
+=== early_return_frees S
+fn f(n: int) -> [int] { let a = [n, n]; for x in a { if x > 2 { return a } let b = [x]; if b[0] > 1 { return b } } return [] }
+export fn go() { print("{f(3).count} {f(2).count} {f(1).count}") }
+--- right
+=== break_frees S
+export fn go() { var n = 0; while true { let s = "abc{n}"; n += 1; if n > 3 { print(s); break } if n == 2 { continue } } print("{n}") }
+--- right
+=== view_of_call S
+fn make() -> [[int]] = [[1, 2], [3]]
+export fn go() { let a = make()[0]; print("{a.count}"); for x in make()[0] { print("{x}") } print("{make()[1][0]}") }
+--- right
+=== view_of_call_field S
+struct A { ys: [int]; s: text }
+fn make() -> A = A([1, 2], "hello")
+export fn go() { print(make().s); print("{make().ys.count}"); let q = make().s[0..2]; print(q) }
+--- right
+=== fn_value_field S
+struct A { f: fn(int) -> int }
+fn half(x: int) -> int = div(x, 2)
+export fn go() { let a = A(half); print("{a.f(8)}") }
+--- 1:12: a field cannot be fn(int) -> int
+--- 3:28: half is a function: call it with ( )
+--- 3:43: there are no methods: write f(value, ...)
+=== fn_value_var S
+fn half(x: int) -> int = div(x, 2)
+fn same(x: int) -> int = x
+export fn go() { var f = half; f = same; print("{f(8)}") }
+--- 3:26: half is a function: call it with ( )
+--- 3:36: same is a function: call it with ( )
+=== fn_value_list S
+fn half(x: int) -> int = div(x, 2)
+export fn go() { let fs = [half]; print("{fs[0](8)}") }
+--- 2:28: half is a function: call it with ( )
+=== big_struct_copy S
+struct B { ys: [int]; m: [text: int] }
+export fn go() { var a = B([1], [:]); a.m["x"] = 1; var b = a; b.m["y"] = 2; b.ys += [2]; print("{a.m.count} {b.m.count} {a.ys.count} {b.ys.count}") }
+--- right
+=== text_bytes S
+export fn go() { let s = "aé"; print("{s.count} {s[1]} {s[0..1]}") }
+--- right
+=== byte_wrap_2 S
+export fn go() { let b: byte = 300; print("{b}") }
+--- 1:32: b wants a byte, 0 to 255, and this is a whole number (int) that does not fit
+=== byte_of_int S
+export fn go() { let n = 300; let b: byte = n; print("{b}") }
+--- 1:45: b wants a byte, 0 to 255, and this is a whole number (int): write byte(...)
+=== short_neg S
+export fn go() { let b: short = -1; print("{b}") }
+--- 1:33: b wants a short, 0 to 65535, and this is a whole number (int) that does not fit
+=== int_from_long S
+export fn go() { let n: long = 5; let b: int = n; print("{b}") }
+--- 1:48: b wants a whole number (int), and this is long: write int(...)
+=== mix_int_long S
+export fn go() { let n: long = 1 << 40; let k = 3; print("{n + k} {k * n} {n > k}") }
+--- right
+=== mix_long_float S
+export fn go() { let n: long = 1 << 40; let f = n * .5; print("{f}") }
+--- right
+=== div_zero_run S
+export fn go() { var n = 0; print("{div(5, n)}") }
+--- right
+=== mod_zero_run S
+export fn go() { var n = 0; print("{5 % n}") }
+--- right
+=== div_min S
+var n = -2147483648
+export fn go() { print("{div(n, -1)} {n % -1} {abs(n)} {-n}") }
+--- right
+=== lit_arg S
+var xs = [1, 2]
+fn f(a: [[int]]) { xs = [9]; print("{a[0][0]} {a[0].count}") }
+export fn go() { f([xs, xs]) }
+--- right
+=== lit_loop_top S
+var xs = [1, 2]
+export fn go() { for q in [xs, xs] { xs = [9]; print("{q[0]} {q.count}") } }
+--- right
+=== lit_loop_local S
+export fn go() { var xs = [1, 2]; for q in [xs, xs] { xs = [9]; print("{q[0]} {q.count}") } }
+--- right
+=== lit_loop_local_call S
+fn clear(var a: [int]) { a = [] }
+export fn go() { var xs = [1, 2]; for q in [xs, xs] { clear(&xs); print("{q[0]} {q.count}") } }
+--- right
+=== lit_arg_lend S
+fn f(a: [[int]], var b: [int]) { b = []; print("{a[0][0]} {a[0].count}") }
+export fn go() { var xs = [1, 2]; f([xs], &xs) }
+--- right
+=== lit_struct_arg S
+struct A { ys: [int]; n: int }
+var xs = [1, 2]
+fn f(a: A) { xs = [9]; print("{a.ys[0]} {a.ys.count}") }
+export fn go() { f(A(xs, 1)) }
+--- right
+=== lit_struct_arg_lend S
+struct A { ys: [int]; n: int }
+fn f(a: A, var b: [int]) { b = []; print("{a.ys[0]} {a.ys.count}") }
+export fn go() { var xs = [1, 2]; f(A(xs, 1), &xs) }
+--- right
+=== lit_texts_arg S
+var s = "abcdefghijklmnopqrstuvwxyz"
+fn f(a: [text]) { s = "q"; print(a[0]) }
+export fn go() { f([s, "x"]) }
+--- right
+=== lit_texts_loop S
+export fn go() { var s = "abcdefghijklmnopqrstuvwxyz"; for q in [s, "x"] { s = "{s}!"; print(q) } }
+--- right
+=== lit_texts_loop_grow S
+export fn go() { var s = "abcdefghijklmnopqrstuvwxyz"; for q in [s, "x"] { s += "0123456789012345678901234567890123456789"; print(q) } }
+--- right
+=== lit_nested S
+var xs = [[1, 2], [3]]
+fn f(a: [[int]]) { xs[0] = []; print("{a[0][0]} {a[0].count}") }
+export fn go() { f([xs[0], xs[1]]) }
+--- right
+=== lit_structs S
+struct A { ys: [int]; n: int }
+var a = A([1, 2], 3)
+fn f(b: [A]) { a = A([], 0); print("{b[0].ys[0]} {b[0].n}") }
+export fn go() { f([a, a]) }
+--- right
+=== lit_choice S
+var xs = [1, 2]
+fn f(a: [int]) { xs = [9, 9, 9]; print("{a[0]} {a.count}") }
+export fn go() { let n = 3; f(n > 2 ? xs : [5]) }
+--- 3:29: while xs is in use here, f changes it (p.onda:2). Copy it first: let c = xs
+=== lit_plus S
+var xs = [[1, 2]]
+fn f(a: [[int]]) { xs = []; print("{a[0][0]} {a.count}") }
+export fn go() { f(xs + xs) }
+--- right
+=== lit_plus_loop S
+export fn go() { var xs = [[1, 2]]; for q in xs + xs { xs = []; print("{q[0]}") } }
+--- right
+=== lit_each S
+var xs = [1, 2]
+fn f(a: [[int]]) { xs = [9]; print("{a[0][0]} {a[0].count}") }
+export fn go() { f([xs for i in 0..2]) }
+--- right
+=== lit_each_loop S
+export fn go() { var xs = [1, 2]; for q in [xs for i in 0..2] { xs = [9]; print("{q[0]} {q.count}") } }
+--- right
+=== lit_let S
+export fn go() { var xs = [1, 2]; let a = [xs, xs]; xs = [9]; print("{a[0][0]} {a[0].count}") }
+--- right
+=== lit_deep S
+var xs = [1, 2]
+struct A { ys: [[int]] }
+fn f(a: [A]) { xs = [9]; print("{a[0].ys[0][0]}") }
+export fn go() { f([A([xs])]) }
+--- right
+=== lit_in S
+var s = "abcdefghijklmnopqrstuvwxyz"
+fn g() -> text { s = "q"; return "x" }
+export fn go() { print("{g() in [s, s]} {s in [g(), "q"]}") }
+--- 3:42: while s is in use here, g changes it (p.onda:2). Copy it first: let c = s
+=== lit_index S
+var xs = [1, 2]
+fn g() -> int { xs = [7]; return 0 }
+export fn go() { print("{[xs, xs][g()][0]}"); let q = [xs, xs][g()]; print("{q.count}") }
+--- right
+=== lit_table_loop S
+export fn go() { var m: [text: [int]] = [:]; m["a"] = [1, 2]; for v, k in m { for q in [v, v] { m["a"] = []; print("{k} {q[0]}") } } }
+--- right
+=== lit_join S
+var s = "abcdefghijklmnopqrstuvwxyz"
+fn g() -> text { s = "q"; return "-" }
+export fn go() { print(join([s, s], g())) }
+--- right
+=== lit_return S
+var xs = [1, 2]
+fn f() -> [[int]] { return [xs, xs] }
+export fn go() { let a = f(); xs = [9]; print("{a[0][0]} {a[0].count}") }
+--- right
+=== lit_pass S
+var xs = [1, 2]
+pass p[i](a: [[int]]) -> int on cores = a[i][0]
+export fn go() { let r = p[2]([xs, xs]); print("{r[0]} {r[1]}") }
+--- right
+=== lit_grow S
+export fn go() { var xs = [[1, 2]]; xs += [xs[0], xs[0]]; print("{xs.count} {xs[2][1]}") }
+--- right
+=== lit_film F
+film "A" { }
+ink grass
+look day {
+  grass .5 .7 .3 | .3 .5 .3 | .1 .2 .4
+  sky 1 .9 .6 | 1 .8 .6 | .9 .8 .7 | .6 .8 .9 | .3 .7 .9 | .2 .5 .9 | .1 .4 .8
+  sun 1 1 .8; haze .6 .7 .9; under .9 .4 .2
+}
+world { var ps = [(0, 0, 0), (1, 1, 1)]; for q in [ps, ps] { ps = [(2, 2, 2)]; line(q[0], q[1], .1, grass.lit) } }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- right
+=== part_choice F
+film "A" { }
+ink grass, stone
+look day {
+  grass .5 .7 .3 | .3 .5 .3 | .1 .2 .4
+  stone .8 .7 .5 | .5 .4 .4 | .3 .2 .4
+  sky 1 .9 .6 | 1 .8 .6 | .9 .8 .7 | .6 .8 .9 | .3 .7 .9 | .2 .5 .9 | .1 .4 .8
+  sun 1 1 .8; haze .6 .7 .9; under .9 .4 .2
+}
+material Rock 3 { ink = stone; traits = [.soft] }
+material Lamp 9 (power: float = 1) { ink = grass; paint = grass.lit * power }
+world { let m = t > 1 ? Lamp : Rock; box((0, 0, 0), (1, 1, 1), Part(material: m)) }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 11:25: Lamp has values of its own, so a part of it is made with them: Lamp(power, id: ...)
+=== part_direct F
+film "A" { }
+ink grass, stone
+look day {
+  grass .5 .7 .3 | .3 .5 .3 | .1 .2 .4
+  stone .8 .7 .5 | .5 .4 .4 | .3 .2 .4
+  sky 1 .9 .6 | 1 .8 .6 | .9 .8 .7 | .6 .8 .9 | .3 .7 .9 | .2 .5 .9 | .1 .4 .8
+  sun 1 1 .8; haze .6 .7 .9; under .9 .4 .2
+}
+material Lamp 9 (power: float = 1) { ink = grass; paint = grass.lit * power }
+world { box((0, 0, 0), (1, 1, 1), Part(material: Lamp)) }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 10:50: Lamp has values of its own, so a part of it is made with them: Lamp(power, id: ...)
+=== shot_nan F
+film "A" { }
+ink grass
+look day {
+  grass .5 .7 .3 | .3 .5 .3 | .1 .2 .4
+  sky 1 .9 .6 | 1 .8 .6 | .9 .8 .7 | .6 .8 .9 | .3 .7 .9 | .2 .5 .9 | .1 .4 .8
+  sun 1 1 .8; haze .6 .7 .9; under .9 .4 .2
+}
+shot "One" (1e38 * 10 - 1e38 * 10) { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "Two" 1e30s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "Three" .001s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 8:12: a shot lasts at least one frame, and there are 24 in a second: 4s, 8beats, 50frames
+--- (the same in line 10)
+--- 9:12: a shot lasts a day at most: 86400s
+=== maybe_text_view_2 S
+var names = ["abcdefghijklmnopqrstuvwxyz", "b"]
+fn first() -> text? { if names.count > 0 { return names[0] } return none("empty") }
+export fn go() { let n = first() else { return }; names = []; print(n) }
+--- right
+=== maybe_list_view S
+var xs = [[1, 2], [3]]
+fn first() -> [int]? { if xs.count > 0 { return xs[0] } return none("empty") }
+export fn go() { let n = first() else { return }; xs[0] = []; xs = []; print("{n[1]} {n.count}") }
+--- right
+=== maybe_struct_view S
+struct A { ys: [int]; s: text }
+var a = A([1, 2], "hello hello hello hello hello")
+fn first(ok: bool) -> A? { if ok { return a } return none("no") }
+export fn go() { let n = first(true) else { return }; a = A([], ""); print("{n.ys.count} {n.s}"); let m = first(false) else why { print(why); return }; print(m.s) }
+--- right
+=== maybe_else_value S
+fn first(ok: bool) -> [int]? { if ok { return [1, 2] } return none("no") }
+export fn go() { for i in 0..3 { let n = first(i == 1) else why { print("{i} {why}"); continue }; print("{i} {n.count}") } }
+--- right
+=== maybe_param_view S
+fn first(xs: [[int]]) -> [int]? { if xs.count > 0 { return xs[0] } return none("empty") }
+export fn go() { var xs = [[1, 2], [3]]; let n = first(xs) else { return }; xs = []; print("{n[1]}") }
+--- right
+=== maybe_param_view_loop S
+fn first(xs: [[int]]) -> [int]? { if xs.count > 0 { return xs[0] } return none("empty") }
+export fn go() { var xs = [[1, 2], [3]]; for i in 0..5 { let n = first(xs) else { print("none"); break }; xs = xs[1..xs.count]; print("{n[0]}") } }
+--- right
+=== fixed_two_places S
+fn swap(var a, b: int) { let c = a; a = b; b = c }
+export fn go() { var xs: [int; 3] = [1, 2, 3]; swap(&xs[0], &xs[2]); print("{xs[0]} {xs[2]}") }
+--- right
+=== fixed_same_place S
+fn swap(var a, b: int) { let c = a; a = b; b = c }
+export fn go() { var xs: [int; 3] = [1, 2, 3]; swap(&xs[1], &xs[1]); print("{xs[0]} {xs[2]}") }
+--- 2:48: one call uses xs[1] and changes xs[1]: that may be the same place. Copy one first: let c = ...
+=== fixed_open_places S
+fn swap(var a, b: int) { let c = a; a = b; b = c }
+export fn go() { var xs: [int; 3] = [1, 2, 3]; var i = 1; swap(&xs[i], &xs[2]); print("{xs[0]} {xs[2]}") }
+--- 2:59: one call uses xs[i] and changes xs[2]: that may be the same place. Copy one first: let c = ...
+=== fixed_copy S
+export fn go() { var xs: [int; 3] = [1, 2, 3]; let ys = xs; xs[0] = 9; print("{ys[0]} {xs[0]}") }
+--- right
+=== fixed_of_lists S
+export fn go() { var xs: [[int]; 2] = [[1], [2, 3]]; let ys = xs; xs[0] = [7, 8]; xs[1] += [4]; print("{ys[0].count} {ys[1].count} {xs[0].count} {xs[1].count}") }
+--- right
+=== fixed_param_change S
+var xs: [[int]; 2] = [[1], [2, 3]]
+fn f(a: [[int]; 2]) { xs[0] = [7, 8, 9]; print("{a[0].count}") }
+export fn go() { f(xs) }
+--- 3:18: while xs is in use here, f changes it (p.onda:2). Copy it first: let c = xs
+=== fixed_loop S
+export fn go() { var xs: [[int]; 2] = [[1], [2, 3]]; for x in xs { xs[1] = []; print("{x.count}") } }
+--- right
+=== fixed_index_out S
+export fn go() { let xs: [int; 3] = [1, 2, 3]; print("{xs[3]}") }
+--- 1:56: there is no [3]: the list has 3, counted from 0
+=== fixed_too_few S
+export fn go() { let xs: [int; 3] = [1, 2]; print("{xs[0]}") }
+--- 1:37: xs wants a list [int; 3], and this is a list [int; 2]
+=== fixed_grow S
+export fn go() { var xs: [int; 3] = [1, 2, 3]; xs += [4]; print("{xs[0]}") }
+--- 1:48: this gives a list [int], and a list [int; 3] stands there
+=== fixed_struct_field S
+struct A { ys: [[int]; 2]; n: int }
+export fn go() { var a = A([[1], [2]], 3); let b = a; a.ys[0] += [5, 6]; print("{b.ys[0].count} {a.ys[0].count}") }
+--- right
+=== table_lend_whole S
+fn add(var m: [text: [int]], k: text) { m[k] = [1, 2] }
+export fn go() { var m: [text: [int]] = [:]; add(&m, "a"); let old = m; add(&m, "b"); print("{old.count} {m.count}") }
+--- right
+=== table_loop_lend S
+fn add(var m: [text: [int]], k: text) { m["{k}x"] = [1, 2]; m[k] = [] }
+export fn go() { var m: [text: [int]] = [:]; add(&m, "a"); for v, k in m { add(&m, k); print("{k} {v.count}") } print("{m.count}") }
+--- right
+=== table_lend_and_read S
+fn add(var m: [text: [int]], v: [int]) { m["b"] = []; print("{v[0]}") }
+export fn go() { var m: [text: [int]] = [:]; m["a"] = [1]; let a = m["a"] else { return }; add(&m, a); for v in m { add(&m, v) } }
+--- right
+=== table_value_from_self S
+export fn go() { var m: [text: [int]] = [:]; m["a"] = [1, 2]; let a = m["a"] else { return }; m["b"] = a; m["a"] = a; m["c"] = a + a; print("{m.count}"); for v, k in m { print("{k} {v.count}") } }
+--- right
+=== table_key_view S
+export fn go() { var m: [text: int] = [:]; var s = "key"; m[s] = 1; s += "2"; m[s] = 2; for v, k in m { print("{k} {v}") } }
+--- right
+=== table_int_keys S
+export fn go() { var m: [int: text] = [:]; for i in 0..50 { m[i * 7 % 50] = "{i}" } print("{m.count}"); let a = m[7] else { return }; print(a) }
+--- right
+=== table_of_tables S
+export fn go() { var m: [text: [int: text]] = [:]; var one: [int: text] = [:]; one[3] = "c"; m["a"] = one; one[4] = "d"; let a = m["a"] else { return }; print("{a.count} {one.count}") }
+--- right
+=== table_struct_field S
+struct B { m: [text: int]; n: int }
+fn put(var b: B, k: text) { b.m[k] = b.n; b.n += 1 }
+export fn go() { var b = B([:], 0); put(&b, "x"); let c = b; put(&b, "y"); print("{c.m.count} {b.m.count} {c.n} {b.n}") }
+--- right
+=== lend_field_and_whole S
+struct B { m: [text: int]; n: int }
+fn put(var b: B, var n: int) { b.n = 3; n += 1 }
+export fn go() { var b = B([:], 0); put(&b, &b.n); print("{b.n}") }
+--- 3:37: one call uses b and changes b.n: that may be the same place. Copy one first: let c = ...
+=== lend_list_and_part S
+fn put(var xs: [int], var n: int) { xs = []; n += 1 }
+export fn go() { var xs = [1, 2]; put(&xs, &xs[0]); print("{xs.count}") }
+--- 2:35: one call uses xs and changes xs[0]: that may be the same place. Copy one first: let c = ...
+=== lend_loop_value S
+fn put(var xs: [int], n: int) { xs += [n] }
+export fn go() { var xs = [1, 2]; for x in xs { put(&xs, x) } print("{xs.count} {xs[3]}") }
+--- right
+=== lend_top_inside S
+var xs = [1, 2]
+fn put(var a: [int]) { xs = []; a += [1]; print("{a.count}") }
+export fn go() { put(&xs) }
+--- 3:18: xs is handed over to be changed, and put uses xs at the top, too. Let one of the two do it
+=== lend_top_part_inside S
+var xs = [[1, 2], [3]]
+fn put(var a: [int]) { xs = []; a += [1]; print("{a.count}") }
+export fn go() { put(&xs[0]) }
+--- 3:18: xs[0] is handed over to be changed, and put uses xs at the top, too. Let one of the two do it
+=== lend_nested_call S
+fn up(var a: [int]) -> int { a += [1]; return a.count }
+fn two(var a: [int], n: int) { a += [n] }
+export fn go() { var xs = [1]; let n = up(&xs); two(&xs, n); print("{xs.count} {xs[2]}") }
+--- right
+=== lend_nested_call_same S
+fn up(var a: [int]) -> int { a += [1]; return a.count }
+fn two(var a: [int], n: int) { a += [n] }
+export fn go() { var xs = [1]; two(&xs, up(&xs)); print("{xs.count}") }
+--- 3:32: one call uses xs and changes xs: that may be the same place. Copy one first: let c = ...
+=== own_field_count_set S
+struct A { count: int; lit: int }
+export fn go() { var a = A(1, 2); a.count = 5; a.count += 1; a.lit = 7; print("{a.count} {a.lit}") }
+--- right
+=== own_field_count_lend S
+struct A { count: int; ys: [int] }
+fn up(var n: int) { n += 1 }
+export fn go() { var xs = [A(1, [2])]; up(&xs[0].count); xs[0].ys[0] = 4; print("{xs[0].count} {xs[0].ys[0]}") }
+--- right
+=== handed_default S
+var top: [int] = [1, 2]
+fn clear() { top = [] }
+fn show(xs: [int], f: fn() = clear) { f(); print("{xs[0]} {xs.count}") }
+export fn go() { show(top) }
+--- 4:18: while top is in use here, clear changes it (p.onda:2). Copy it first: let c = top
+=== handed_choice S
+var top: [int] = [1, 2]
+fn clear() { top = [] }
+fn keep() { }
+fn show(xs: [int], f: fn()) { f(); print("{xs[0]} {xs.count}") }
+export fn go() { let n = 3; show(top, n > 2 ? clear : keep) }
+--- 5:29: while top is in use here, clear changes it (p.onda:2). Copy it first: let c = top
+=== handed_through_two S
+var top: [int] = [1, 2]
+fn clear() { top = [] }
+fn inner(f: fn()) { f() }
+fn show(xs: [int], f: fn()) { inner(f); print("{xs[0]} {xs.count}") }
+export fn go() { show(top, clear) }
+--- 5:18: while top is in use here, clear changes it (p.onda:2). Copy it first: let c = top
+=== handed_recursive S
+var top: [int] = [1, 2]
+fn clear() { top = [] }
+fn show(xs: [int], f: fn(), n: int) { if n > 0 { show(xs, f, n - 1); return } f(); print("{xs[0]} {xs.count}") }
+export fn go() { show(top, clear, 3) }
+--- 4:18: while top is in use here, clear changes it (p.onda:2). Copy it first: let c = top
+=== handed_in_loop S
+var top: [[int]] = [[1, 2], [3]]
+fn clear() { top = [] }
+fn all(f: fn()) { for x in top { f(); print("{x[0]} {x.count}") } }
+export fn go() { all(clear) }
+--- right
+=== handed_in_each S
+var top: [int] = [1, 2, 3]
+fn grow(x: int) -> int { top += [x]; return x }
+fn all(f: fn(int) -> int) -> int { let ys = [f(x) for x in top]; return ys.count }
+export fn go() { print("{all(grow)} {top.count}") }
+--- right
+=== handed_both S
+var top: [int] = [1, 2]
+var other: [int] = [5]
+fn a_() { top = [] }
+fn b_() { other = [] }
+fn show(xs: [int], f, g: fn()) { f(); g(); print("{xs.count}") }
+export fn go() { show([9], a_, b_); print("{top.count} {other.count}") }
+--- right
+=== handed_harmless S
+var top: [int] = [1, 2]
+var n = 0
+fn note() { n += 1 }
+fn show(xs: [int], f: fn()) { f(); print("{xs[0]} {n}") }
+export fn go() { show(top, note); show(top, note) }
+--- right
+=== handed_other_call_harmless S
+var top: [int] = [1, 2]
+fn clear() { top = [] }
+fn keep() { }
+fn run(f: fn()) { f() }
+fn show(xs: [int]) { run(keep); print("{xs[0]}") }
+export fn go() { show(top); run(clear); print("{top.count}") }
+--- right
+=== lit_deep2 S
+var xs = [1, 2]
+struct A { ys: [[int]] }
+struct B { a: A; n: int }
+fn f(b: [B]) { xs = [9]; print("{b[0].a.ys[1][0]}") }
+export fn go() { f([B(A([[7], xs]), 1)]) }
+--- right
+=== lit_choice_in S
+var xs = [1, 2]
+fn f(a: [[int]]) { xs = [9]; print("{a[0][0]}") }
+export fn go() { let n = 3; f([n > 2 ? xs : [5]]) }
+--- right
+=== lit_default_field S
+var xs = [1, 2]
+struct A { n: int; ys: [int] = xs }
+fn f(a: A) { xs = [9]; print("{a.ys[0]}") }
+export fn go() { f(A(1)) }
+--- right
+=== lit_handed S
+var xs = [1, 2]
+fn clear() { xs = [9] }
+fn f(a: [[int]], g: fn()) { g(); print("{a[0][0]}") }
+export fn go() { f([xs, xs], clear) }
+--- right
+=== lit_loop_nested S
+export fn go() { var xs = [1, 2]; for q in [[xs, xs], [xs]] { for r in q { xs = [9]; print("{r[0]} {r.count}") } } }
+--- right
+=== lit_loop_field S
+struct A { ys: [int] }
+export fn go() { var a = A([1, 2]); for q in [a.ys, a.ys] { a.ys = [9]; print("{q[0]} {q.count}") } }
+--- right
+=== lit_loop_struct S
+struct A { ys: [int] }
+export fn go() { var xs = [1, 2]; for q in [A(xs), A(xs)] { xs = [9]; print("{q.ys[0]} {q.ys.count}") } }
+--- right
+=== lit_picked S
+export fn go() { var xs = [1, 2]; var ys = [3]; let i = 1; for q in [xs, ys][i % 2] { ys = []; print("{q}") } print("{ys.count}") }
+--- right
+=== lit_picked_choice S
+var xs = [[1, 2], [3]]
+fn f(a: [int]) { xs = []; print("{a[0]}") }
+export fn go() { let n = 3; f((n > 2 ? xs : [[5]])[0]) }
+--- 3:29: while xs is in use here, f changes it (p.onda:2). Copy it first: let c = xs
+=== lit_slice S
+var xs = [[1, 2], [3]]
+fn f(a: [[int]]) { xs = []; print("{a[0][0]} {a.count}") }
+export fn go() { f([xs[0], xs[1]][0..1]) }
+--- right
+=== slice_arg S
+var xs = [[1, 2], [3]]
+fn f(a: [[int]]) { xs = []; print("{a[0][0]} {a.count}") }
+export fn go() { f(xs[0..1]) }
+--- 3:18: while xs[..] is in use here, f changes it (p.onda:2). Copy it first: let c = xs[..]
+=== slice_loop S
+export fn go() { var xs = [[1, 2], [3]]; for q in xs[0..2] { xs = []; print("{q[0]}") } }
+--- right
+=== lend_slice S
+fn put(var a: [int]) { a[0] = 9 }
+export fn go() { var xs = [1, 2, 3]; put(&xs[1..3]); print("{xs[1]} {xs.count}") }
+--- right
+=== lend_slice_grow S
+fn put(var a: [int]) { a += [9] }
+export fn go() { var xs = [1, 2, 3]; put(&xs[1..3]); print("{xs.count}") }
+--- 2:42: put makes a longer or replaces it, and xs[..] is only a part of xs: its places can be set one by one
+=== lend_slice_grow_deep S
+fn put(var a: [int]) { a = [] }
+fn two(var a: [int]) { put(&a) }
+export fn go() { var xs = [1, 2, 3]; two(&xs[1..3]); print("{xs.count}") }
+--- 3:42: two makes a longer or replaces it, and xs[..] is only a part of xs: its places can be set one by one
+=== stop_statement S
+fn f(n: int) -> int { if n > 0 { return n } stop("no") }
+export fn go() { print("{f(3)}"); if f(2) > 5 { stop("big") } }
+--- right
+=== stop_else S
+fn g(n: int) -> int? { if n > 0 { return n } return none("no") }
+export fn go() { let a = g(1) else { stop("x") }; let b = g(1) else why { stop(why) }; print("{a + b}") }
+--- right
+=== stop_body S
+fn f() = stop("no")
+export fn go() { f() }
+--- 1:10: stop(...) stands on a line of its own: if x < 0 { stop("...") }
+=== stop_value_2 S
+fn f(n: int) -> int = n > 0 ? n : stop("no")
+export fn go() { print("{f(3)}") }
+--- right
+=== fn_var_types S
+fn inc(var x: int) { x += 1 }
+fn apply(f: fn(int), v: int) { f(v) }
+export fn go() { apply(inc, 5) }
+--- 3:24: inc changes its x, and a function that is handed over only takes values
+=== dial_default_let T
+let far = spot.luck
+dial d: float = far
+--- 1:11: far is worked out once, and spot is another one for every stroke. Make it a function: fn far() -> ... = ...
+--- 2:17: a dial cannot lean on spot (through far: p.onda:1): spot is there only in paint, glow, plain, fade and light
+=== dial_default_ok T
+let far = 3 * 2
+dial d: float = far
+--- right
+=== film_lean_let F
+film "A" { let k = 100 * t; haze_range = Haze(near: k) }
+ink grass
+look day {
+  grass .5 .7 .3 | .3 .5 .3 | .1 .2 .4
+  sky 1 .9 .6 | 1 .8 .6 | .9 .8 .7 | .6 .8 .9 | .3 .7 .9 | .2 .5 .9 | .1 .4 .8
+  sun 1 1 .8; haze .6 .7 .9; under .9 .4 .2
+}
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 1:26: haze_range holds for the whole film, and this leans on t
+=== light_paint_ok T
+light(c) { return mix(c, #FFFFFF, .5 * spot.tone) }
+--- 1:35: a number with a fraction (float) * a Tone does not go
+=== ink_own_colour T
+world { var c = grass.lit; c = c * .5; line((0, 0, 0), (0, 1, 0), .1, c) }
+--- right
+=== len_choice S
+export fn go() { var n = 3; let xs = n > 5 ? [1, 2, 3] : [1, 2]; for i in 0..3 { print("{xs[i]}") } }
+--- right
+=== len_choice_top S
+let c = 3
+let xs = c > 5 ? [1, 2, 3] : [1, 2]
+export fn go() { for i in 0..3 { print("{xs[i]}") } }
+--- right
+=== len_each_var S
+export fn go() { var n = 3; let xs = [i for i in 0..n]; n = 5; for i in 0..n { print("{xs[i]}") } }
+--- right
+=== len_each_of_list S
+export fn go() { var n = [1, 2]; let xs = [i * 2 for i in n]; n += [3]; for i in 0..n.count { print("{xs[i]}") } }
+--- right
+=== len_each_of_known S
+let ys = [1, 2, 3]
+export fn go() { let xs = [y * 2 for y in ys]; for i in 0..4 { print("{xs[i]}") } }
+--- right
+=== len_plus S
+export fn go() { let xs = [1, 2] + [3]; for i in 0..4 { print("{xs[i]}") } }
+--- right
+=== len_slice S
+export fn go() { let xs = [1, 2, 3, 4]; let ys = xs[1..3]; for i in 0..3 { print("{ys[i]}") } }
+--- right
+=== len_fn S
+fn f(n: int) -> [int] = [i for i in 0..n]
+export fn go() { let xs = f(2); for i in 0..3 { print("{xs[i]}") } }
+--- right
+=== len_block S
+export fn go() { let xs = { var a = [1, 2]; a += [3]; return a }; for i in 0..4 { print("{xs[i]}") } }
+--- right
+=== len_of_let S
+let xs = [1, 2, 3]
+let ys = xs
+export fn go() { for i in 0..4 { print("{ys[i]}") } }
+--- right
+=== len_nested S
+let xs = [[1, 2], [3]]
+export fn go() { for i in 0..2 { for j in 0..2 { print("{xs[i][j]}") } } }
+--- right
+=== len_nested_let S
+export fn go() { let xs = [[1, 2], [3]]; for x in xs { let y = x; print("{y[1]}") } }
+--- right
+=== len_param S
+fn f(xs: [int]) { for i in 0..3 { print("{xs[i]}") } }
+export fn go() { let xs = [1, 2, 3]; f(xs); f([1, 2]) }
+--- right
+=== len_maybe S
+fn f(n: int) -> [int]? { if n > 0 { return [i for i in 0..n] } return none("no") }
+export fn go() { let xs = f(2) else { return }; for i in 0..3 { print("{xs[i]}") } }
+--- right
+=== len_count_minus S
+export fn go() { let xs = [1, 2, 3]; for i in 0..xs.count { print("{xs[i - 1]}") } }
+--- right
+=== len_wrap S
+export fn go() { let xs = [1, 2, 3, 4]; for i in 0..4 { print("{xs[i * 1073741824]}") } }
+--- right
+=== len_wrap2 S
+export fn go() { let xs = [1, 2, 3, 4]; for i in 2147483646..=2147483647 { print("{xs[(i + 2) & 7]}") } }
+--- right
+=== len_and_neg S
+var n = -3
+export fn go() { let xs = [1, 2, 3, 4]; print("{xs[n & 3]} {xs[n % 4]}"); print("{xs[n >> 1]}") }
+--- right
+=== len_abs_min S
+var n = -2147483648
+export fn go() { let xs = [1, 2, 3, 4]; print("{xs[abs(n) % 4]}"); print("{xs[clamp(n, 0, 3)]} {xs[min(abs(n), 3)]}") }
+--- right
+=== len_clamp_back S
+var n = 9
+export fn go() { let xs = [1, 2, 3, 4]; print("{xs[clamp(n, 5, 3)]}"); print("{xs[clamp(n, 3, 5)]}") }
+--- right
+=== len_div S
+var n = 9
+export fn go() { let xs = [1, 2, 3, 4]; print("{xs[div(n, 3)]} {xs[div(n, -9) + 1]}"); print("{xs[div(n, 2)]}") }
+--- right
+=== len_shift S
+var n = 33
+export fn go() { let xs = [1, 2, 3, 4]; print("{xs[1 << n]}"); print("{xs[1 << (n + 1)]}") }
+--- right
+=== len_float S
+var x = 3.99
+export fn go() { let xs = [1, 2, 3, 4]; print("{xs[int(x)]} {xs[floor(x)]}"); print("{xs[round(x)]}") }
+--- right
+=== len_nan S
+var x = 0.0
+export fn go() { let xs = [1, 2, 3, 4]; print("{xs[int(x / x)]}"); print("{xs[floor(1.0 / x)]}") }
+--- right
+=== len_byte S
+var b: byte = 200
+export fn go() { let xs = [i for i in 0..256]; print("{xs[b]}"); let ys = [1, 2]; print("{ys[b]}") }
+--- right
+=== len_text_letter S
+export fn go() { let s = "az"; let xs = [i for i in 0..122]; print("{xs[s[0]]}"); print("{xs[s[1]]}") }
+--- right
+=== len_while S
+export fn go() { let xs = [1, 2, 3]; var i = 0; while i < 5 { print("{xs[i]}"); i += 1 } }
+--- right
+=== len_for_two S
+export fn go() { let xs = [1, 2, 3]; let ys = [4, 5]; for x, i in xs { print("{x} {ys[i]}") } }
+--- right
+=== len_assigned_in_loop S
+export fn go() { var xs = [1, 2, 3]; for i in 0..xs.count { print("{xs[i]}"); xs = [7] } }
+--- right
+=== len_shrinks S
+export fn go() { var xs = [1, 2, 3]; for i in 0..xs.count { xs = xs[0..2]; print("{xs[i]}") } }
+--- right
+=== len_if_guard S
+export fn go() { var xs = [1, 2, 3]; let i = 2; if i < xs.count { xs = []; print("{xs[i]}") } }
+--- right
+=== len_guard_top S
+var xs = [1, 2, 3]
+fn cut() { xs = [1] }
+export fn go() { for i in 0..xs.count { cut(); print("{xs[i]}") } }
+--- right
+=== len_fixed_param S
+fn f(xs: [int; 3], i: int) -> int = xs[i]
+export fn go() { print("{f([1, 2, 3], 2)}"); print("{f([1, 2, 3], 3)}") }
+--- right
+=== len_range_slice S
+export fn go() { let xs = [1, 2, 3, 4]; var a = 3; print("{xs[a..4].count} {xs[a..a].count}"); print("{xs[a..5].count}") }
+--- right
+=== len_range_back S
+export fn go() { let xs = [1, 2, 3, 4]; var a = 3; print("{xs[a..1].count}") }
+--- right
+=== len_range_neg S
+export fn go() { let xs = [1, 2, 3, 4]; var a = -1; print("{xs[a..1].count}") }
+--- right
+=== shift_bounds S
+export fn go() { var n = 1000000007; let a = 32 * (n >> (30 + 3)); print("{a}") }
+--- right
+=== shift_bounds_place S
+export fn go() { let xs = [1, 2, 3]; var n = 12; print("{xs[n >> (30 + 3)]}") }
+--- right
+=== shift_bounds_neg S
+export fn go() { let xs = [1, 2, 3]; var n = 1073741824; print("{xs[n >> (0 - 2)]}"); print("{xs[n >> (0 - 3)]}") }
+--- right
+=== shift_unchecked S
+export fn go() { let xs = [1, 2, 3]; for i in 4000..4002 { print("{xs[i >> (30 + 3)]}") } }
+--- right
+=== shift_unchecked_neg S
+export fn go() { let xs = [1, 2, 3]; for i in 4000..4002 { print("{xs[i >> (30 + 34)]}") } }
+--- right
+=== shift_mul S
+export fn go() { for i in 1000000007..1000000008 { print("{32 * (i >> (30 + 3))}") } }
+--- right
+=== shift_left_bounds S
+export fn go() { let xs = [1, 2, 3]; for i in 3..5 { print("{xs[i << (30 + 3)]}") } }
+--- right
+=== own_count_bounds S
+struct A { count: int }
+var a = A(-5)
+export fn go() { let xs = [1, 2, 3]; print("{a.count}"); print("{xs[min(a.count, 2)]}") }
+--- right
+=== own_count_bounds2 S
+struct A { count: int; n: int }
+export fn go() { var xs = [1, 2, 3]; var a = A(-3, 1); print("{xs[clamp(a.count, -9, 2)]}") }
+--- right
+=== abs_bounds S
+var n = -2147483648
+export fn go() { let xs = [1, 2, 3]; print("{xs[min(abs(n), 2)]}") }
+--- right
+=== neg_bounds S
+var n = -2147483648
+export fn go() { let xs = [1, 2, 3]; print("{xs[min(-n, 2)]}") }
+--- right
+=== mod_bounds S
+var n = -7
+export fn go() { let xs = [1, 2, 3]; print("{xs[n % 3]} {xs[(n * 5) % 3]}"); var k = -3; print("{xs[n % k]}") }
+--- right
+=== loop_changed_bounds S
+export fn go() { let xs = [1, 2, 3]; for i in 0..3 { let k = i * 2147483647; print("{xs[k & 3]}") } }
+--- right
+=== div_bounds S
+export fn go() { let xs = [1, 2, 3]; for i in 0..9 { print("{xs[div(i, 3)]}") } }
+--- right
+=== let_bounds_field S
+struct A { ys: [int] }
+export fn go() { var a = A([1, 2, 3]); for i in 0..a.ys.count { a.ys = [5]; print("{a.ys[i]}") } }
+--- right
+=== eq_count_bounds S
+export fn go() { let s = "abc"; let xs = [1, 2, 3]; for i in 0..=s.count { print("{xs[i]}") } }
+--- right
+=== compare_material T
+material Lamp 9 (w: float) { ink = grass }
+fn is_lamp(m: Material) -> bool = m == Lamp || m in [Lamp, Rock]
+world { if is_lamp(Rock) { box((0, 0, 0), (1, 1, 1), Lamp(2)) } }
+--- right
+=== compare_part T
+material Lamp 9 (w: float) { ink = grass }
+world { let p = Lamp(3); if p.material == Lamp && Lamp != Rock { box((0, 0, 0), (1, 1, 1), p) } }
+--- right
+=== bare_plain T
+material Post 9 { ink = grass }
+world { let m = t > 1 ? Post : Rock; box((0, 0, 0), (1, 1, 1), Part(material: m)) }
+--- right
+=== bare_in_let T
+material Lamp 9 (w: float) { ink = grass }
+let m = Lamp
+world { box((0, 0, 0), (1, 1, 1), Part(material: m)) }
+--- 2:9: Lamp has values of its own, so a part of it is made with them: Lamp(w, id: ...)
+=== bare_param T
+material Lamp 9 (w: float) { ink = grass }
+fn f(m: Material) -> Part = Part(material: m)
+world { box((0, 0, 0), (1, 1, 1), f(Lamp)) }
+--- 3:37: Lamp has values of its own, so a part of it is made with them: Lamp(w, id: ...)
+=== form_choice W
+let a = t > 1; let b = t; let c = 3.0; print("{(a ? b : c):.3} {(b + c):.3} {[a ? 1 : 2][0]:03} {(a ? b : c)}")
+--- right
+=== form_choice2 T
+fn f(x: float) -> float = x
+world { let a = t > 1; print("{f(a ? 1 : 2):.2} {(a ? (t > 2 ? 1.0 : 2) : 3):.1}") }
+--- right
+=== choice_open W
+let a = t > 1; print("{a ? 1 : 2}")
+--- 1:24: in a text a choice goes into brackets: {(c ? a : b)}
+=== choice_open_form W
+world { let a = t > 1; print("{a ? 1 : 2:.3}") }
+--- 1:32: in a text a choice goes into brackets: {(c ? a : b)}
+=== at_system_call S
+fn f(x: int) { print("{x}") }
+let once = 3 at nothing_such
+export fn go() { f(3) at 2; print("{once}") }
+--- 2:12: at belongs to films, and these are system files
+--- (the same in line 3)
+=== glide_system S
+let a = 1.0 -> 2.0
+export fn go() { print("{(1.0 ~> 2.0)} {a}") }
+--- 1:9: -> belongs to films, and these are system files
+--- 2:26: ~> belongs to films, and these are system files
+=== fixed_wanted T
+fn blend(a, b: [colour; 2]) -> colour = mix(a[0], b[1], .5)
+let first = [rgb(1, 0, 0), rgb(0, 1, 0)]
+world { print("{blend(first, first).r}") }
+--- 3:23: a of blend wants a list [colour; 2], and this is a list [colour], which may have any length: write let first: [colour; 2] = ...
+--- 3:30: b of blend wants a list [colour; 2], and this is a list [colour], which may have any length: write let first: [colour; 2] = ...
+=== fixed_wanted_written T
+fn blend(a, b: [colour; 2]) -> colour = mix(a[0], b[1], .5)
+let first: [colour; 2] = [rgb(1, 0, 0), rgb(0, 1, 0)]
+world { print("{blend(first, first).r}") }
+--- right
+=== fixed_wanted_field T
+struct Air { sky: [colour; 2] }
+world { let first = [rgb(1, 0, 0), rgb(0, 1, 0)]; let a = Air(first); print("{a.sky.count}") }
+--- 2:63: sky of Air wants a list [colour; 2], and this is a list [colour], which may have any length: write let first: [colour; 2] = ...
+=== fixed_wanted_long T
+struct Air { sky: [colour; 2] }
+world { let first = [rgb(1, 0, 0), rgb(0, 1, 0), rgb(0, 1, 0)]; let a = Air(first); print("{a.sky.count}") }
+--- 2:77: sky of Air wants a list [colour; 2], and this list has 3
+=== fixed_wanted_part T
+struct Air { sky: [colour; 2] }
+world { let first = [rgb(1, 0, 0), rgb(0, 1, 0), rgb(0, 1, 0)]; let a = Air([first[i] for i in 0..2]); print("{a.sky.count}") }
+--- right
+=== fixed_wanted_result T
+struct Air { sky: [colour; 2] }
+fn some() -> [colour] = [rgb(1, 0, 0), rgb(0, 1, 0)]
+world { let a = Air(some()); print("{a.sky.count}") }
+--- 3:21: sky of Air wants a list [colour; 2], and this is a list [colour], which may have any length: write let x = ... before, and here [x[i] for i in 0..2]
+=== fixed_wanted_var T
+struct Air { sky: [colour; 2] }
+world { var first = [rgb(1, 0, 0), rgb(0, 1, 0)]; let a = Air(first); print("{a.sky.count}") }
+--- 2:63: sky of Air wants a list [colour; 2], and this is a list [colour], which may have any length: write [first[i] for i in 0..2]
+=== fixed_wanted_param T
+struct Air { sky: [colour; 2] }
+fn air(first: [colour]) -> Air = Air(first)
+world { print("{air([rgb(1, 0, 0), rgb(0, 1, 0)]).sky.count}") }
+--- 2:38: sky of Air wants a list [colour; 2], and this is a list [colour], which may have any length: write [first[i] for i in 0..2]
+=== fixed_wanted_other T
+struct Air { sky: [colour; 2] }
+world { let first = [1, 2]; let a = Air(first); print("{a.sky.count}") }
+--- 2:41: sky of Air wants a list [colour; 2], and this is a list [int]
+=== own_smooth T
+fn smooth(a, b, x: float) -> float = x
+world { print("{smooth(0, 1, 3)}") }
+--- right
+--- note 1:4: from here on smooth is your own; that of the language cannot be reached any more
+=== own_value_named_min T
+let min = 3
+world { print("{min(min, 1)}") }
+--- right
+=== own_smooth_system S
+fn smooth(a, b, x: float) -> float = x
+export fn go() { print("{smooth(0, 1, 3)}") }
+--- right
+=== percent_and_minus W
+let x = 7 %
+  4
+let y = 7 % -4
+let z = 7%-4
+print("{x} {y} {z}")
+--- right
+=== percent_at_the_end W
+let x = [1, 2, 3].count * 7%
+print("{x}")
+--- 1:27: 7% is a share of the shot and stands only in a glide: a ~> b from 10% to 80%. As a number it is 0.07
+=== by_none_fraction_list W
+let xs = [z for z in 0..1.5]
+--- 1:22: a range counts whole numbers. Fractions need a step: for z in 0..1 by .25
+=== late_in_a_function T
+fn f(x: float) -> float { let a = b * 2; let b = 3; return a }
+world { print("{f(1)}") }
+--- 1:35: b is made only in line 1, and what uses it stands below that
+=== late_in_a_thing T
+thing f(x: float) { if x > 1 { print("{b}") }; let c = b; var b = 3; b += 1 }
+world { f(1) }
+--- 1:40: b is made only in line 1, and what uses it stands below that
+=== by_right W
+for i in 0..90 by 10 { print("{i}") }
+for z in 0..=1 by .25 { print("{z}") }
+for i in 9..=0 by -1 { print("{i}") }
+print("{[i * 2 for i in 0..90 by 30].count} {[z for z in 1..0 by -.1].count}")
+--- right
+=== by_step_word W
+for i in 0..10 step 2 { print("{i}") }
+--- 1:16: a step is said with by: 0..10 by 2
+=== by_steps_of W
+let xs = [i for i in 0..10 steps 2]
+--- 1:28: a step is said with by: 0..10 by 2
+=== by_list T
+let xs = [1, 2, 3]
+world { for x in xs by 2 { print("{x}") } }
+--- 2:21: only a range goes in steps: for i in 0..xs.count by 2, and xs[i]
+=== by_count T
+let xs = [1, 2, 3]
+world { let ys = [x for x in xs by 2] }
+--- 2:33: only a range goes in steps: for i in 0..xs.count by 2, and xs[i]
+=== by_zero W
+for i in 0..10 by 0 { print("{i}") }
+for z in 0..1 by 0.0 { print("{z}") }
+--- 1:19: a step of 0 gets nowhere
+--- (the same in line 2)
+=== by_zero_let T
+let none = 2 - 2
+world { for i in 0..10 by none { print("{i}") } }
+--- 2:27: a step of 0 gets nowhere
+=== by_zero_worked_out T
+fn count(step: int) -> int { var n = 0; for i in 0..10 by step { n += 1 }; return n }
+let n = count(0)
+--- 1:59: a step of 0 gets nowhere
+=== by_wrong_way W
+for i in 10..0 by 2 { print("{i}") }
+for i in 0..10 by -2 { print("{i}") }
+for z in -1..-2.5 by .5 { print("{z}") }
+--- 1:10: this goes down, so its step is below 0: 10..0 by -2
+--- (the same in line 3)
+--- 2:10: this goes up, so its step is above 0: 0..10 by 2
+=== by_wrong_way_not_told T
+fn go(n: int) { for i in n..0 by 2 { print("{i}") } }
+world { for i in 3..3 by -1 { print("{i}") }; go(5) }
+--- right
+=== by_outside_for T
+let xs = [1, 2, 3]
+world { let a = xs[0..3 by 2] }
+--- 2:25: a range has a step only after for: for i in 0..10 by 2
+=== by_in W
+let x = 3
+if x in 0..9 by 3 { print("yes") }
+--- 2:14: a range has a step only after for: for i in 0..10 by 2
+=== by_text W
+for i in 0..10 by "2" { print("{i}") }
+--- 1:20: a range wants a whole number (int), and this is a text
+=== by_colour W
+for i in 0..rgb(1, 1, 1) by 2 { print("{i}") }
+--- 1:13: a range wants a whole number (int), and this is a colour
+=== by_fraction_without W
+for z in 0..1.5 { print("{z}") }
+--- 1:10: a range counts whole numbers. Fractions need a step: for z in 0..1 by .25
+=== by_two_names W
+for z, i in 0..10 by 2 { print("{z} {i}") }
+--- right
+=== by_three_names W
+for z, i, k in 0..10 by 2 { print("{z}") }
+--- 1:9: in should stand here, not ,
+=== round_is_whole W
+for z, i in 0..1 by .25 { let k: text = i }
+--- 1:41: k wants a text, and this is a whole number (int)
+=== by_no_step W
+for i in 0..10 by { print("{i}") }
+--- 1:19: a { here begins nothing. A list is [a, b], a vector (x, y, z), a struct Name(a: 1)
+=== by_name_by W
+let by = 2; let to = 6
+for i in 0..to by by { print("{i}") }
+--- right
+=== by_float_is_float T
+fn twice(i: int) -> int = i * 2
+world { for z in 0..10 by .5 { print("{twice(z)}") } }
+--- 2:46: i of twice wants a whole number (int), and this may have a fraction (float): floor(x), round(x) or int(x)
+=== by_places_known T
+let xs = [1, 2, 3, 4]
+let some = [xs[i] for i in 3..=0 by -2]
+let more = [xs[i] for i in 4..=0 by -2]
+world { print("{some.count} {more.count}") }
+--- 3:13: there is no [4]: the list has 4, counted from 0
+=== by_count_known T
+let xs: [int; 4] = [i for i in 0..10 by 3]
+let ys: [int; 3] = [i for i in 0..10 by 3]
+let zs: [float; 10] = [z for z in 0..1 by .1]
+--- 2:20: ys wants a list [int; 3], and this is a list [int; 4]
+=== filled S
+let none: [float; 40] = [0; 40]
+let n = 3
+var many: [int; 6] = [1 + n; 2 * n]
+export fn f(k: int) -> int {
+  let a = [1.5; k]; let b: [text; 3] = ["x"; n]; var c: [byte; 4] = [255; 4]; let d = [[1, 2]; 3]; let e: [float] = [0; k * 2]
+  c[1] = 3
+  return a.count + b.count + c.count + d.count + e.count + many[1]
+}
+--- right
+=== filled_wrong_count S
+let a: [int; 3] = [0; 4]
+export fn f(k: int) -> int { let b: [int; 3] = [0; k]; let c = [1; 2.5]; let d = ["a"; "b"]; let e = [0; -2]; return b[0] + e.count }
+--- 1:19: a wants a list [int; 3], and this is a list [int; 4]
+--- 2:48: b wants a list [int; 3], and this is a list [int], which may have any length: write let x = ... before, and here [x[i] for i in 0..3]
+--- 2:68: the count of a list wants a whole number (int), and this may have a fraction (float): floor(x), round(x) or int(x)
+--- 2:89: the count of a list wants a whole number (int), and this is a text
+--- 2:106: a list cannot have -2 things
+=== filled_wrong_things S
+let a: [int; 3] = ["a"; 3]
+let b: [text] = [3; 4]
+--- 1:21: this list wants a whole number (int), and this is a text
+--- 2:18: this list wants a text, and this is a whole number (int)
+=== filled_no_thing S
+let c = [; 4]
+--- 1:10: a value should stand here, not ;
+=== filled_no_count S
+let c = [4;]
+--- 1:12: a value should stand here, not ]
+=== filled_two S
+let c = [1, 2; 3]
+--- 1:14: , should stand here, or ], not ;
+=== filled_in_strokes T
+material Odd 7 {
+  ink = stone
+  paint = { var a: [float; 4] = [0; 4]; a[spot.id % 4] = 1; let c = [1.0; 3]; let b: [vec3; 2] = [(0, 0, 0); 2]; return rgb(a[0], a[1], b[1].x + c[2]) }
+}
+material Odder 8 { ink = stone; paint = { let a = [0.0; spot.id]; return rgb(a.count, 0, 0) } }
+--- 5:51: the paint of Odder runs on the graphics chip, once for every stroke or pixel, and there it cannot be that a list is made whose length is not known beforehand, or is more than 64. Work it out before: let x = ... at the top of the file
+=== pick_and_reversed S
+struct Bird { name: text; k: int }
+fn f(share: float, birds: [Bird]) -> text {
+  let five: [int; 5] = [1, 2, 3, 4, 5]
+  for x, i in reversed(five) { print("{x} {i}") }
+  let back = reversed([b.name for b in birds])
+  return "{pick(share, birds).name} {pick(.5, five)} {pick(share, ["a", "b"])} {back.count} {reversed([1, 2])[0]}"
+}
+export fn go() { print(f(.5, [Bird("a", 1)])) }
+--- right
+=== pick_and_reversed_of_nothing S
+export fn f(x: int) -> int {
+  let a = pick(.5, []); let b = reversed([]); let c: [int] = []; let d = pick(.5, c); let e: [int] = reversed([])
+  return x
+}
+--- 2:20: this list is empty and has no type
+--- 2:83: this list is empty: there is nothing to pick
+=== pick_and_reversed_wrong S
+export fn f(x: int) -> int {
+  let m: [text: int] = [:]; let a = pick("a", [1]); let b = pick(.5, 3); let c = pick(.5); let d = reversed(3); let e = reversed("abc")
+  let g = pick(.5, m); let h = reversed([1], [2]); let i = pick(1, [1, 2], 3)
+  return x
+}
+--- 2:43: the first value of pick wants a number with a fraction (float), and this is a text
+--- 2:61: pick takes a number from 0 to 1 and a list: pick(rnd(i, 0, 0), [a, b, c])
+--- (the same in line 3)
+--- 2:100: reversed takes a list
+--- (the same in line 3)
+=== pick_of_its_own T
+fn pick(x: float, xs: [float]) -> float = xs[0] * x
+fn reversed(x: float) -> float = -x
+world { print("{pick(.5, [1, 2])} {reversed(2)}") }
+--- right
+--- note 1:4: from here on pick is your own; that of the language cannot be reached any more
+--- note 2:4: from here on reversed is your own; that of the language cannot be reached any more
+=== pick_in_strokes T
+let tints = [rgb(1, 0, 0), rgb(0, 1, 0), rgb(0, 0, 1)]
+material Odd 7 { ink = stone; paint = pick(rnd(spot.id, 1, 2), tints) }
+material Odder 8 { ink = stone; paint = reversed(tints)[spot.id % 3] }
+--- right
+=== mix_of_a_list T
+let ring = [(k, 1.0 * k, 0.0) for k in 0..=8]
+let tints = [rgb(1, 0, 0), rgb(0, 1, 0), rgb(0, 0, 1)]
+material Odd 7 { ink = stone; paint = mix(tints, spot.p.x) }
+world { let p = mix(ring, t * 3); let x = mix([1.0, 2, 4], .5); let y = mix([1, 2, 4], 1.5); box(p, (x, y, 1), Odd()) }
+--- right
+=== mix_of_a_list_wrong W
+let a = mix([1, 2]); let b = mix(["a", "b"], .5); let c = mix(3, .5); let d = mix([1, 2], "x"); let e = mix([], .5)
+let f = mix([true, false], .5); let g = mix([1, 2], .5, 3); let h = mix([[1, 2], [3, 4]], .5)
+--- 1:9: mix takes two values and a share, mix(a, b, .5), or a list and a place in it, mix(list, 2.5)
+--- 1:30: mix goes between numbers, vectors, colours or looks, and this is a list [text]
+--- 1:92: the place in the list of mix wants a number with a fraction (float), and this is a text
+--- 1:109: this list is empty: there is nothing to mix
+--- 2:9: mix goes between numbers, vectors, colours or looks, and this is a list [bool]
+--- 2:41: mix goes between two numbers, places, colours or looks, not a list [int] and a number with a fraction (float)
+--- 2:69: mix goes between numbers, vectors, colours or looks, and this is a list [[int]]

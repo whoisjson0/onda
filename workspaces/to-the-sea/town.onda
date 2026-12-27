@@ -1,0 +1,392 @@
+// town.onda: the town on both banks, 3:27 to 3:43: about 260 houses in rows that follow the river, quays with steps and lamps, the
+// market below the church, the stone bridge. What moves there, and all people, are in folk.onda.
+// Places: z along the river as everywhere; d: metres from the quay's edge inland; side -1 the left bank (south), 1 the right one.
+
+fn quay_x(z: float, side: int) -> float = river_x(z) + side * (river_wide(z) / 2 + 2.6)          // the edge of the quay
+fn quay_y(z: float) -> float { let r = river_more(z); return river_y(z) + r.w + .15 }
+let quay_from = 2378.0; let quay_to = 2716.0
+fn inland(z: float, side: int) -> float {         // the turn of a house whose back looks inland
+  let m = (quay_x(z + 6, side) - quay_x(z - 6, side)) / 12; return side > 0 ? atan2(1, -m) : atan2(-1, m)
+}
+fn town_d(x, z: float) -> vec2 { let side = x > river_x(z) ? 1 : -1; return (side * (x - quay_x(z, side)), side) }
+let church_at = (-192.0, 2520.0); let square_from = 2500.0; let square_to = 2539.0
+fn town_land(x, z, h: float) -> float {           // land.onda asks this: level quays, the market, the church's terrace
+  if z < 2340 || z > 2760 || x < -420 || x > 230 { return h }
+  let q = town_d(x, z); let on = smooth(2345, 2380, z) * smooth(2755, 2715, z); let y = quay_y(z); var g = h
+  if q.x > 4.0 { g = mix(h, y - .25 + .040 * max(q.x - 10, 0) + .8 * (noise(x / 40, z / 40, 839) - .5) * smooth(20, 50, q.x), on * smooth(190, 120, q.x)) } else if q.x > -7 { g = mix(h, min(h, y - 4.5), on) }          // behind the wall it is level, before it deep
+  if q.y < 0 && q.x > 8 && z > square_from - 12 && z < square_to + 12 {
+    let k = smooth(square_from - 5, square_from - 1, z) * smooth(square_to + 5, square_to + 1, z); let up = y - .15 + .02 * max(q.x - 8, 0) + (19.55 - y - .35) * smooth(29.5, 36.5, q.x); g = mix(g, up, k * smooth(8, 12, q.x) * smooth(82, 72, q.x))
+  }
+  return g
+}
+// ---- the light of the lamps on what stands round them. They stand every 8.4 m, so the nearest one is found by a sum
+fn lamp_place(i, side: int) -> vec3 { let z = 2380 + 8.4 * i; return (quay_x(z, side) + side * 1.3, quay_y(z) + 4.45, z) }
+fn lamp_on(i, side: int) -> float = 209.4 + .30 * i + .7 * rnd(i, side + 2, 840)
+fn lamplight(p, n: vec3) -> float {               // 0 to 1
+  if t < 209 || p.z < 2370 || p.z > 2720 || abs(p.z - 2600) < 6 { return 0 }
+  let side = p.x > river_x(p.z) ? 1 : -1; let i = int(round((p.z - 2380) / 8.4)); if i < 0 || i > 39 || t < lamp_on(i, side) { return 0 }
+  let way = lamp_place(i, side) - p; let far = len(way); return far > 13 ? 0 : (.35 + .65 * max(dot(n, way) / far, 0)) * smooth(12.5, 1.5, far) * smooth(0, .5, t - lamp_on(i, side))
+}
+fn lamped(c: colour) -> colour { let k = lamplight(spot.p, spot.n) + .10 * spot.luck; return k < .16 ? c : mix(c, k > .58 ? rgb(1, .86, .46) : k > .34 ? rgb(.96, .62, .30) : rgb(.62, .34, .38), .24 + .44 * smooth(.16, .7, k)) }
+// gold dust in the air between the rows, where one looks towards the sun: each row stands paler than the one before it
+fn in_air(c: colour) -> colour {
+  let v = spot.p - cam.o; let far = len(v); let k = pow(max(dot(v / far, sun_now), 0), 5) * smooth(70, 420, far) * .52 * sun_power
+  return k < .02 ? c : mix(c, mix(sun_colour, haze, .55), k)
+}
+fn town_done(c: colour) -> colour = in_air(lamped(c))
+
+// ---- houses
+struct House_ { p: vec3; yaw, wide, deep, eaves, rise: float; floors, kind, fine, id: int; tint, shut, door: int }
+let town_rows: [vec3] = [(11, 1, 9.6), (39.5, -1, 9.2), (45.5, 1, 9.4), (72.5, -1, 9), (78.5, 1, 9), (106, -1, 9)]          // where the front stands, 1: it looks at the river, how deep
+fn in_town(z, d: float, side: int) -> bool {
+  if side < 0 && z > square_from - 1.5 && z < square_to + 1.5 && d < 76 { return false }
+  if abs(z - 2600) < 8 && d < 40 { return false }
+  let u = (z - 2522) / (side < 0 ? 176.0 : 160.0); let v = d / (side < 0 ? 142.0 : 124.0); return u * u + v * v < 1
+}
+let town_list: [House_] = {
+  var all: [House_] = []
+  for side in [-1, 1] { for r, k in town_rows {
+    var z = quay_from + 6 + 3 * k + later; var n = 0; var lane = 3 + int(3 * rnd(k, side + 2, 841))
+    while z < quay_to - 8 { let id = all.count; let w = (k == 0 ? 7.0 : 6.4) + 3.6 * rnd(id, 1, 842); n += 1
+      let mid = z + w / 2; let front = r.x; let x = quay_x(mid, side) + side * front
+      if in_town(mid, front, side) && in_town(z - 1, front, side) && in_town(z + w + 1, front, side) && all.count < 338 {
+        let floors = k == 0 ? (rnd(id, 2, 842) < .62 ? 3 : rnd(id, 3, 842) < .5 ? 2 : 4) : rnd(id, 2, 842) < .55 ? 2 : 3
+        let kind_ = rnd(id, 4, 842); let kind = kind_ < .50 ? 0 : kind_ < .84 ? 1 : 2; let yaw = inland(mid, side) + (r.y < 0 ? 180° : 0) + 1.6° * (rnd(id, 5, 842) - .5)
+        let y = min(height(x, mid), height(x + side * r.y * r.z, mid)) ; let y_ = k == 0 ? quay_y(mid) : max(y, height(x, mid) - .8)
+        all += [House_((x, y_, mid), yaw, w, r.z + 1.6 * (rnd(id, 6, 842) - .3), .55 + 3.2 + 2.8 * (floors - 1) + .5 * rnd(id, 7, 842), (kind == 1 ? .52 * w : .46 * r.z) * (.92 + .3 * rnd(id, 8, 842)), floors, kind, k == 0 ? 2 : k < 3 ? 1 : 0, id, int(8 * rnd(id, 9, 842)), int(5 * rnd(id, 10, 842)), int(rnd(id, 11, 842) * 3))]
+      }
+      z += w; lane -= 1; if lane <= 0 { z += k == 0 ? 3.4 : 4.6; lane = 3 + int(4 * rnd(n, k + 7 * (side + 2), 843)) } } } }
+  return all
+}
+fn windows_of(w: float) -> int = max(int(round(w / 2.45)), 2)
+fn tint_of(k: int, l: float) -> colour {          // eight washes, all kin to each other
+  let a = l > .07 ? by_tone(wall, l) : mix(wall.shade, wall.half, .30 + .5 * spot.luck)
+  return k == 0 ? a : k == 1 ? mix(a, by_tone(crop, l), .38) : k == 2 ? mix(a, by_tone(roof, l), .34) : k == 3 ? mix(a, by_tone(crop, l), .68) : k == 4 ? mix(a, l > .07 ? sky[4] : sky[5], .20) : k == 5 ? mix(a, by_tone(earth, l), .46) : k == 6 ? mix(a, by_tone(leaf, l), .26) : mix(a, by_tone(red, l), .26)
+}
+// front, side and back in one paint. local: (in windows from the left edge, metres over the street, 0 front / 1 side / 2 back)
+material Front_ 223 { haze = .999; ink = wall; traits = [.lifts, .casts, .steady]; gap = 0; nib = 6; length = 5; outline = .72; paint = front_colour() }
+fn lit_window(h, n: int) -> float = rnd(h, n, 844) < .46 ? 0.0 : rnd(h, n, 844) < .53 ? 206.5 + 13 * rnd(h, n, 845) + 3 * rnd(h, 1, 846) : 999          // most burn already; now and then one goes on
+fn front_colour() -> colour {
+  let h = spot.id; let m = all_marks[min(h, 399)]; let tint_ = int(m.x); let shut = int((m.x - tint_) * 10 + .5); let floors = int(m.y); let style = int(m.w); let whole = m.w - style > .3; let door = style % 10; let face = int(spot.local.z + .5)
+  let u = spot.local.x; let v = spot.local.y; let j = int(floor(u)); let x = (u - j - .5) * 2.45; let k = v < 3.75 ? 0 : 1 + int(floor((v - 3.75) / 2.8)); let y = v - (k == 0 ? .55 : 3.75 + 2.8 * (k - 1))
+  let p = spot.p; let l = lit_by_day(); let speck = noise(p.x / .9 + p.z / .7, p.y / .8, 847) - .5; let l_ = l + .16 * speck
+  // the wash: patched, streaked under the sills, bricks where it has come off; a plinth of stone
+  let patch = noise((p.x + p.z) / 1.8 + 7 * h, p.y / 1.5, 848)
+  var c = tint_of(tint_, l_)
+  if patch > .80 && k < 2 { let row = int(floor(p.y / .17)); c = mix(by_tone(roof, l), by_tone(crop, l), .30 + .4 * rnd(row, int(floor((p.x + p.z) / .36 + .5 * (row & 1))), 849)) } else if patch < .22 { c = mix(c, by_tone(earth, l), .16) }
+  if v < .62 { c = mix(by_tone(rock, l + .3 * (rnd(int(floor(u * 3)), h, 850) - .5)), by_tone(wall, l), .3); return town_done(c) }
+  let run = noise(x / .16 + 40, y / 3, 851); if run > .66 && abs(x) < .62 && y < .85 { c = mix(c, by_tone(rock, l - .2), .30) }
+  if h % 5 == 2 && tint_ != 2 {                   // half of them timbered: posts, rails, a slanting brace here and there
+    let post = abs(abs(x) - 1.12) < .10 || abs(y) < .13 || abs(y - 2.72) < .10 || j % 3 == 1 && abs(x * .9 + y - 1.4) < .09 && abs(x) > .55; if k > 0 && post { return town_done(mix(by_tone(wood, l), by_tone(earth, l), .4)) }
+  }
+  if v > 3.60 && v < 3.80 && face == 0 { c = mix(c, by_tone(wall, l + .2), .5) }                       // a string between the floors
+  if face == 2 && rnd(h, j + 8 * k, 852) < .35 || face == 1 && rnd(h, j + 8 * k + 200, 852) < .45 || k >= floors { return town_done(c) }
+  // the ground floor of the front: a door, a shop with a wide pane, or windows
+  let shop = face == 0 && whole && k == 0 && h % 3 == 1
+  if face == 0 && k == 0 && j == door {
+    if abs(x) < .60 && y < 2.35 { let leaf_ = abs(x) > .50 || y > 2.24; return town_done(leaf_ ? by_tone(rock, l + .2) : y > 1.9 ? rgb(1, .78, .38) : abs(x) < .02 || abs(y - .9) < .04 ? wood.shade : tint_of(shut + 2, l - .25) * .72) }
+  }
+  let half = shop ? 1.02 : k == 0 ? .52 : .47; let low = shop ? .55 : .82; let high = shop ? 2.42 : 2.18 - .10 * k
+  let n = 64 * face + 8 * k + (j & 7)
+  if abs(x) < half && y > low && y < high {
+    let frame = abs(x) > half - .07 || y > high - .07 || y < low + .06 || abs(x) < .03 || abs(y - mix(low, high, .62)) < .03
+    let on = shop ? (rnd(h, 3, 853) < .7 ? 0.0 : 208 + 5 * rnd(h, 3, 853)) : lit_window(h, n)
+    if frame { return town_done(t > on ? mix(by_tone(wall, l), rgb(1, .70, .30), .4) : by_tone(wall, l + .12)) }
+    if t > on { let warm = .5 + .5 * rnd(h, n, 854) - .5 * (y - low) / (high - low); let still_ = rnd(h, n, 855) < .22 && hypot(x - .12, (y - low - .5) * .6) < .20; return still_ ? rgb(.52, .24, .22) : in_air(mix(rgb(1, .88, .50), rgb(1, .60, .24), clamp(warm, 0, 1))) }
+    let see = norm(p - cam.o); let back = see - spot.n * (2 * dot(see, spot.n)); if sun_power > .2 && dot(back, sun_now) > .985 { return rgb(1, .88, .58) }
+    return town_done(noise(x * 2 + y + h, 1, 856) > .56 ? mix(sky[2], water.half, .35) : mix(water.shade, sky[5], .35))
+  }
+  if y > low - .12 && y < low && abs(x) < half + .12 || y > high && y < high + .16 && abs(x) < half + .10 { return town_done(by_tone(wall, l + (y < low ? .25 : 0))) }          // sill, lintel
+  if !whole && !shop && h % 4 != 0 && abs(x) > half + .02 && abs(x) < half + .46 && y > low && y < high { let slat = abs((y / .16) % 1) < .3; return town_done(tint_of(shut + 2, l - .1) * (slat ? .55 : .72)) }
+  return town_done(c)
+}
+// roofs. local: (metres along, metres down from the ridge, which slope)
+material Tiles_ 224 { haze = .999; ink = roof; traits = [.lifts, .casts]; gap = .04; nib = 6; length = 4; outline = .72; paint = tiles_colour() }
+fn tiles_colour() -> colour {
+  let h = spot.id; let u = spot.local.x; let v = spot.local.y; let row = int(floor(v / .40)); let col = int(floor(u / .46 + .5 * (row & 1))); let p = spot.p
+  let l = lit_by_day() + (spot.shadow ? 0 : .30 * low_sun * smooth(.02, .3, spot.light)); let own = rnd(row * 61 + col, h, 857); let sort = h % 7
+  let a = sort == 0 ? mix(roof.lit, earth.lit, .55) : sort == 1 ? mix(roof.lit, rock.half, .45) : sort == 2 ? mix(roof.lit, crop.lit, .22) : roof.lit; let b = sort == 1 ? mix(roof.half, rock.half, .5) : mix(roof.half, earth.half, .22 + .25 * (h % 3)); let d = sort == 1 ? mix(roof.shade, sky[5], .45) : sort == 2 ? mix(roof.half, earth.half, .35) : sort == 0 ? mix(roof.shade, roof.half, .62) : sort == 4 ? mix(roof.half, crop.half, .28) : mix(roof.shade, roof.half, .28)
+  let moss = noise(p.x / 1.9 + 9 * h, p.z / 1.9 + v / 3, 858) + .16 * spot.luck; let newer = noise(u / 2.4 + 5 * h, v / 1.7, 859) > .80
+  var c = l > .34 ? a : l > .02 ? b : d
+  c = own < .16 ? mix(c, roof.shade, .45) : own > .86 ? mix(c, by_tone(wall, l), .24) : c * (.92 + .16 * own); if newer { c = mix(c, l > .02 ? roof.lit : roof.half, .5) }
+  if moss > .74 { c = mix(c, l > .1 ? mix(leaf.half, crop.half, .4) : mix(fir.half, leaf.shade, .5), .60) }
+  let g = v / .40 - row; if g > .80 && spot.dist < 170 { c = mix(c, roof.shade, .55) }                 // the shadow under each row
+  if v < .22 { c = mix(c, l > 0 ? mix(roof.lit, wall.lit, .35) : mix(roof.half, wall.half, .3), .75) }        // the ridge
+  return town_done(c)
+}
+material Brick_ 225 { haze = .999; ink = roof; traits = [.lifts, .casts]; gap = 0; nib = 5; length = 4; paint = brick_colour() }
+fn brick_colour() -> colour { let l = lit_by_day() + .25 * (rnd(int(floor(spot.p.y / .2)), int(floor((spot.p.x + spot.p.z) / .45)), 860) - .5); return town_done(mix(by_tone(roof, l), by_tone(spot.id & 1 == 0 ? wall : earth, l), .42)) }
+material Timber_ 226 { haze = .999; ink = wood; traits = [.lifts, .casts]; gap = 0; nib = 5; length = 8; paint = town_done(mix(by_tone(wood, lit_by_day()), by_tone(rnd(spot.id, 1, 861) < .5 ? earth : rock, lit_by_day()), .4 * rnd(spot.id, 2, 861))) }
+// painted things by number, the colours of tint_ in mill.onda and some more
+material Coloured_ 227 (k: float) { haze = .999; ink = red; traits = [.lifts, .casts, .local]; gap = 0; nib = 5; length = 6; paint = town_done(paint_of(k, lit_by_day())) }
+fn paint_of(k, l: float) -> colour {
+  if k >= 12 { return l > .05 ? red.lit : mix(red.lit, red.half, .55) } if k >= 10 { let c = k < 11 ? mix(wall.half, roof.lit, .42) : mix(wood.shade, earth.shade, .5); return l > .34 ? mix(c, sun_colour, .2) : l > .05 ? c : c * .74 }
+  let c = k < 1 ? wall.lit : k < 2 ? red.lit : k < 3 ? mix(leaf.half, sky[5], .4) : k < 4 ? mix(sky[5], water.half, .4) : k < 5 ? crop.lit : k < 6 ? roof.half : k < 7 ? mix(earth.half, wood.shade, .4) : k < 8 ? mix(red.half, sky[4], .35) : k < 9 ? mix(wall.half, crop.half, .4) : mix(water.shade, wood.shade, .5)
+  return l > .34 ? mix(c, sun_colour, .16) : l > .05 ? c * .88 : mix(c * .58, sky[5], .22)
+}
+fn part_of(k: int, id: int) -> Part = Coloured_(k + .5, id: 256 * k + (id & 255))
+// one slope of a roof: from its ridge a-b down to its eaves c-d; it sags, has a thickness, and near by its rows of tiles stand out
+thing slope_(a, b, c, d: vec3, rows: int, id: int) {
+  let n0 = norm(cross(b - a + d - c, c - a)); let n = n0.y < 0 ? n0 * -1 : n0; let long = len(d - c); let down = len(c - a); let fine = rows > 4
+  fn_rows(a, b, c, d, n, rows, long, down, fine, id)
+  let e = n * -.16; quad(c, d, d + e, c + e, norm(c - a), Timber_(id: id)); quad(a, c, c + e, a + e, norm(c - d), Timber_(id: id)); quad(b, d, d + e, b + e, norm(d - c), Timber_(id: id))
+}
+thing fn_rows(a, b, c, d, n: vec3, rows: int, long, down: float, fine: bool, id: int) {
+  let cols = fine ? 4 : 2
+  for r in 0..rows { let v0 = r / float(rows); let v1 = (r + 1) / float(rows)
+    for k in 0..cols { let u0 = k / float(cols); let u1 = (k + 1) / float(cols); let p = roof_point(a, b, c, d, u0, v0, n, 0, id); let q = roof_point(a, b, c, d, u1, v0, n, 0, id); let s = roof_point(a, b, c, d, u1, v1, n, fine ? .055 : 0, id); let w = roof_point(a, b, c, d, u0, v1, n, fine ? .055 : 0, id)
+      quad_marked(p, q, s, w, n, (u0 * long, v0 * down, 0), (u1 * long, v0 * down, 0), (u1 * long, v1 * down, 0), (u0 * long, v1 * down, 0), Tiles_(id: id))
+      if fine { quad_marked(w, s, s - n * .07, w - n * .07, norm(c - a), (u0 * long, v1 * down - .05, 0), (u1 * long, v1 * down - .05, 0), (u1 * long, v1 * down - .01, 0), (u0 * long, v1 * down - .01, 0), Tiles_(id: id)) } } }
+}
+fn roof_point(a, b, c, d: vec3, u, v: float, n: vec3, up: float, id: int) -> vec3 = mix(mix(a, b, u), mix(c, d, u), v) + n * (up - .16 * sin(180° * u) * (1 - .4 * v) * (.3 + rnd(id, 20, 842)) - .05 * sin(180° * v))
+thing wall_(a, b, c, d, n: vec3, wide: int, low, high: float, face: int, id: int) { quad_marked(a, b, c, d, n, (0, low, face), (wide, low, face), (wide, high, face), (0, high, face), Front_(id: id)) }
+thing chimney_(p: vec3, tall, w: float, pots, id: int) {
+  box(p + (0, tall / 2 - 1, 0), (w, tall / 2 + 1, .36), Brick_(id: id)); box(p + (0, tall - .12, 0), (w + .07, .09, .43), Brick_(id: id + 1)); for i in 0..pots { revolve(p + ((i - (pots - 1) / 2.0) * .42, tall - .05, 0), [(.13, 0), (.11, .42), (.14, .46), (.14, .5), (0, .46)], Brick_(id: id), sides: 7) }
+}
+thing dormer(p: vec3, back: vec3, id: int) {      // its front's middle foot; it looks along -back
+  let s = norm((back.z, 0, -back.x)); let w = .62; let f = p - back * .02; let y = (0, 1.25, 0); let top = f + (0, 1.85, 0); let deep = back * 2.1
+  quad_marked(f - s * w, f + s * w, f + s * w + y, f - s * w + y, back * -1, (4.24, 4.45, 0), (4.76, 4.45, 0), (4.76, 5.98, 0), (4.24, 5.98, 0), Front_(id: id)); tri(f - s * w + y, f + s * w + y, top, back * -1, back * -1, back * -1, (4.0, 6.4, 0), (4.0, 6.4, 0), (4.0, 6.4, 0), Front_(id: id))
+  for k in [-1, 1] { quad(f + s * (w * k), f + s * (w * k) + y, f + s * (w * k) + y + deep, f + s * (w * k) + deep, s * k, Tiles_(id: id)); let e = s * (k * (w + .16)); quad(top - back * .14, f + e + (0, 1.05, 0) - back * .14, f + e + (0, 1.05, 0) + deep, top + deep, norm(s * k + (0, 1.1, 0)), Tiles_(id: id)) }
+}
+thing town_house_(h: House_) {
+  let w = h.wide / 2; let d = h.deep; let e = h.eaves; let r = e + h.rise; let n = windows_of(h.wide); let nd = windows_of(d); let y0 = -3.0; let id = h.id; let o = .34; let rows = h.fine > 1 ? 13 : h.fine == 1 ? 3 : 2
+  place (h.p, turn: h.yaw) {
+    wall_((-w, y0, 0), (w, y0, 0), (w, e, 0), (-w, e, 0), (0, 0, -1), n, y0, e, 0, id); wall_((w, y0, d), (-w, y0, d), (-w, e, d), (w, e, d), (0, 0, 1), n, y0, e, 2, id)
+    for s in [-1, 1] { wall_((s * w, y0, 0), (s * w, y0, d), (s * w, e, d), (s * w, e, 0), (s, 0, 0), nd, y0, e, 1, id) }
+    let fall_ = h.rise * o / (h.kind == 1 ? w : d / 2)
+    if h.kind == 0 || h.kind == 2 {
+      let cut = h.kind == 2 ? min(w * .55, 2.6) : -.18
+      slope_((-w + cut, r, d / 2), (w - cut, r, d / 2), (-w - .18 - (h.kind == 2 ? .14 : 0), e - fall_, -o), (w + .18 + (h.kind == 2 ? .14 : 0), e - fall_, -o), rows, id); slope_((w - cut, r, d / 2), (-w + cut, r, d / 2), (w + .18 + (h.kind == 2 ? .14 : 0), e - fall_, d + o), (-w - .18 - (h.kind == 2 ? .14 : 0), e - fall_, d + o), rows, id)
+      if h.kind == 0 { for s in [-1, 1] { let m = nd / 2.0; tri((s * w, e, 0), (s * w, e, d), (s * w, r - .05, d / 2), (s, 0, 0), (s, 0, 0), (s, 0, 0), (0, e, 1), (nd, e, 1), (m, r, 1), Front_(id: id)) } }
+      else { for s in [-1, 1] { let top = (s * (w - cut), r, d / 2); slope_(top, top, (s * (w + .32), e - fall_, s > 0 ? -o : d + o), (s * (w + .32), e - fall_, s > 0 ? d + o : -o), rows, id) } }
+    } else {
+      for s in [-1, 1] { slope_((0, r, s > 0 ? -.22 : d + .22), (0, r, s > 0 ? d + .22 : -.22), (s * (w + o), e - fall_, s > 0 ? -.22 : d + .22), (s * (w + o), e - fall_, s > 0 ? d + .22 : -.22), rows, id) }
+      let step = h.fine > 0 && id % 4 == 1        // some gables climb in steps above the roof
+      for q in [0.0, d] { let z_ = q == 0 ? -1.0 : 1.0; let m = n / 2.0; tri((-w, e, q), (w, e, q), (0, r, q), (0, 0, z_), (0, 0, z_), (0, 0, z_), (0, e, q == 0 ? 0 : 2), (n, e, q == 0 ? 0 : 2), (m, r, q == 0 ? 0 : 2), Front_(id: id))
+        if step && q == 0 { for i in 0..5 { let u = i / 5.0; let x1 = w * (1 - u); let ya = mix(e, r, u); box((0, ya + .45, -.06), (x1 * (i == 4 ? .9 : 1) + .12, .5, .20), part_of(0, id)); box((0, ya + .98, -.06), (x1 * (i == 4 ? .9 : 1) + .2, .05, .28), Brick_(id: id)) } } }
+    }
+    // chimneys, dormers
+    let c = rnd(id, 12, 842); let cx = (c - .5) * w * 1.2; let cz = d * (.30 + .4 * rnd(id, 13, 842)); let on = h.kind == 1 ? r - h.rise * abs(cx) / w : r - h.rise * abs(cz - d / 2) / (d / 2); if h.fine > 0 || id % 2 == 0 { chimney_((cx, on, cz), 1.5 + .7 * c, .42 + .25 * rnd(id, 14, 842), 1 + id % 3, 500 + 2 * id) }
+    if h.fine > 1 && h.wide > 8 { chimney_((-cx * .8 + .9, (h.kind == 1 ? r - h.rise * abs(-cx * .8 + .9) / w : r - h.rise * .35), d * (h.kind == 1 ? .75 : .675)), 1.6, .4, 2, 501 + 2 * id) }
+    if h.fine > 0 && h.kind != 1 { let count = min(n - 1, 1 + id % 3); let z_ = d * .17; let y_ = e + h.rise * z_ / (d / 2); for i in 0..count { let x = (i - (count - 1) / 2.0) * 2.45; if h.kind == 2 && abs(x) > w - 2.4 { continue } dormer((x, y_ - .1, z_ - .1), (0, 0, 1), id); if h.fine == 1 && id % 2 == 0 { dormer((x, y_ - .1, d - z_ + .1), (0, 0, -1), id) } } }
+    if h.fine > 0 && h.kind == 1 && id % 3 > 0 { let q = w * .40; let y_ = e + h.rise * (1 - q / w) * .62; for s in [-1, 1] { dormer((s * w * .62, e + h.rise * .36, d * .55), (-s, 0, 0), id) } }
+    if h.fine > 1 { house_trim(h, n, e) }
+  }
+}
+// what the houses on the quay have, as they are seen from 40 m: shutters that stand out, sills with flowers, gutters, balconies, awnings, steps
+thing house_trim(h: House_, n: int, e: float) {
+  let id = h.id; let w = h.wide / 2; let one = h.wide / n
+  for k in 0..h.floors { let base_ = k == 0 ? .55 : 3.75 + 2.8 * (k - 1); let low = base_ + .82; let high = base_ + 2.18 - .10 * k; let shop = k == 0 && id % 3 == 1
+    for j in 0..n { let x = -w + (j + .5) * one; if k == 0 && (j == h.door || shop) { continue }
+      let half = (k == 0 ? .52 : .47) * one / 2.45; if id % 4 != 0 { for s in [-1, 1] { let a = 8° + 26° * pow(rnd(id * 8 + j, 4 * k + s + 1, 862), 4); let wide = .23; let hinge = x + s * (half + .03); let shut_x = hinge + s * wide * cos(a); slab((shut_x, (low + high) / 2, -.05 - wide * sin(a)), (s * wide * cos(a), 0, -wide * sin(a)), (0, (high - low) / 2, 0), (.02 * sin(a) * s, 0, .02 * cos(a)), part_of(2 + (h.shut * 3) % 6, id)) } }
+      box((x, low - .07, -.13), (half + .14, .05, .14), Ashlar(id: 700 + (id & 63)))
+      if rnd(id, 8 * k + j, 863) < .34 { box((x, low + .05, -.22), (half + .02, .09, .10), Timber_(id: id)); for m in 0..3 { let q = (x + (m - 1) * half * .7, low + .20, -.26); lump(q, .20, Green_(id: 2000 + (8 * id + m & 255)), squash: .7, rough: .5, seed: m + id, around: 6, down: 4); lump(q + (.06, .11, -.10), .085, part_of([1, 4, 7, 0][(id + j) % 4], id), around: 5, down: 4) } } } }
+  box((0, e - .30, -.42), (w + .1, .07, .08), Iron_e(id: 100 + (id & 63))); box((w - .12, (e + .2) / 2, -.08), (.05, (e - .2) / 2, .05), Iron_e(id: 100 + (id & 63))); box((0, e - .12, -.10), (w, .10, .14), part_of(0, id))
+  let dx = -w + (h.door + .5) * one; for i in 0..3 { box((dx, .06 + .17 * i, -.95 + .28 * i), (.85, .10, .60), Ashlar(id: 760 + i)) }
+  if id % 3 == 1 {                                // a shop: its awning in stripes, a board over it, goods in front
+    let k1 = [1, 2, 4, 3][div(id, 3) % 4]; let from = -w + .35; let to = w - .35; let stripes = 8
+    for i in 0..stripes { let a = mix(from, to, i / float(stripes)); let b = mix(from, to, (i + 1) / float(stripes)); let part = part_of(i % 2 == 0 ? k1 : 0, id); quad((a, 3.50, -.02), (b, 3.50, -.02), (b, 2.95, -1.55), (a, 2.95, -1.55), (0, .94, -.33), part); quad((a, 2.95, -1.55), (b, 2.95, -1.55), (b, 2.72, -1.57), (a, 2.72, -1.57), (0, 0, -1), part) }
+    for s in [from, to] { box((s, 2.95, -.8), (.02, .02, .8), Iron_e(id: 90)) }
+    for i in 0..3 { let q = (mix(from, to, .2 + .3 * i), .32, -1.0); if abs(q.x - dx) < 1.2 { continue } box(q, (.42, .30, .30), Timber_(id: 300 + id + i)); for m in 0..4 { lump(q + (-.25 + .17 * m, .33, .06 * (m % 2)), .14, part_of([1, 4, 2][i], m), around: 6, down: 4) } }
+  } else if id % 3 == 2 && h.floors > 2 {          // a balcony on the first floor
+    let bw = min(w - .5, 1.9); box((0, 3.72, -.62), (bw, .08, .62), Ashlar(id: 780)); for s in [-1, 1] { slab((s * bw * .8, 3.35, -.35), (.07, 0, 0), (0, .28, -.28), (0, .05, .05), Ashlar(id: 781)) } box((0, 4.72, -1.2), (bw, .035, .035), Iron_e(id: 91)); for i in 0..int(bw * 7) { box((-bw + .07 + .29 * i, 4.25, -1.2), (.018, .48, .018), Iron_e(id: 91)) } for s in [-1, 1] { box((s * bw, 4.72, -.62), (.03, .035, .6), Iron_e(id: 91)); for i in 0..3 { box((s * bw, 4.25, -.25 - .35 * i), (.018, .48, .018), Iron_e(id: 91)) } }
+    if id % 2 == 0 { for i in 0..4 { slab((-bw + .5 + .8 * i, 4.42, -1.27), (.30, 0, 0), (0, .34 + .1 * (i % 2), 0), (0, 0, .015), part_of([0, 7, 3, 4][(i + id) % 4], id)) } }
+  }
+}
+// ---- the quays: a wall of large stones with rings and stains, a coping, steps down to the water, trees, benches, bollards
+material Quay_ 228 { haze = .999; ink = rock; traits = [.lifts, .casts]; gap = 0; nib = 6; length = 6; paint = quay_colour() }
+fn quay_colour() -> colour {
+  let p = spot.p; let l = lit_by_day(); let u = p.z; let c0 = abs(spot.n.y) > .7 ? masonry(p.x, p.z, .9, 1.6, l + .1, 870) : masonry(u, p.y, .55, 1.5, l, 873); let up = p.y - water_level(p.z); let damp = noise(u / 1.8, p.y / .9, 876) + .2 * spot.luck
+  if abs(spot.n.y) < .7 { if up < .28 + .3 * damp { return town_done(mix(mix(fir.shade, water.shade, .4), c0, .25)) } if up < 1.0 + .5 * damp { return town_done(mix(c0, l > .1 ? mix(leaf.half, earth.half, .5) : mix(fir.shade, leaf.shade, .5), .55)) } if noise(u / .5, p.y / 6, 877) > .72 { return town_done(mix(c0, rock.shade, .35)) } }
+  return town_done(c0)
+}
+let steps_at: [vec2] = [(2412, 1), (2456, -1), (2519, -1), (2488, 1), (2552, 1), (2578, -1), (2434, -1)]          // (z, side): stairs to the water
+fn stairs_gap(z: float, side: int) -> bool { for s in steps_at { if int(s.y) == side && abs(z - s.x) < 3.4 { return true } } return false }
+thing quays() {
+  for side in [-1, 1] { for i in 0..85 { let z0 = quay_from + 4.0 * i; let z1 = z0 + 4; let zm = z0 + 2; if abs(zm - 2600) < 5 { continue }
+    let a = quay_x(z0, side); let b = quay_x(z1, side); let ya = quay_y(z0); let yb = quay_y(z1); let gap = stairs_gap(zm, side); let back = 0.0; let n = (float(-side), 0, 0)
+    quad((a + back, ya - 6, z0), (b + back, yb - 6, z1), (b + back, yb + .02, z1), (a + back, ya + .02, z0), n, Quay_(id: 1 + side))
+    quad((a + back, ya, z0), (b + back, yb, z1), (b + side * 5.2, yb, z1), (a + side * 5.2, ya, z0), (0, 1, 0), Quay_(id: 4 + side))
+    if !gap { slab(((a + b) / 2 + .30 * side, (ya + yb) / 2 + .10, zm), (.42, 0, 0), (0, .16, 0), ((b - a) / 2, (yb - ya) / 2, 1.99), Quay_(id: 8 + i % 5)) }
+    if i % 3 == 1 && !gap { let r = ((a + b) / 2 - .06 * side, (ya + yb) / 2 - .85, zm); iron_ring(r, side, .26) }
+    if i % 5 == 2 && !gap { let q = ((a + b) / 2 + .55 * side, (ya + yb) / 2 + .2, zm); revolve(q, [(.20, 0), (.15, .32), (.15, .32), (.24, .44), (.20, .56), (0, .58)], Iron_e(id: 110 + i % 9), sides: 9) }
+  } }
+  for s, i in steps_at { let side = int(s.y); let y = quay_y(s.x); let x = quay_x(s.x, side); for k in 0..11 { let z = s.x - 3.2 + .30 * k * 2; box((x - side * 1.2, y - .16 - .30 * k - 1.5, z + .30), (1.25, 1.5, .34), Quay_(id: 20 + k)) } box((x - side * 1.2, y - 3.6 - 1.2, s.x + 4.3), (1.25, 1.2, 1.5), Quay_(id: 40)) }
+}
+thing iron_ring(p: vec3, side: int, r: float) { for k in 0..8 { let a = 45° * k; let b = a + 45°; let c = p + (0, -r, 0); let q = c + (0, r * cos(a), r * sin(a)); let s = c + (0, r * cos(b), r * sin(b)); slab((q + s) / 2, (.04, 0, 0), (s - q) * .56, norm(cross((1, 0, 0), s - q)) * .04, Iron_e(id: 120)) } box(p + (.05 * side, 0, 0), (.08, .07, .07), Iron_e(id: 120)) }
+material Lantern_ 229 (on: float) { traits = [.lifts, .noedge]; glow = t > on; nib = 4; paint = t > on ? (t < on + .12 ? rgb(1, .60, .22) : rgb(1, .92, .62)) : in_air(mix(sky[3], wall.half, .4)) }
+thing lamp_post(p: vec3, tall: float, on: float, id: int) {            // p: where it burns
+  let f = p - (0, tall, 0); revolve(f, [(.20, 0), (.20, .25), (.11, .40), (.07, .9), (.055, tall - .5), (.10, tall - .45), (.05, tall - .38), (.05, tall - .30)], Iron_e(id: 130), sides: 7); box(f + (0, tall - .75, 0), (.30, .025, .025), Iron_e(id: 130))
+  revolve(p - (0, .30, 0), [(.10, 0), (.21, .42), (.21, .42), (0, .42)], Lantern_(on, id: id), sides: 6); revolve(p + (0, .12, 0), [(.27, 0), (.10, .20), (.03, .34), (0, .36)], Iron_e(id: 130), sides: 6)
+}
+thing quay_lamps_now() { for side in [-1, 1] { for i in 0..40 { let p = lamp_place(i, side); if abs(p.z - 2600) < 7 || p.z < cam.o.z - 12 || stairs_gap(p.z, side) || !seen(p, 6) { continue } lamp_post(p, 4.45, lamp_on(i, side), 40 * (side + 1) + i) } } bridge_lamps() }
+// plane trees, cut back every winter: knuckles at the ends of thick arms, round heads
+thing plane_tree(p: vec3, tall: float, id: int) {
+  tube([p - (0, .2, 0), p + (.05, tall * .45, 0), p + (.0, tall * .62, .05)], [.24, .18, .17], 7, a_bole(2, 3000 + id)); let h = p + (0, tall * .62, 0)
+  for i in 0..5 { let a = 72° * i + 40° * rnd(id, i, 878); let e = h + (1.25 * cos(a), .75 + .4 * rnd(id, i, 879), 1.25 * sin(a)); tube([h - (0, .1, 0), mix(h, e, .55) + (0, -.05, 0), e], [.11, .08, .09], 5, a_bole(2, 3000 + id)); shrub(e + (0, .55, 0), 1.0 + .35 * rnd(id, i, 880), (0, .1, 0), 36, 700 + 7 * id + i) }
+}
+// ---- the market below the church, the stairs, the church
+thing stairs_up() { let x0 = quay_x(2519, -1) - 29.0; let y0 = height(x0 + .5, 2519) - .05; let y1 = 19.6; let n = 20; for i in 0..n { let u = (i + 1) / float(n); box((x0 + 1.2 - 8.2 * i / n - 4.6, mix(y0, y1, u) + .12 - 2.0, 2519), (4.6, 2.0, 13.5 - 4.5 * u), Quay_(id: 50 + i % 7)) } for s in [-1, 1] { slab((x0 - 4.2, mix(y0, y1, .5) + .3, 2519 + 12.0 * s), (4.6, (y1 - y0) * -.52, 0), (0, .9, 0), (0, 0, .35), Quay_(id: 60)); box((x0 - .2, y0 + 1.0, 2519 + 12.6 * s), (.55, 1.4, .55), Quay_(id: 61)); lump((x0 - .2, y0 + 2.8, 2519 + 12.6 * s), .55, Quay_(id: 62), around: 9, down: 7) } }
+thing church() {
+  let y = church_y; let x = church_at.x; let z = church_at.y; let id = 640
+  // the tower with its corner buttresses, strings, a clock on each side, sound holes, a steep helmet with four small ones
+  shaft(x, z, y - 4, y + 25.5, (4.0, 4.0), (3.8, 3.8), Ashlar(id: id)); for h in [9.0, 18.0, 25.6] { box((x, y + h, z), (4.15, .22, 4.15), Ashlar(id: id + 1)) } for a in [-1, 1] { for b in [-1, 1] { shaft(x + 3.7 * a, z + 3.7 * b, y - 4, y + 18, (1.0, 1.0), (.5, .5), Ashlar(id: id + 2)); revolve((x + 3.5 * a, y + 25.8, z + 3.5 * b), [(.55, 0), (.55, 1.2), (.7, 1.25), (0, 3.4)], Slate_(id: id), sides: 6) } }
+  revolve((x, y + 25.8, z), [(5.2, 0), (4.6, .5), (3.2, 5), (1.7, 11.5), (0, 19)], Slate_(id: id + 1), sides: 8); box((x, y + 45.8, z), (.05, 1.3, .05), Iron_e(id: 140)); box((x, y + 46.2, z), (.05, .05, .5), Iron_e(id: 140))
+  for q, i in [(1.0, 0.0), (-1, 0), (0, 1), (0, -1)] { let n = (q.x, 0, q.y); let s = (-q.y, 0, q.x)
+    for k in [-1, 1] { let c = (x, y + 21.6, z) + n * 3.88 + s * (1.15 * k); slab(c, s * .62, (0, 1.7, 0), n * .05, Black_(id: 20 + i)); revolve(c + (0, 1.7, 0), [(.62, -.05), (.62, .05), (0, .05)], Black_(id: 24 + i), axis: n, sides: 14); for m in 0..5 { slab(c + (0, -1.3 + .62 * m, 0) + n * .06, s * .60, (0, .05, 0) + n * .06, n * .02, Timber_(id: 30)) } }
+    revolve((x, y + 14.0, z) + n * 3.95, [(1.85, 0), (1.85, .16), (1.62, .20), (1.62, .20), (0, .20)], Dial_(id: 1), axis: n, sides: 28)
+    slab((x, y + 5.5, z) + n * 3.98, s * .45, (0, 1.6, 0), n * .05, Black_(id: 28 + i)) }
+  // the nave behind it, its choir round, buttresses and tall windows, a small tower on the ridge
+  let nx = x - 17.0; box((nx, y + 3.2, z), (13.2, 7.2, 6.4), Ashlar(id: id + 4)); for s in [-1, 1] { slope_((nx - 13.4, y + 18.2, z), (nx + 13.4, y + 18.2, z), (nx - 13.4, y + 10.0, z + 7.0 * s), (nx + 13.4, y + 10.0, z + 7.0 * s), 9, 480 + s)
+    for i in 0..6 { let wx = nx - 11 + 4.4 * i; shaft(wx - 2.2, z + 6.9 * s, y - 4, y + 8, (.55, 1.0), (.45, .3), Ashlar(id: id + 5)); slab((wx, y + 5.4, z + 6.42 * s), (.75, 0, 0), (0, 2.6, 0), (0, 0, .06), Church_glass(id: 1 + i)); revolve((wx, y + 8.0, z + 6.42 * s), [(.75, 0), (.75, .06), (0, .06)], Church_glass(id: 1 + i), axis: (0, 0, s), sides: 14) } }
+  for s in [-1, 1] { tri((nx + 13.2 * s, y + 10.3, z - 6.4), (nx + 13.2 * s, y + 10.3, z + 6.4), (nx + 13.2 * s, y + 18, z), (s, 0, 0), (s, 0, 0), (s, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, 0), Ashlar(id: id + 6)) }
+  revolve((nx - 13.2, y - 4, z), [(6.0, 0), (6.0, 13.4), (6.4, 13.6), (0, 19.8)], Ashlar(id: id + 7), sides: 14); revolve((nx - 5, y + 17.5, z), [(1.0, 0), (.9, 2.4), (1.3, 2.5), (0, 6.8)], Slate_(id: id + 3), sides: 8)
+  // the door towards the river, over three steps
+  slab((x + 4.05, y + 1.7, z), (.06, 0, 0), (0, 1.8, 0), (0, 0, 1.15), Black_(id: 40)); revolve((x + 4.0, y + 3.5, z), [(1.15, 0), (1.15, .12), (0, .12)], Black_(id: 41), axis: (1, 0, 0), sides: 16); for k in 0..10 { let a = 20° * k - 1°; box((x + 4.08, y + 3.5 + 1.5 * sin(a), z + 1.5 * cos(a)), (.14, .24, .24), Ashlar(id: id + 8)) }
+}
+material Slate_ 230 { haze = .999; ink = rock; traits = [.lifts, .casts]; gap = 0; nib = 6; length = 4; paint = slate_colour() }
+fn slate_colour() -> colour { let l = lit_by_day(); let p = spot.p; let own = rnd(int(floor(p.y / .45)), int(floor(atan2(spot.n.x, spot.n.z) * 9 + .5 * (int(floor(p.y / .45)) & 1))), 881); let c = l > .30 ? mix(roof.lit, rock.lit, .55) : l > .02 ? mix(roof.half, sky[5], .5) : mix(roof.shade, sky[6], .55); return in_air(c * (.86 + .28 * own)) }
+material Dial_ 231 { haze = .999; ink = wall; traits = [.lifts, .steady]; gap = 0; nib = 5; paint = dial_colour() }
+fn dial_colour() -> colour { let c = church_at; let r3 = spot.p - (c.x, church_y + 14, c.y); let u = abs(spot.n.x) > .5 ? r3.z : r3.x; let r = hypot(u, r3.y); let a = atan2(u, r3.y) / 30°; let tick = abs(a - round(a)) < .12 && r > 1.22 && r < 1.52; let l = smooth(209.5, 212, t) > spot.luck + .5 ? mix(rgb(1, .90, .62), rgb(1, .78, .44), r / 1.8) : by_tone(wall, .1 + .3 * lit_by_day()); return r > 1.62 ? by_tone(rock, lit_by_day()) : tick ? rgb(.22, .12, .26) : l }
+material Church_glass 232 { haze = .999; ink = water; traits = [.lifts]; gap = 0; nib = 5; glow = t > 210; paint = t > 210 + rnd(spot.id, 1, 882) ? pick(rnd(int(floor(spot.p.y / .7)), int(floor(spot.p.x / .5)), 883), [rgb(1, .72, .30), rgb(1, .84, .46), rgb(.94, .42, .26), rgb(.98, .62, .28)]) : mix(water.shade, sky[5], .3) }
+struct Stall { x, z, yaw: float; k: int }
+let stalls: [Stall] = [Stall(quay_x(2500, -1) - 16, 2500, 0, 1), Stall(quay_x(2508, -1) - 23, 2506.5, 90°, 4), Stall(quay_x(2513, -1) - 15.5, 2513.5, 0, 3), Stall(quay_x(2527, -1) - 16, 2526, 0, 2), Stall(quay_x(2532, -1) - 23, 2533, 90°, 1), Stall(quay_x(2539, -1) - 16, 2539, 0, 7), Stall(quay_x(2520, -1) - 22, 2519.5, 0, 4)]
+thing market() {
+  for s, i in stalls { let y = height(s.x, s.z); place ((s.x, y, s.z), turn: s.yaw) { let taken = i % 3 == 2                        // of some only the frame stands: they are cleared away
+    for a in [-1, 1] { for b in [-1, 1] { box((1.6 * a, 1.2, 1.1 * b), (.05, b > 0 ? 1.35 : 1.15, .05), Timber_(id: 400 + i)) } } box((0, .85, 0), (1.6, .05, .95), Timber_(id: 410 + i)); for b in [-1, 1] { box((0, .42, .85 * b), (1.55, .38, .03), Timber_(id: 420 + i)) }
+    if !taken { for k in 0..8 { let a = -1.8 + .45 * k; let part = part_of(k % 2 == 0 ? s.k : 0, i); quad((a, 2.58, 1.35), (a + .45, 2.58, 1.35), (a + .45, 2.30, -1.45), (a, 2.30, -1.45), (0, .99, -.1), part); quad((a, 2.30, -1.45), (a + .45, 2.30, -1.45), (a + .45, 2.06, -1.47), (a, 2.06, -1.47), (0, 0, -1), part) } }
+    for k in 0..(taken ? 3 : 9) { let q = (-1.2 + .55 * (k % 5), 1.02, k < 5 ? -.35 : .35); box(q, (.24, .13, .28), Timber_(id: 430 + k)); for m in 0..3 { lump(q + (-.12 + .12 * m, .15, .10 * (m % 2)), .10, part_of([1, 4, 2, 7][(k + i) % 4], m), around: 5, down: 4) } }
+    for k in 0..4 { let e = 1.9 + .5 * (k % 2); box((e, .22 + .44 * div(k, 2), -.6 + .6 * (k % 2)), (.33, .21, .25), Timber_(id: 440 + k)) } } }
+  // the well in the middle, with its iron arch
+  let w = (quay_x(2519, -1) - 12.5, 0, 2519.5); let y = height(w.x, w.z); revolve((w.x, y, w.z), [(1.7, -.3), (1.7, .22), (1.7, .22), (1.25, .24), (1.2, .95), (1.35, 1.0), (1.35, 1.12), (.95, 1.12), (.95, .7), (0, .7)], Quay_(id: 70), sides: 12); revolve((w.x, y + .6, w.z), [(.30, 0), (.22, 1.3), (.5, 1.5), (.18, 1.8), (0, 2.6)], Quay_(id: 71), sides: 8)
+}
+// ---- the stone bridge: five arches, broken waters, refuges; we go under the middle one at 3:41.3
+let span_x = river_x(2600); let span_z = 2600.0; let span_half = 5.0
+fn span_top(x: float) -> float { let d = abs(x - span_x); return d < 57 ? 21.5 - .0009 * d * d : mix(18.58, 12.9, smooth(57, 108, d)) }
+fn arch_mid(i: int) -> float = span_x + 20.5 * i + (i > 0 ? .5 : i < 0 ? -.5 : 0)
+fn arch_r(i: int) -> float = i == 0 ? 9.0 : 8.0
+fn arch_foot(i: int) -> float = i == 0 ? 10.1 : 9.7
+material Vault_ 233 { haze = .999; ink = rock; traits = [.lifts]; gap = 0; nib = 7; length = 6; paint = vault_colour() }
+fn vault_colour() -> colour {                     // local: (stones along the arch, metres through, height over the water)
+  let q = spot.local; let j = int(floor(q.x)); let f = q.x - j; let row = int(floor(q.y / 1.1 + .5 * (j & 1))); let g = abs((q.y / 1.1 + .5 * (j & 1)) % 1); let own = rnd(j, row, 884); let warm = rnd(j, row, 885); let see = norm(spot.p - cam.o); let up = q.z
+  var c = own > .66 ? mix(rock.half, wall.half, .35 + .4 * warm) : own > .3 ? mix(rock.half, rock.shade, .35) : mix(rock.shade, wall.shade, .4 * warm); if f < .07 || g < .05 { c = mix(c, rock.shade, .6) }
+  // the sun is so low that the water throws it up here: a net of gold that runs over the stones
+  let a = spot.p.x; let b = spot.p.z; let w1 = abs(noise(a / 1.3 + .8 * t, b / 2.4 - 1.1 * t, 886) - .5); let w2 = abs(noise(a / .8 - .9 * t, b / 1.7 + 1.3 * t, 887) - .5); let net = smooth(.085, .01, min(w1, w2) + .02 * spot.luck) * sun_power * smooth(.6, 3.5, up); c = mix(c, mix(foam.lit, sun_colour, .5), .72 * net)
+  c = mix(c, water.lit, .16 * sun_power * smooth(9, 1, up))
+  let damp = noise(a / 1.2 + b / 1.4, spot.p.y / .7, 888) + .2 * spot.luck; if up < .35 + .3 * damp { return mix(fir.shade, water.shade, .3) } if up < 1.5 * damp + .7 { return mix(c, mix(leaf.half, fir.shade, .4), .65) } if damp > .80 && up > 4 { return mix(c, foam.half, .35) }       // lime that runs out of the joints
+  return c
+}
+thing stone_bridge() {
+  for i in -2..=2 { let x = arch_mid(i); let r = arch_r(i); let y = arch_foot(i); let n = 22; let id = 860 + 6 * (i + 2)
+    for k in 0..n { let a = 180° * k / n; let b = 180° * (k + 1) / n; let p = (x + r * cos(a), y + r * sin(a), span_z); let q = (x + r * cos(b), y + r * sin(b), span_z); let d = (0, 0, span_half); let m = (a + b) / 2; let s0 = 34.0 * k / n; let s1 = 34.0 * (k + 1) / n; let nn = (-cos(m), -sin(m), 0)
+      quad_marked(p - d, p + d, q + d, q - d, nn, (s0, 0, p.y - 10.1), (s0, 10, p.y - 10.1), (s1, 10, q.y - 10.1), (s1, 0, q.y - 10.1), Vault_(id: 1 + i + 2))
+      for s in [-1, 1] { let z = (0, 0, s * (span_half + .10)); let o = r + .95; quad_marked(p + z, q + z, (x + o * cos(b), y + o * sin(b), span_z) + z, (x + o * cos(a), y + o * sin(a), span_z) + z, (0, 0, s), (s0, 0, 0), (s1, 0, 0), (s1, 1, 0), (s0, 1, 0), Ring_(id: id)) } }
+    for s in [-1, 1] { slab((x, y + r + .55, span_z + s * (span_half + .16)), (.5, 0, 0), (0, .85, 0), (0, 0, .2), Quay_(id: 80)) } }
+  // the walls between and over the arches, in strips that follow both curves
+  for s in [-1, 1] { for k in 0..230 { let x0 = span_x - 115 + k; let x1 = x0 + 1; let y0 = bridge_low(x0); let y1 = bridge_low(x1); let z = span_z + s * span_half; quad((x0, y0, z), (x1, y1, z), (x1, span_top(x1), z), (x0, span_top(x0), z), (0, 0, s), Quay_(id: 82)) }
+    for k in 0..58 { let x0 = span_x - 116 + 4 * k; let a = span_top(x0); let b = span_top(x0 + 4); let m = (x0 + 2, (a + b) / 2, span_z + s * (span_half - .10)); slab(m + (0, .48, 0), (2.01, (b - a) / 2, 0), (0, .50, 0), (0, 0, .28), Quay_(id: 84 + k % 5)); slab(m + (0, 1.02, 0), (2.01, (b - a) / 2, 0), (0, .10, 0), (0, 0, .40), Quay_(id: 90 + k % 5)); slab(m - (0, .12, -.18 * s), (2.01, (b - a) / 2, 0), (0, .14, 0), (0, 0, .30), Quay_(id: 90)) } }
+  for k in 0..58 { let x0 = span_x - 116 + 4 * k; let a = span_top(x0); let b = span_top(x0 + 4); quad((x0, a, span_z - span_half), (x0 + 4, b, span_z - span_half), (x0 + 4, b, span_z + span_half), (x0, a, span_z + span_half), (0, 1, 0), Cobbles_(id: 1)) }
+  // piers: they break the water with an edge on both sides, over it a refuge with a bench
+  for i in 0..4 { let x = (arch_mid(i - 2) + arch_r(i - 2) + arch_mid(i - 1) - arch_r(i - 1)) / 2; let w = (arch_mid(i - 1) - arch_r(i - 1) - arch_mid(i - 2) - arch_r(i - 2)) / 2
+    box((x, 7.6, span_z), (w + .02, 2.6, span_half), Quay_(id: 96)); let top = span_top(x)
+    for s in [-1, 1] { let z = span_z + s * span_half; let tip = (x, 0, z + s * 3.6)
+      for e in [-1, 1] { let c = (x + e * w, 0, z); let n = norm((e * 3.6, 0, s * w)); quad((c.x, 5, c.z), (tip.x, 5, tip.z), (tip.x, 15.2, tip.z), (c.x, 15.2, c.z), n, Quay_(id: 98)); tri((c.x, 15.2, c.z), (tip.x, 15.2, tip.z), (x, 18.0, z), norm(n + (0, 1, 0)), norm(n + (0, 1, 0)), norm(n + (0, 1, 0)), (0, 0, 0), (0, 0, 0), (0, 0, 0), Quay_(id: 99)) }
+      box((x, 15.25, z + 1.2 * s), (w + .1, .14, 1.6), Quay_(id: 97))
+      if s < 0 { iron_ring_front((x, 12.4, z + s * 3.62), .24) }
+      if i == 1 && s < 0 || i == 2 && s > 0 { revolve((x, top + 1.1, z - .1 * s), [(.5, 0), (.42, .5), (.30, .6), (.34, 1.4), (.26, 2.0), (.30, 2.1), (.13, 2.3), (.17, 2.5), (0, 2.75)], Quay_(id: 100 + i), sides: 9) } } }
+  // nests of house martins under the ring, a rusty ladder, weed
+  for i in 0..13 { let a = 30° + 9.5° * i; let r = 8.93; lump((span_x + r * cos(a), 10.1 + r * sin(a), span_z - 4.55 + .5 * (i % 3)), .17, Mud_(id: i), squash: .8, rough: .3, seed: i, around: 8, down: 5) }
+  for k in 0..12 { box((span_x + 8.86, 10.6 + .4 * k, span_z - 2.8), (.05, .025, .26), Iron_e(id: 145)) } for s in [-1, 1] { box((span_x + 8.84, 12.8, span_z - 2.8 + .27 * s), (.03, 2.5, .03), Iron_e(id: 145)) }
+}
+thing bridge_lamps() { for k in 0..8 { let x = span_x - 42 + 12 * k; for s in [-1, 1] { let p = (x, span_top(x) + 3.6, span_z + s * (span_half - .1)); if seen(p, 3) { lamp_post(p, 2.6, 215.2 + .42 * k + .2 * s, 320 + 2 * k + (s > 0 ? 1 : 0)) } } } }
+thing iron_ring_front(p: vec3, r: float) { for k in 0..8 { let a = 45° * k; let b = a + 45°; let c = p + (0, -r, 0); let q = c + (r * sin(a), r * cos(a), 0); let s = c + (r * sin(b), r * cos(b), 0); slab((q + s) / 2, (0, 0, .04), (s - q) * .56, norm(cross((0, 0, 1), s - q)) * .04, Iron_e(id: 121)) } }
+material Mud_ 234 { haze = .999; ink = earth; traits = [.lifts, .soft]; gap = 0; nib = 4; paint = spot.n.y > .35 ? rgb(.13, .08, .18) : mix(earth.half, crop.half, .3 + .4 * spot.luck) }
+fn bridge_low(x: float) -> float {                // the underside of the wall there: the arches' backs, else deep down; on land two small arches over the quay's road
+  for i in -2..=2 { let d = abs(x - arch_mid(i)); let r = arch_r(i) + .02; if d < r { return arch_foot(i) + sqrt(r * r - d * d) } }
+  let e = abs(abs(x - span_x) - 70.0); if e < 3 { return 13.4 + sqrt(9 - e * e) } return 5
+}
+material Cobbles_ 235 { haze = .999; ink = rock; traits = [.lifts]; gap = 0; nib = 6; length = 3; paint = town_done(paved(spot.p)) }
+fn paved(p: vec3) -> colour {                   // wet stones: the sky lies on them, puddles stand in the ruts
+  let l = lit_by_day(); let own = rnd(int(floor(p.x / .5)), int(floor(p.z / .5)), 890); let wet = noise(p.x / 3.4, p.z / 3.4, 891) + .3 * (noise(p.x / .9, p.z / .9, 892) - .5); let see = norm(p - cam.o); let way = (see.x, max(-see.y, .02), see.z)
+  let c = l > .10 ? mix(rock.lit, earth.lit, .35 + .4 * own) : l > -.1 ? mix(rock.half, earth.half, .3 + .5 * own) : mix(mix(rock.shade, earth.shade, .3), rock.half, .30 * own)
+  let shine = dot(way, sun_now) > .985 && sun_power > .1 ? mix(sun_colour, foam.lit, .3) : sky_at(way); return wet > .66 ? mix(c, shine, .74) : mix(c, shine, .07 + .20 * smooth(.35, .05, abs(see.y)))
+}
+// the gate at the town's end of the bridge: a square tower, its passage, a gallery on corbels, a steep roof, lit slits
+thing gate_tower() {
+  let x = span_x - 56.0; let z = span_z; let y = span_top(x); let id = 660; let half = 4.6
+  for s in [-1, 1] { shaft(x, z + 3.55 * s, y - 14, y + 5.2, (half + .3, 1.35), (half, 1.25), Ashlar(id: id + 1 + s)) } shaft(x, z, y + 5.2, y + 19, (half, 4.8), (half - .1, 4.7), Ashlar(id: id + 3))
+  for s in [-1, 1] { for k in 0..12 { let a = 15° * k; let b = a + 15°; let c = (x + (half + .12) * s, y + 3.0, z); quad_marked(c + (0, 2.3 * sin(a), 2.3 * cos(a)), c + (0, 3.2 * sin(a), 3.2 * cos(a)), c + (0, 3.2 * sin(b), 3.2 * cos(b)), c + (0, 2.3 * sin(b), 2.3 * cos(b)), (s, 0, 0), (k, 0, 0), (k, 1, 0), (k + 1, 1, 0), (k + 1, 0, 0), Ring_(id: id)) } }
+  for k in 0..9 { let u = -4.4 + 1.1 * k; for s in [-1, 1] { shaft(x + (half + .1) * s, z + u, y + 17.6, y + 19.2, (.10, .22), (.75, .22), Ashlar(id: id + 4)); shaft(x + u, z + 4.9 * s, y + 17.6, y + 19.2, (.22, .10), (.22, .75), Ashlar(id: id + 4)) } }
+  box((x, y + 19.5, z), (half + 1.0, .35, 5.8), Ashlar(id: id + 5)); for s in [-1, 1] { box((x + (half + .8) * s, y + 20.6, z), (.2, .8, 5.8), Ashlar(id: id + 6)); box((x, y + 20.6, z + 5.6 * s), (half + .8, .8, .2), Ashlar(id: id + 6)) }
+  for a in [-1, 1] { for b in [-1, 1] { revolve((x + 5.2 * a, y + 18.2, z + 5.4 * b), [(.2, 0), (1.15, 1.2), (1.15, 4.4), (1.35, 4.5), (0, 8.4)], Ashlar(id: id + 7), sides: 9); revolve((x + 5.2 * a, y + 22.7, z + 5.4 * b), [(1.38, 0), (.7, 1.9), (0, 4.0)], Slate_(id: 700), sides: 9) } }
+  revolve((x, y + 21.0, z), [(6.4, 0), (5.2, 1.0), (2.6, 7.0), (1.0, 11.0), (1.0, 11.0)], Slate_(id: 701), sides: 4); revolve((x, y + 32, z), [(.9, 0), (.8, 1.6), (1.1, 1.7), (0, 4.2)], Slate_(id: 702), sides: 8); box((x, y + 36.8, z), (.04, .9, .04), Iron_e(id: 150))
+  for q in [(-2.0, 9.0), (2.0, 9.0), (0.0, 13.6)] { for s in [-1, 1] { box((x + q.x * .9, y + q.y, z + 4.78 * s), (.42, .95, .06), Church_glass(id: 60)); box((x + q.x * .9, y + q.y - 1.05, z + 4.86 * s), (.62, .10, .16), Ashlar(id: id + 8)); box((x + (half + .02) * s, y + q.y + 1.5, z + q.x), (.06, .8, .36), Church_glass(id: 61)) } }
+  for s in [-1, 1] { lamp_post((x + 6.6, y + 4.0, z + 3.2 * s), 4.0, 212.5, 300 + s) }
+}
+// ---- the ground of the town (land.onda asks this): cobbles in streets and squares, gardens behind the houses
+fn town_ground(p: vec3) -> colour {
+  let q = town_d(p.x, p.z); let d = q.x; if spot.n.y < .90 && d > 9 { let l = lit_by_day(); let row = abs((p.y / .92 + .25 * noise(p.z / 7, 1, 862)) % 1); let bush = noise(p.z / 1.1, floor(p.y / .92), 947); return town_done(row < .22 ? by_tone(rock, l + .1) : row < .82 && bush > .30 ? mix(by_tone(leaf, l + .12), by_tone(bush > .66 ? crop : fir, l), .45) : by_tone(earth, l)) }          // vines on the bank below the church, a low wall under each row
+  if q.y < 0 && d > 6 && d < 31 && p.z > square_from && p.z < square_to {        // the market: bands of pale slabs, a ring round the well, straw and leaves the stalls have left
+    let l = lit_by_day(); let bx = abs((d - 8.6) % 7.6); let bz = abs((p.z - 2499.7) % 7.9); let r = hypot(d - 12.5, p.z - 2519.5); let c = paved(p); let band = bx < .55 || bz < .55 || abs(r - 3.6) < .5; let joint = noise(p.x / .7, p.z / .5, 948)
+    if band { return town_done(mix(c, by_tone(wall, l + .2 * joint - .1), .62)) } return town_done(joint > .80 ? mix(c, by_tone(crop, l), .5) : joint < .26 ? mix(c, by_tone(rock, l - .3), .55) : c)
+  }
+  let garden = d > 21 && d < 30 || d > 55 && d < 63 || d > 88 && d < 97; let edge = noise(p.x / 5, p.z / 5, 893)
+  if (garden || d > 118) && edge > .36 && !(q.y < 0 && p.z > square_from - 6 && p.z < square_to + 6) { let l = lit_by_day(); let bed = abs((p.z / 1.7) % 1) < .4 && noise(p.x / 11, p.z / 11, 894) > .5; return town_done(bed ? mix(by_tone(earth, l), by_tone(leaf, l), .3 + .4 * spot.luck) : mix(by_tone(grass, l), by_tone(leaf, l), .4 + .5 * spot.luck)) }
+  return town_done(paved(p))
+}
+fn in_streets(x, z: float) -> bool { if z < 2372 || z > 2722 || x < -400 || x > 170 { return false } let q = town_d(x, z); let side = int(q.y); let u = (z - 2522) / (side < 0 ? 186.0 : 170.0); let v = q.x / (side < 0 ? 152.0 : 134.0); return u * u + v * v < 1 + .10 * (noise(x / 14, z / 14, 895) - .5) }
+// the water between the quays: what it mirrors, its waves, the sun's road where the bridge lets it through
+fn town_water(p: vec3, own: colour, flat: float) -> colour {
+  let v = norm(p - cam.o); let a = noise(p.x / 1.7 + .25 * t, p.z / .6 - .5 * t, 898) - .5; let b = noise(p.x / 5 - .1 * t, p.z / 1.9 + .3 * t, 899) - .5; let n = norm((.05 * a + .03 * b, 1, .13 * a + .10 * b + .04 * spot.luck)); let way0 = v - n * (2 * dot(v, n)); let way = norm((way0.x, max(way0.y, .02), way0.z))
+  let sky_ = mirrored(p, .10); let shaded = thrown(p); let m = town_mirror(p, way, sky_); let c = mix(own, m, shaded ? .34 + .44 * flat : .42 + .42 * flat)
+  let foam_ = noise(spot.local.x / 1.2, spot.local.y / 7, 900) + .1 * spot.luck; let d = foam_ > .86 ? mix(c, foam.half, .45) : c; return d
+}
+// ---- what the river mirrors here (river.onda asks this): the fronts on the quay with their lit windows, the lamps as long streaks
+let row_a: [vec4] = {                              // for each 2 m of both banks: eaves and ridge over the quay, tint, lamp-lit share
+  var all: [vec4] = []; for side in [-1, 1] { for i in 0..170 { let z = quay_from + 2.0 * i + 1 + later; var best = (0.0, 0, 0, 0); for h in town_list { if h.fine == 2 && abs(h.p.z - z) < h.wide / 2 + .2 && (h.p.x > river_x(z)) == (side > 0) { best = (h.eaves, h.eaves + h.rise * .8, h.tint, h.id) } } all += [best] } } return all
+}
+fn town_mirror(p, way: vec3, own: colour) -> colour {
+  let side = way.x > 0 ? 1 : -1; let edge = quay_x(p.z, side); let slope = (quay_x(p.z + 8, side) - quay_x(p.z - 8, side)) / 16; let den = way.x - slope * way.z; if den * side < .02 { return own }
+  let k = (edge - p.x) / den; if k < 0 { return own } let z = p.z + way.z * k; let y = p.y + way.y * k - quay_y(z); if z < quay_from || z > quay_to { return own }
+  // lamps: streaks many times longer than wide, broken by the waves
+  let i = int(round((z - 2380) / 8.4)); let lz = 2380 + 8.4 * i; if i >= 0 && i < 40 && t > lamp_on(i, side) && abs(z - lz) < .20 + .012 * k + .5 * abs(spot.luck) * .8 && y > -3 && y < 9.5 && spot.luck > -.36 { return mix(rgb(1, .80, .40), rgb(1, .58, .24), .5 + spot.luck) }
+  if y < 0 { return mix(rock.shade, water.shade, .4) }
+  let kk = k + 11 / max(abs(den), .05); let zz = p.z + way.z * kk; let yy = p.y + way.y * kk - quay_y(zz); let n = int(floor((zz - quay_from) / 2)); if n < 0 || n > 169 { return own }
+  let h = row_a[n + (side > 0 ? 170 : 0)]; if yy > h.y || h.x < 1 { return own }
+  if yy > h.x { return mix(roof.shade, roof.half, .5 + spot.luck) }
+  let f = yy / 2.8 - floor(yy / 2.8); let g = zz / 2.45 - floor(zz / 2.45); if f > .3 && f < .8 && g > .3 && g < .7 && t > lit_window(int(h.w), int(floor(zz / 2.45)) & 31) { return rgb(1, .70, .32) }
+  return mix(tint_of(int(h.z), side > 0 ? .1 : -.2), water.shade, .30)
+}
+thing town_still() {
+  for h in town_list { town_house_(h) }
+  quays(); stairs_up(); church(); market(); stone_bridge(); gate_tower(); town_wall(); quay_goods(); jammed_here()
+  for i in 0..38 { for side in [-1, 1] { let z = 2384.2 + 8.4 * i; if abs(z - 2600) < 9 || rnd(i, side + 2, 896) < .22 || side < 0 && z > square_from + 6 && z < square_to - 6 { continue } let x = quay_x(z, side) + side * 6.6; plane_tree((x, quay_y(z), z), 4.9 + .8 * rnd(i, side + 5, 896), 40 * (side + 1) + i) } }
+  // trees in the gardens behind
+  for i in 0..150 { let side = i % 2 == 0 ? -1 : 1; let z = 2390 + 300 * rnd(i, 1, 897); let d = [25.5, 59, 92, 124, 132][i % 5] + 5 * (rnd(i, 2, 897) - .5); if !in_streets(quay_x(z, side) + side * d, z) || side < 0 && z > square_from - 9 && z < square_to + 9 && d < 90 { continue } let x = quay_x(z, side) + side * d; let r = 1.5 + 1.5 * rnd(i, 3, 897); shrub((x, height(x, z) + 1.3 * r + .6, z), r, (0, .1, 0), 60, 1600 + i) }
+}
+
+// ---- the old wall behind the last gardens with two round towers
+thing town_wall() {
+  for k in 0..9 { let z0 = 2424 + 20.0 * k; let a = (quay_x(z0, -1) - 143 + .012 * pow(z0 - 2514, 2), z0); let z1 = z0 + 20; let b = (quay_x(z1, -1) - 143 + .012 * pow(z1 - 2514, 2), z1); let y = min(height(a.x, a.y), height(b.x, b.y)); let m = ((a.x + b.x) / 2, y + 2.4, (z0 + z1) / 2); let along = (b.x - a.x, 0, b.y - a.y) * .5; let out = norm((-along.z, 0, along.x)); slab(m, along, (0, 4.2, 0), out * .8, Ashlar(id: 720 + k)); for j in 0..7 { slab(m + along * (-.86 + .286 * j) + (0, 4.7, 0), along * .085, (0, .55, 0), out * .8, Ashlar(id: 730 + k)) } }
+  for i in 0..2 { let z = i == 0 ? 2424.0 : 2604.0; let x = quay_x(z, -1) - 143 + .012 * pow(z - 2514, 2); let y = height(x, z); revolve((x, y - 2, z), [(4.6, 0), (4.1, 14), (4.1, 14), (4.9, 15), (4.9, 18), (4.9, 18), (4.2, 18)], Ashlar(id: 740 + i), sides: 16); revolve((x, y + 15.8, z), [(5.5, 0), (3.4, 4.2), (1.2, 9.5), (0, 12.5)], Slate_(id: 710 + i), sides: 12); for k in 0..4 { let a = 90° * k + 30°; box((x + 4.15 * cos(a), y + 9, z + 4.15 * sin(a)), (.25, .8, .25), Church_glass(id: 70 + k)) } }
+}
+// ---- what stands about on the quays: two cranes, barrels, crates, nets on poles, coils
+let goods_at: [vec2] = [(2402.0, -1), (2426, -1), (2470, -1), (2562, -1), (2410, 1), (2445, 1), (2520, 1), (2571, 1), (2640, 1)]
+thing crane(z: float, side: int, id: int) {
+  let p = (quay_x(z, side) + side * 2.6, quay_y(z), z); let s = float(-side); box(p + (0, .3, 0), (1.1, .3, 1.1), Quay_(id: 120)); tube([p, p + (0, 5.4, 0)], [.24, .18], 8, Timber_(id: 240 + id)); tube([p + (0, 2.0, 0), p + (s * 2.6, 6.2, .4), p + (s * 4.6, 7.8, .7)], [.16, .14, .10], 6, Timber_(id: 241 + id)); tube([p + (0, 5.3, 0), p + (s * 4.5, 7.7, .7)], [.05, .05], 4, Iron_e(id: 160)); tube([p + (s * 4.6, 7.8, .7), p + (s * 4.6, 3.4, .7)], [.03, .03], 4, Iron_e(id: 160)); lump(p + (s * 4.6, 3.0, .7), .55, part_of(8, 90), squash: .9, rough: .2, seed: id, around: 9, down: 6)
+  place (p + (0, 1.3, .35), turn: 20°, axis: (0, 0, 1)) { for k in 0..6 { let a = 60° * k; slab((.42 * cos(a), .42 * sin(a), 0), (.42 * cos(a), .42 * sin(a), 0), (-.04 * sin(a), .04 * cos(a), 0), (0, 0, .03), Timber_(id: 242 + id)) } }
+}
+thing quay_goods() {
+  crane(2449.5, -1, 1); crane(2496, 1, 2)
+  for g, i in goods_at { let side = int(g.y); let base = (quay_x(g.x, side) + side * 3.0, quay_y(g.x), g.x)
+    for k in 0..7 { let q = base + ((rnd(i, k, 1004) - .5) * 1.6, 0, (rnd(i, k, 1005) - .5) * 5.4); if k < 3 { revolve(q, [(.30, 0), (.38, .30), (.40, .48), (.38, .66), (.30, .95), (.30, .95), (0, .92)], Timber_(id: 250 + 7 * i + k), sides: 10); revolve(q + (0, .28, 0), [(.385, 0), (.392, .05)], Iron_e(id: 161), sides: 10); revolve(q + (0, .64, 0), [(.390, 0), (.383, .05)], Iron_e(id: 161), sides: 10) } else { let h = .24 + .1 * rnd(i, k, 1006); box(q + (0, h, 0), (.42, h, .34), Timber_(id: 320 + 7 * i + k)); for m in 0..3 { box(q + (0, h * (.35 + .65 * m), -.35), (.44, .03, .02), Timber_(id: 400 + k)) } if k % 2 == 1 { for m in 0..5 { lump(q + (-.25 + .12 * m, 2 * h + .04, .1 * (m % 2)), .09, part_of(k == 3 ? 0 : 8, 91), squash: .6, around: 5, down: 4) } } } }
+    if i % 2 == 1 { let far = base + (side * 1.5, 0, 4.4); for k in 0..3 { box(far + (0, 1.1, 1.7 * k), (.05, 1.25, .05), Timber_(id: 410 + i)) } for k in 0..2 { for m in 0..9 { let u = m / 9.0; let a = far + (0, 2.2 - 1.6 * u * (1 - u), 1.7 * k + 1.7 * u); let e = far + (-.25 * side, .35 + .2 * sin(6.0 * u), 1.7 * k + 1.7 * u); tube([a, e], [.022, .014], 3, part_of(m % 2 == 0 ? 2 : 6, 92)); if m < 8 { for r in 1..4 { tube([mix(a, e, r / 4.0), mix(a, e, r / 4.0) + (0, -.05, .19)], [.013, .013], 3, part_of(6, 92)) } } } } } }
+}
+// ---- 3:38 to 3:40: against the bridge's piers lies what we know from above: a part of the mill's wheel, the footbridge's rail, a red cloth
+thing jammed_here() {
+  let z = span_z - 8.9; let y = 10.0
+  for q, j in [(span_x - 10.3, 0.0), (span_x + 10.3, 3.0)] { for i in 0..10 { let a = -25° + 50° * rnd(j, i, 1007); let long = 2 + 4 * rnd(j, i, 1008); let m = (q.x + 5 * (rnd(j, i, 1009) - .5), y + .12 + .13 * i * rnd(j, i, 1010), z - 1.6 * rnd(j, i, 1011)); let d = (cos(a), .2 * (rnd(j, i, 1012) - .4), sin(a)); let r = .08 + .15 * rnd(j, i, 1013); tube([m - d * long * .5, m + (0, .1, 0), m + d * long * .5], [r, r * .9, r * .5], 6, a_bole(3, 3970 + i)) } }
+  let c = (span_x - 9.4, y + .1, z - .5); for k in 0..7 { let a = 12° + 21° * k; let b = a + 21°; let p = c + (2.3 * cos(a), 2.0 * sin(a), .5 * cos(a)); let q = c + (2.3 * cos(b), 2.0 * sin(b), .5 * cos(b)); for e in [-.42, .42] { slab((p + q) / 2 + (0, 0, e), (q - p) * .52, norm(p - c) * .11, (0, 0, .05), Timber_(id: 420 + k)) } slab(p * .5 + q * .5 - norm(p - c) * .10, (0, 0, .42), norm(p - c) * .24, (q - p) * .04, Timber_(id: 430 + k)) } for k in [1, 4] { let a = 12° + 21° * k; slab(c + (1.15 * cos(a), 1.0 * sin(a), 0), (1.15 * cos(a), 1.0 * sin(a), 0), (-.07 * sin(a), .07 * cos(a), 0), (0, 0, .06), Timber_(id: 440)) }
+  let h = (span_x + 9.6, y + .5, z - .8); slab(h + (0, .55, 0), (1.9, .55, -.2), (-.02, .06, 0), (0, 0, .05), Wood(id: 1390)); for k in 0..3 { slab(h + (-1.3 + 1.3 * k, .1 + .38 * k - .2, 0), (.05, 0, 0), (-.1, .55, 0), (0, 0, .05), Wood(id: 1391 + k)) }
+  let out = (-.87, 0, -.48); let r = (span_x - 12.5, y + 3.3, span_z - span_half - .9) + out * .14; for i in 0..5 { let a = r + (.23 * i, -.07 * i, -.41 * i) + out * (.06 * (i % 2)); let b = r + (.23 * (i + 1), -.07 * (i + 1), -.41 * (i + 1)) + out * (.06 * ((i + 1) % 2)); let e = out * .10 - (0, 1.35 + .3 * sin(2.0 * i), 0); let f = out * .10 - (0, 1.35 + .3 * sin(2.0 * (i + 1)), 0); quad(a, b, b + f, a + e, out, part_of(12, 93 + i)) }
+}

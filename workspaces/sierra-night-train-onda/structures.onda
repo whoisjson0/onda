@@ -1,0 +1,198 @@
+// Everything built along the line: rails, wires, bridges, the gallery.
+// All this is drawn in each picture, for it heaves and falls. Its shadows on the land come from `casters` in
+// film.onda: once a shot, as it stands in the middle of the shot.
+thing structures() {
+  rails()
+  overhead()
+  viaduct_spans()
+  for i in 0..16 { trestle_span(i) }
+  gallery_roof()
+  tunnel_mouths()
+}
+thing track_box(z, side, up: float, half: vec3, part: Part) {          // it lies along the track
+  let ahead = path_dir(z); let right = right_of(ahead)
+  slab(track(z, side, up), right * half.x, cross(ahead, right) * half.y, ahead * half.z, part)
+}
+
+// ---- rails and wires ----
+fn since_tail(z: float) -> float =                // seconds since the end of the train passed z, or below 0
+  t - (z - (train_start - train_length)) / train_speed
+fn has_fallen(z, after: float) -> bool =          // this part of the trestle is gone
+  collapse && z > trestle.from - 1 && z < trestle.to && since_tail(z) > after
+
+thing rail_pair(z: float) {
+  for side in [-1, 1] {
+    track_box(z + 3, side * .75, -.09, (.045, .09, 3.06), Rail(grain: .path, id: 50))
+  }
+}
+thing rails() {
+  let here = cam.o.z; let far = here + (here > 12000 ? 2600 : 900)
+  for z in floor((here - 420) / 6) * 6..far by 6 {
+    if seen(track(z, 0, 0), 12) && !has_fallen(z, .15) { rail_pair(z) }
+  }
+  if len(velocity) >= 60 { return }               // too fast to see the sleepers
+  var z = floor((here - 110) / 1.2) * 1.2
+  while z < here + 190 {
+    if !within(z, viaduct) && !within(z, trestle) && seen(track(z, 0, 0), 3) {
+      track_box(z, 0, -.30, (1.3, .12, .16), Sleeper(grain: .x, id: 51))
+    }
+    z += 1.2
+  }
+}
+
+thing pole(z: float) {
+  let thin = Pen(min: .8, smear: true); let c = steel.shade
+  line(track(z, -3.9, -.5), track(z, -3.9, 8), .26, c, Pen(min: 1.1, smear: true))
+  line(track(z, -3.9, 7.4), track(z, .2, 6.9), .12, c, thin)
+  line(track(z, -3.9, 6.0), track(z, .2, 5.7), .12, c, thin)
+  line(track(z, -3.9, 6.0), track(z, -.6, 6.95), .09, c, Pen(min: .6, smear: true))
+}
+thing wires(z: float) {                           // to the next pole
+  let c = darkness > .5 ? rgb(.10, .07, .26) : rgb(.20, .10, .36)
+  let pen = Pen(min: .8, fade: .1, smear: true); let hanger = Pen(min: .4, fade: .2, smear: true)
+  for k in 0..5 {
+    let a = k / 5.0; let b = (k + 1) / 5.0
+    let low = track(z + a * 50, .2, 5.6); let high = track(z + a * 50, .2, 6.9 - 3.6 * a * (1 - a))
+    line(low, track(z + b * 50, .2, 5.6), .05, c, pen)
+    line(high, track(z + b * 50, .2, 6.9 - 3.6 * b * (1 - b)), .05, c, pen)
+    if k > 0 { line(low, high, .03, c, hanger) }
+  }
+}
+thing overhead() {
+  let here = cam.o.z
+  for z in floor((here - 900) / 50) * 50.0..here + 1800 by 50 {
+    if within(z, tunnel, 20) || has_fallen(z, .1) || !seen(track(z, -3.9, -.5), 70) { continue }
+    if z <= gallery.from - 20 || z >= gallery.to + 20 { pole(z) }
+    wires(z)
+  }
+}
+
+// ---- the viaduct, in concrete ----
+thing pier(z: float, id: int) {
+  let b = track(z, 0, 0); let foot = height(b.x, b.z) - 6; let top = path_y(z) - 12
+  if top <= foot { return }
+  let up = (0, (top - foot) / 2, 0); let o = (b.x, (top + foot) / 2, b.z)
+  let ahead = path_dir(z); let right = right_of(ahead)
+  slab(o, right * 3.1, up, ahead * 2.6, Concrete(grain: .y, id: id))
+  slab(o + up, right * 3.9, (0, .8, 0), ahead * 3.4, Concrete(grain: .x, id: id))
+}
+fn arch(a: float) -> float = -12 + 9.6 * sqrt(1 - (2 * a - 1) * (2 * a - 1))
+
+thing viaduct_span(z: float, id: int, is_last: bool) {
+  let length = 40; let steps = 10; let part = Concrete(grain: .path, id: id)
+  for centre in z + 5..z + length by 10 {
+    track_box(centre, 0, -1.0, (4.6, .5, 5.05), part)
+    for side in [-1, 1] { track_box(centre, side * 4.5, .1, (.16, .65, 5.05), part) }
+  }
+  pier(z, id)
+  if is_last { pier(z + length, id) }
+  for k in 0..steps {
+    let a = float(k) / steps; let b = float(k + 1) / steps
+    let za = z + a * length; let zb = z + b * length; let ya = arch(a); let yb = arch(b)
+    let across = right_of(path_dir(za))
+    for side in [-1, 1] {
+      quad(track(za, side * 3.1, ya), track(zb, side * 3.1, yb), track(zb, side * 3.1, -1.4),
+        track(za, side * 3.1, -1.4), across * side, part)
+    }
+    quad(track(za, -3.1, ya), track(zb, -3.1, yb), track(zb, 3.1, yb), track(za, 3.1, ya),
+      norm((0, -1, (a < .5 ? 1 : -1) * .5)), Concrete(grain: .x, id: id))
+  }
+}
+thing viaduct_spans() {
+  for i in 0..16 {
+    let z = viaduct.from + i * 40
+    if seen(track(z + 20, 0, -40), 90) { viaduct_span(z, 300 + i, is_last: i == 15) }
+  }
+}
+
+// ---- the trestle, in steel; it falls behind the train ----
+struct Tower { foot, across, along: vec3; tall, sink, lean: float }
+
+fn on_tower(w: Tower, side, end: int, y: float) -> vec3 {
+  let half = mix(2.6, 2.6 + w.tall * .13, 1 - y / w.tall)
+  return w.foot + (0, w.sink, 0) + (w.across * (side * half + sin(w.lean) * y)
+    + (w.along * (end * 2.0 + sin(w.lean * .7) * y * .5) + (0, y * cos(w.lean), 0)))
+}
+thing tower(z: float, along, across: vec3, falling: float, span: int) {
+  let b = track(z, 0, 0); let bottom = height(b.x, b.z) - 3; let top = path_y(z) - 6
+  if top <= bottom + 4 { return }
+  let k = max(0, falling - .12)                   // seconds
+  let w = Tower((b.x, bottom, b.z), across, along, tall: top - bottom, sink: -5 * k * k,
+    lean: k * k * .5 * (rnd(span, 6, 90) > .5 ? 1 : -1))
+  for side in [-1, 1] {
+    for end in [-1, 1] {
+      let low = on_tower(w, side, end, 0); let high = on_tower(w, side, end, w.tall)
+      slab((low + high) * .5, across * .55, along * .55, (high - low) * .5, Steel(grain: .y, id: 440 + span))
+    }
+  }
+  let floors = int(max(2, w.tall / 22)); let pen = Pen(smear: true)
+  for j in 0..floors {
+    let ya = w.tall * j / floors; let yb = w.tall * (j + 1) / floors
+    let from = j % 2 == 1 ? -1 : 1                // braces zigzag upward
+    for end in [-1, 1] {
+      line(on_tower(w, from, end, ya), on_tower(w, -from, end, yb), .34, steel.half, pen)
+      line(on_tower(w, -1, end, yb), on_tower(w, 1, end, yb), .36, steel.half, pen)
+    }
+  }
+}
+thing girders(o, along, across, up: vec3, length: float, part: Part) {
+  for side in [-1, 1] {
+    let s = o + across * (side * 2.8)
+    slab(s + up * -4.6, across * .22, up * .28, along * (length / 2), part)
+    for k in 0..4 {                               // the zigzag between deck and lower girder
+      let a = -length / 2 + k * length / 4; let b = a + length / 4; let goes_up = k % 2 == 1
+      let p = s + along * a + up * (goes_up ? -4.6 : 0); let q = s + along * b + up * (goes_up ? 0 : -4.6)
+      let half = (q - p) * .5
+      slab((p + q) * .5, across * .16, norm(cross(half, across)) * .16, half, part)
+    }
+  }
+}
+thing trestle_span(i: int) {
+  let length = 26.0; let z = trestle.from + i * length; let there = z + length / 2
+  if !seen(track(there, 0, -40), 110) { return }
+  // each span gives way a little after the train has left it
+  let falling = collapse ? max(0, since_tail(z + length) - .12 - .18 * rnd(i, 1, 90)) : 0
+  let drop = -.5 * 14 * falling * falling
+  if drop < -170 { return }
+  let pitch = falling * (.55 + .5 * rnd(i, 2, 90)) * (rnd(i, 3, 90) > .35 ? 1 : -1)
+  let roll = falling * .5 * (rnd(i, 4, 90) - .5)
+  let along = path_dir(there); let across = right_of(along); let up = (0.0, 1, 0)
+  let ahead = along * cos(pitch) + up * sin(pitch)
+  let right = across * cos(roll) + (up * cos(pitch) - along * sin(pitch)) * sin(roll)
+  let upright = cross(ahead, right)
+  let o = track(there, 0, -1.1) + (across.x * 8 * falling * (rnd(i, 5, 90) - .3), drop, -3 * falling)
+  slab(o, right * 3.2, upright * .45, ahead * (length / 2 + .05), Concrete(grain: .path, id: 400 + i))
+  girders(o, ahead, right, upright, length, Steel(grain: .path, id: 400 + i))
+  if i > 0 { tower(z, along, across, falling, i) }
+}
+
+thing debris() {                                  // beams and slabs dropping into the gorge
+  for i in 0..26 {
+    let start = .05 + 1.5 * rnd(i, 1, 192); let k = t - start
+    if k < 0 { continue }
+    let p = track(6330 + 140 * (start / 1.55) + 30 * (rnd(i, 2, 192) - .5),
+      6 + 46 * rnd(i, 3, 192) * min(1, .35 + k * .6), -3 + 3 * k - 8 * k * k)
+    let r = .7 + 2.0 * pow(rnd(i, 4, 192), 2)
+    if p.y < height(p.x, p.z) + r { continue }
+    let a = norm((sin(k * 3 + i), .4, cos(k * 2.4 + i))); let c = norm(cross(a, (.3, 1, 0)))
+    let e = cross(a, c)
+    if rnd(i, 5, 192) < .55 { slab(p, a * (r * 4.2), c * .28, e * .28, Steel(id: 480 + i % 16)) }
+    else { slab(p, a * (r * 1.5), c * (r * .35), e * (r * .9), Concrete(id: 480 + i % 16)) }
+  }
+}
+
+// ---- the snow gallery ----
+thing gallery_roof() {
+  for i in 0..30 {
+    let z = gallery.from + i * 10; let id = 600 + i
+    if !seen(track(z + 5, 0, 3), 30) { continue }
+    let part = Concrete(grain: .path, id: id)
+    track_box(z + 5, -.6, 8.1, (6.2, .55, 5.05), part)                 // roof
+    track_box(z + 5, -6.2, 3.4, (.6, 4.4, 5.05), part)                 // back wall
+    track_box(z + 5, 5.4, 7.3, (.5, .8, 5.05), part)                   // beam over the open side
+    track_box(z + 5, 5.2, -.1, (.5, .5, 5.05), part)                   // sill
+    track_box(z + 1, 5.2, 3.5, (.45, 3.9, .55), Concrete(grain: .y, id: id))         // column
+    lump(track(z + 5, -3.5, 9.2) + (-2, 0, 0), 4.6, Snowcap(id: id), squash: .32, rough: .3,
+      seed: int(z), around: 9)
+  }
+}

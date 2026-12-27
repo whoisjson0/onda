@@ -1,0 +1,124 @@
+// The snow that runs: down the first slope, and then slope after slope beside the train.
+let wave_speed = 64.0                             // metres a second, downhill
+
+// ---- where it is ----
+fn ragged(z: float) -> float =                    // metres that one part of the front is ahead of another
+  30 * (noise(z / 46, 3, 401) - .5) + 14 * (noise(z / 14, 5, 402) - .5)
+
+fn slide_front(at_time: float) -> float {         // metres down the first slope
+  let k = max(0, at_time - slide_start)
+  return slide_from + slide_speed * k + .5 * slide_pull * k * k
+}
+fn slide_lag(z: float) -> float {                 // the sides of that slope come later than its middle
+  let d = (z - bowl_z) / 255
+  return 78 * d * d - ragged(z * 1.3) * .8
+}
+fn wave_front(z: float) -> float {                // metres past the rails; below 0 it is still above them
+  let first = wave_from + 90; let lag = z < first ? (first - z) * .035 : 0
+  return wave_speed * (since_wave_tail(z) - .20 - lag) + ragged(z)
+}
+fn since_wave_tail(z: float) -> float = t - (z - (wave_start - train_length)) / train_speed
+fn wave_top(z: float) -> float =                  // where the slope broke, metres beside the rails
+  wave_is_wide && abs(z - bowl_z) < 235 ? -1240 : -640 - 60 * noise(z / 60, 9, 403)
+
+fn snow_passed(x, z: float) -> bool {             // has it gone over this point?
+  if snow_runs == .on_the_first_slope {
+    return abs(z - bowl_z) <= 255 && x >= bowl_x + 16 && x - bowl_x < slide_front(t) - slide_lag(z)
+  }
+  if snow_runs == .along_the_line && z >= wave_from {
+    let side = x - path_x(z)
+    return side > wave_top(z) && side < wave_front(z)
+  }
+  return false
+}
+
+// ---- what it is made of ----
+fn ground_or_roof(x, z: float) -> float {
+  let y = height(x, z)
+  return within(z, gallery, 2) && abs(x - path_x(z)) < 7.5 ? max(y, path_y(z) + 8.7) : y
+}
+// Is a ball at p in the picture, as it is without the punch? While a shot springs in, the picture shows more
+// at its edges, and there is no snow yet
+fn in_picture(p: vec3, r: float) -> bool {
+  let q = to_camera(p); let zoom = cam.zoom / (1 - punch * exp(-t * 7))
+  return q.z >= -r && abs(q.x) < q.z * (cam.cx / zoom) + r * 1.5 && abs(q.y) < q.z * (cam.cy / zoom) + r * 1.5
+}
+// One cloud thrown up at x0 z0, age seconds ago, by snow running at speed
+thing cloud(x0, z0, age, speed: float, seed: int, big: float) {
+  if age <= 0 || age > 9 { return }
+  let size = rnd(seed, 1, 410); let lift = rnd(seed, 2, 410); let drift = rnd(seed, 3, 410)
+  let slowing = 1 - exp(-age / 1.5)
+  let x = x0 + (speed * .62 * 1.5 * slowing + (drift - .5) * 12)
+  let z = z0 + ((rnd(seed, 4, 410) - .5) * 14 + 3 * sin(age * .9 + seed) * slowing)
+  if !in_picture(on_land(x, z, 20), 75 * big) { return }
+  let floor_there = ground_or_roof(x, z)
+  let gorge = max(0, path_y(z) - floor_there - 12) * (1 - smooth(40, 130, abs(x - path_x(z))))
+  let r = (4.5 + 8.5 * size) * (.38 + 1.55 * (1 - exp(-age / 1.15))) * big * (1 + gorge / 150)
+  let up = (5 + 33 * lift * lift) * (1 - exp(-age / 1.7)) * big + gorge * lift * .95 * (1 - exp(-age / .7))
+  let density = (1.15 - .35 * lift) * smooth(0, .16, age) * exp(-age / 3.4)
+  let p = (x, floor_there + r * .30 + up, z)
+  if in_picture(p, r * 1.3) { powder(p, r, density, seed, .35 * age * (drift > .5 ? 1 : -1)) }
+}
+thing block(x, z, rolled: float, seed: int, r: float) {                // of snow; it has rolled so far
+  let hop = abs(sin(rolled / (9 + 7 * rnd(seed, 5, 411)) + seed)) * r * .35
+  let p = (x, ground_or_roof(x, z) + r * .55 + hop, z)
+  if !in_picture(p, r * 2) { return }
+  lump(p, r, Slab(grain: .y, id: 5900 + (seed & 63)), squash: .86, rough: .5, seed: seed,
+    turn: -rolled / (r * 1.3), axis: (0, 0, 1), around: 9)
+}
+thing chunk(p: vec3, wanted: float, seed: int) {
+  let r = min(wanted, len(p - cam.o) * .10)       // never fills the picture
+  let id = 5900 + (seed & 255)
+  lump(p, r, seed % 4 == 0 ? Rock(grain: .y, id: id, traits: [.nearsize]) : Slab(grain: .y, id: id),
+    squash: .9, rough: .5, seed: seed + 77, turn: -t * 5 - seed,
+    axis: norm((1, .2 * (rnd(seed, 8, 8) - .5), .1)), around: 9)
+}
+
+// ---- the first slope ----
+fn slide_time(way: float) -> float {              // when the front had come so far past its first place
+  if slide_pull <= 0 { return slide_start + way / slide_speed }
+  if way <= 0 { return slide_start }
+  return slide_start + (-slide_speed + sqrt(slide_speed * slide_speed + 2 * slide_pull * way)) / slide_pull
+}
+thing slide(blocks: int) {
+  let front = slide_front(t); let speed = slide_speed + slide_pull * max(0, t - slide_start)
+  // snow already on its way when the shot begins has left clouds further up
+  let older = slide_pull > 0 ? 0.0 : 330
+  for c in -17..=17 {
+    let z = bowl_z + c * 15; let lag = slide_lag(z)
+    for i in 0..34 {
+      let row = floor((front - lag) / 16) - i; let down = row * 16 + 16 * rnd(c, row, 412)
+      if down < slide_from - lag * .2 - older { continue }
+      cloud(bowl_x + down, z, t - slide_time(down + lag - slide_from), min(speed, 80), (c + 40) * 4099 + row,
+        1.30)
+    }
+  }
+  for i in 0..blocks {
+    let z = bowl_z + (rnd(i, 1, 413) - .5) * 430
+    let down = front - slide_lag(z) - (2 + 26 * rnd(i, 2, 413) * rnd(i, 2, 413))
+    if down >= slide_from - 20 {
+      block(bowl_x + down, z, down, i * 7 + 3, 1.2 + 4.2 * pow(rnd(i, 3, 413), 2.5))
+    }
+  }
+}
+
+// ---- along the line: it comes down beside a train whose nose was at z when the shot began ----
+mood snow_follows(z: float) { snow_runs = .along_the_line; wave_start = z; world { wave() } }
+
+thing wave() {
+  let tail = wave_start - train_length + train_speed * t
+  for c in floor(max(tail - 620, wave_from) / 15)..=floor((tail + 960) / 15) {
+    let z = c * 15 + 7.0; let top = wave_top(z); let front = wave_front(z)
+    if front < top { continue }
+    let first = floor(min(front, 330) / 17)
+    for row in first..=max(floor(top / 17), first - 33) by -1 {
+      let side = row * 17 + 17 * rnd(c, row, 414)
+      cloud(path_x(z) + side, z, (front - side) / wave_speed, wave_speed, c * 4099 + row + 300, 1.12)
+    }
+    let side = front - 2 - 14 * rnd(c, 2, 415)
+    if c % 2 == 0 && side > top + 8 && side < 320 {
+      block(path_x(z) + side, z + 6 * (rnd(c, 4, 415) - .5), side - top, c * 13 + 5,
+        1.0 + 3.4 * pow(rnd(c, 3, 415), 2.5))
+    }
+  }
+}

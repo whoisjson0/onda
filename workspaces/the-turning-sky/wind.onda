@@ -1,0 +1,45 @@
+// One wind for all. It blows along `east`, the long axis of the house: across the picture and a little towards us.
+// s: metres downwind of the house, c: metres to the north of it (we stand at about s 16, c -32).
+let home = (-25, 0, 80)
+let east = norm((.80, 0, -.60)); let north = norm((.60, 0, .80))
+fn at_home(x, y, z: float) -> vec3 = home + east * x + (0, y, 0) + north * z
+fn downwind(p: vec3) -> float = dot(p - home, east)
+fn aside(p: vec3) -> float = dot(p - home, north)
+let first = 3.0                                     // when it reaches the house
+let runs = 44                                       // metres a second: gusts run over the land with it
+let gusts = [(3.0, .74), (5.3, .80), (7.7, .86), (9.9, .92), (11.8, .5), (15.5, .96), (17.5, .98), (19.2, 1), (21.3, 1), (23.2, .8), (25.0, .5), (26.9, .32)]       // more than 2 s apart: between them one sees; in each lull one great thing happens
+fn staged(x: float) -> float = 3 + (x - 3) * 2.1    // a time counted from when the front arrives (3), spread 2.1 times as far
+fn late(s, c: float) -> float = s / runs + .14 * wander(c / 31, 5) + .05 * wander(c / 9, 6)       // its line is not straight
+fn since(s, c, time: float) -> float = time - late(s, c) - first       // seconds since it arrived there
+fn gusting(s, c, time: float) -> float {            // 0 to 1: a hard edge, then it lets go
+  let x = time - late(s, c); var g = 0.0
+  for i in 0..gusts.count { let d = x - gusts[i].x; if d > 0 && d < 3 { g = max(g, gusts[i].y * smooth(0, .15, d) * exp(-d / .8)) } }
+  return g
+}
+let calm_way = [(-76, 2.2), (-45, 2.6), (-38, 1), (-33, -6), (-20, -11), (-9, -10), (-4.5, -1), (0, 0), (50, 0)]     // before the front: a breeze; from 0:38 it blows towards the storm; at 1:10 it stops
+fn wind_at(s, c, time: float) -> float {            // metres a second along `east`, up to 57; below 0: towards the storm
+  let x = since(s, c, time)
+  if x < 0 { let v = keys(time, calm_way); return v * (1 + .35 * wander(time * .7 + s / 24, 7) + .2 * wander(time * 1.9 + c / 9, 9)) }
+  let held = smooth(27.5, 20, x)                    // from 1:38 on it lets go
+  return 1.2 + .8 * wander(time * .5, 10) + smooth(0, .2, x) * (mix(33, 41, min(x / 18, 1)) * held + 17 * gusting(s, c, time) + 3 * wander(time * 2.3 + s / 15, 8) * held)
+}
+fn force_at(s, c, time: float) -> float { let v = wind_at(s, c, time) / 50; return v * abs(v) }      // what it presses with; 1 at 50 m/s
+let begins = -75.0                                  // storm time of the film's first picture
+let raging = smooth(4.0, 4.35, wt) * smooth(29, 22.5, wt)      // 0 to 1: it pours, all is wet
+// a thing on a spring in that wind: how far it is pushed aside, by its weight. 96 steps a second, one kept for each picture
+fn swung(s, c, quick, damping: float, seed: int, jitter: float) -> [float] {
+  var x = 0.0; var v = 0.0; var all: [float] = []; let d = 1 / 96.0
+  for k in 0..11360 {
+    if k % 4 == 0 { all += [x] }
+    let time = begins + k * d; let f = force_at(s, c, time) * (1 + jitter * wander(time * quick * .23, seed))
+    v += d * (quick * quick * (f - x) - 2 * damping * quick * v); x += d * v
+  }
+  return all
+}
+fn kept(xs: [float], time: float) -> float { let k = clamp((time - begins) * 24, 0, xs.count - 1.01); let i = int(k); return mix(xs[i], xs[i + 1], k - i) }
+
+
+// what adds up over time: how far the waves in the wheat have run
+fn waves_run() -> [float] { var all: [float] = []; var a = 0.0; for k in 0..2840 { all += [a]; a += keys(begins + k / 24.0, calm_way) / 24 * .95 } return all }
+let runs_on = waves_run()
+let run_now = kept(runs_on, wt); let breeze = keys(wt, calm_way)

@@ -1,0 +1,219 @@
+// skin(), ribbon(), plate(), revolve(), noise_at() and what goes with them. A paint asks for each spot
+// whether the shape is where it should be and faces where it should: green if so, else red, and over counts
+// them.
+// The film stops with a message if something is not right.
+film "Shapes" { haze_range = Haze(near: 1000, far: 2000, most: 0) }
+ink stone
+look plain_grey {
+  stone 1 1 1 | .5 .5 .5 | 0 0 0
+  sky .5 .5 .5 | .5 .5 .5 | .5 .5 .5 | .5 .5 .5 | .5 .5 .5 | .5 .5 .5 | .5 .5 .5
+  sun 1 1 1; haze .5 .5 .5; under .5 .5 .5
+}
+fn sure(good: bool, what: text) { if !good { stop("wrong: {what}") } }
+
+// ---- numbers
+thing numbers() {
+  for i in 0..400 {
+    let p = (40 * rnd(i, 0, 1) - 20, 40 * rnd(i, 0, 2) - 20); let z = 9 * rnd(i, 0, 3) - 4
+    sure(noise_at((p.x, p.y, 0), i) == noise(p.x, p.y, i), "noise_at at z = 0 is noise")
+    let n = noise_at((p.x, p.y, z), 3); let d = domes(p.x, p.y, 3, z)
+    sure(n >= 0 && n <= 1 && d >= 0 && d <= 1, "between 0 and 1: {n} {d}")
+    let near = noise_at((p.x + .001, p.y - .001, z + .001), 3)
+    sure(abs(near - n) < .01, "noise_at jumps by {near - n} at {p} {z}")
+    sure(abs(domes(p.x, p.y, 3, z + 360°) - d) < .01, "domes are the same after 360°")
+  }
+  for side in [-1, 1] {                           // over the edges of the cells, where a jump would be
+    for i in 0..400 {
+      let y = 20 * rnd(i, 1, 1) - 10; let e = side * 1e-4
+      let a = noise_at((3 - e, y, y), 5); let b = noise_at((3 + e, y, y), 5)
+      let c = noise_at((y, y, 3 - e), 5); let d = noise_at((y, y, 3 + e), 5)
+      sure(abs(a - b) < .002 && abs(c - d) < .002, "noise_at has an edge at {y}: {a} {b} {c} {d}")
+      let k = domes(3 - e, y, 5); let l = domes(3 + e, y, 5)
+      let m = domes(y, 3 - e, 5); let n = domes(y, 3 + e, 5)          // a root rises fast from 0
+      sure(abs(k - l) < .04 && abs(m - n) < .04, "domes have an edge at {y}: {k} {l} {m} {n}")
+    }
+  }
+  let all = [domes(i % 90 / 9.0, div(i, 90) / 9.0, 7) for i in 0..8100]
+  sure(max(all) > .97 && min(all) < .5, "domes and what is between them: {min(all)} to {max(all)}")
+  let moves = [abs(noise_at((i * .37, 0, .5), 2) - noise(i * .37, 0, 2)) for i in 0..100]
+  sure(max(moves) > .2, "noise_at changes with z")
+  let ways = [towards(0, 0) - (0, 0, 1), towards(90°, 0) - (1, 0, 0), towards(30°, 90°) - (0, 1, 0)]
+  for w in ways { sure(len(w) < 1e-6, "towards is off by {w}") }
+  let kite = both_sides([(0, 2), (1, 1), (0, 0)])
+  sure(kite.count == 4 && kite[2] == (0, 0) && kite[3] == (-1, 1), "both_sides")
+}
+
+// ---- outlines with holes: do the triangles cover all that is inside, once, and nothing else?
+fn on_ring(r, a: float) -> vec2 = (r * cos(a), r * sin(a))
+fn star(s, n: int, centre: vec2, r: float) -> [vec2] =
+  [centre + on_ring(r * (.3 + .7 * rnd(s, i, 2)), 360° * (i + .8 * rnd(s, i, 1)) / n) for i in 0..n]
+fn angle(s: int) -> [vec2] =                      // an L: its inner corner lies just between its two ends
+  [p + (.1 * (s % 7), .1 * (s % 11)) for p in [(.2, 0), (.4, 0), (.4, .1), (.3, .1), (.3, .2), (.2, .2)]]
+fn window(s, arms, k: int) -> [vec2] {            // the gap between two arms of wheel s
+  let low = .15 + .35 * rnd(s, 0, 3); let high = low + .1 + (.85 - low) * rnd(s, 0, 4)
+  let step = 360° / arms; let from = 45° * (hash(s, 0, 5) & 7) + k * step
+  let f = asin(.9 * rnd(s, 0, 6) * sin(step / 2)); let g = asin(.5 * rnd(s, 0, 7) * sin(step / 2))
+  return [on_ring(high, from + mix(g, step - g, i / 16.0)) for i in 0..=16]
+    + [on_ring(low, from + mix(step - f, f, i / 4.0)) for i in 0..=4]
+}
+fn some_rims(s: int) -> [[vec2]] {
+  let n = 3 + (hash(s, 0, 1) & 31); let arms = 2 + (hash(s, 0, 2) & 7)
+  if s % 3 == 0 { return [s % 2 == 0 ? star(s, n, (0, 0), 1) : angle(s)] }
+  if s % 3 == 1 {                                 // a wheel with teeth and stars cut out
+    return [[on_ring(i % 4 < 2 ? 1 : .9, 360° * i / (4 * n)) for i in 0..4 * n]]
+      + [star(s * 9 + k, 3 + k, on_ring(.55, 72° * k), .25) for k in 0..s % 6]
+  }
+  return [[on_ring(1, 360° * i / (4 * n)) for i in 0..4 * n]] + [window(s, arms, k) for k in 0..arms]
+}
+fn is_inside(p: vec2, rims: [[vec2]]) -> bool {
+  var inside = false
+  for rim in rims { for a, i in rim {
+    let b = rim[(i + 1) % rim.count]
+    if (a.y > p.y) != (b.y > p.y) && p.x < mix(a.x, b.x, (p.y - a.y) / (b.y - a.y)) { inside = !inside }
+  } }
+  return inside
+}
+thing outlines() {
+  for s in [n for n in 0..280] + [305, 449, 611, 764, 1155, 1304, 1577, 1898] {         // once wrong
+    let size = [1, 2.46, 4.1][hash(s, 0, 8) % 3]
+    let rims = [wound_rim([p * size for p in rim], i == 0) for rim, i in some_rims(s)]
+    let cut = cut_plate(rims, [0, 0, .01, .05, .3][s % 5] * size)
+    let all = sum([area_twice(rim) for rim in cut.rims])
+    let covered = sum([turn_left(f[0], f[1], f[2]) for f in cut.faces])
+    sure(abs(covered - all) < .002 * area_twice(rims[0]), "outline {s}: {covered} covered of {all}")
+    for k in 0..30 {
+      let p = (2 * rnd(s, k, 11) - 1, 2 * rnd(s, k, 12) - 1) * size; var times = 0; var is_near = false
+      for f in cut.faces {
+        let d = [turn_left(f[0], f[1], p), turn_left(f[1], f[2], p), turn_left(f[2], f[0], p)]
+        times += min(d) > 0 ? 1 : 0; is_near = is_near || min([abs(x) for x in d]) < 1e-5 * size * size
+      }
+      sure(is_near || times == (is_inside(p, cut.rims) ? 1 : 0), "outline {s}: {p} covered {times} times")
+      sure(is_near || times == 0 || is_inside(p, rims), "outline {s}: {p} is covered and lies outside")
+    }
+  }
+}
+
+// ---- where the shapes are and where they face
+fn judged(good: bool) -> colour = good ? rgb(0, 1, 0) : rgb(1, 0, 0)
+fn is_near(a, b: vec3, by: float) -> bool = len(a - b) < by
+fn sign(x: float) -> float = x < 0 ? -1 : 1
+fn along_ring(p: vec3) -> vec3 = norm((p.x, p.y, 0))          // from the middle of a tyre
+material Ball 2 {
+  traits = [.ownlight, .even, .steady, .noedge, .nocrease]; gap = 0
+  paint = judged(is_near(spot.n, norm(spot.p), .06) && len(spot.p) > 2.96 && len(spot.p) < 3.001)
+}
+material Tyre 3 {
+  traits = [.ownlight, .even, .steady, .noedge, .nocrease]; gap = 0
+  paint = judged(is_near(spot.n, norm(spot.p - 2.4 * along_ring(spot.p)), .08))
+}
+material Sheet 9 {                                // its marks, and flat up to the edge along its ridge
+  traits = [.local, .ownlight, .even, .steady, .noedge, .nocrease]; gap = 0
+  paint = judged(is_near(spot.local, (spot.p.x * 2, spot.p.z, 7), .01)
+    && is_near(spot.n, norm((0, 1, spot.p.z < 0 ? -1 : 1)), .001))
+}
+material Road 4 {                                 // round the origin; to its right it is farther out
+  traits = [.local, .ownlight, .even, .steady, .noedge, .nocrease]; gap = 0
+  paint = judged(abs(spot.local.x - hypot(spot.p.x, spot.p.z) + 3) < .02 && abs(spot.n.y) > .999
+    && abs((spot.local.y + 16 - 3 * atan2(spot.p.z, spot.p.x)) % (3 * 360°) - 9) < .05
+    && spot.local.z == 0)
+}
+material Fence 5 {
+  traits = [.local, .ownlight, .even, .steady, .noedge, .nocrease]; gap = 0
+  paint = judged(is_near((0, spot.local.x, 0), (0, spot.p.y, 0), 1e-3)
+    && abs(dot(spot.n, norm((spot.p.x, 0, spot.p.z)))) > .998)
+}
+let tilt = norm((.3, .5, -1))                     // the axis of the wheel
+let turned = 25°
+material Top 6 {                                  // of the wheel: its flat faces
+  traits = [.local, .ownlight, .even, .steady, .noedge, .nocrease]; gap = 0
+  paint = judged(abs(abs(spot.local.y) - .4) < 1e-3 && abs(len(flat_of(spot.local)) - 2) < .91
+    && is_near(set_up(spot.local), spot.p, 1e-3) && is_near(spot.n, tilt * sign(spot.local.y), .001))
+}
+material Rim 7 {                                  // its sides and its bevel
+  traits = [.local, .ownlight, .even, .steady, .noedge, .nocrease]; gap = 0
+  paint = judged(faces(spot, abs(spot.local.y) < .3 ? 0 : sign(spot.local.y)))
+}
+fn faces(s: Spot, up: float) -> bool {            // outwards, or in the hole inwards, and up: is it round?
+  let out = len(flat_of(s.local)) > 2 ? 1 : -1; let l = norm((s.local.x, 0, s.local.z)) * out
+  let want = set_up(norm(l + (0, up, 0)))
+  return is_near(set_up(s.local), s.p, 1e-3) && is_near(s.n, want, .02)
+}
+fn flat_of(l: vec3) -> vec2 = (l.x, l.z)
+fn set_up(l: vec3) -> vec3 {                      // by hand what plate does with turn and axis
+  let ahead = norm((0, 1, 0) - tilt * tilt.y); let right = cross(tilt, ahead); let a = turned
+  return right * (l.x * cos(a) + l.z * sin(a)) + tilt * l.y + ahead * (l.z * cos(a) - l.x * sin(a))
+}
+material Fall 11 {                                // 2 m wide; it shows its front, or lying its upper side
+  traits = [.local, .ownlight, .even, .steady, .noedge, .nocrease]; gap = 0
+  paint = judged(abs(abs(spot.local.x) - abs(spot.p.x - 3 * round(spot.p.x / 3))) < .001
+    && abs(spot.local.x) < 1.001 && abs(spot.n.x) < .001 && spot.n.y > -.001 && spot.n.z < .001)
+}
+material Skin 10 {                                // of a drum with a pointed lid, laid flat
+  traits = [.local, .ownlight, .even, .steady, .noedge, .nocrease]; gap = 0
+  paint = judged(is_unrolled(spot.local, spot.p))
+}
+fn is_unrolled(l, p: vec3) -> bool {              // round it, along the outline, and by what radius
+  let r = hypot(p.x, p.z); let off = (l.x / l.z - atan2(p.z, p.x) + 180°) % 360° - 180°
+  let far = p.y < 0 ? (p.y + 1.2) * 1.3 / 1.2 : 1.3 + p.y * 2.5 / 1.5; let count = l.z / max(r, .1)
+  return abs(off) < 3° && abs(l.y - far) < .005 && count > .7 && count < 2.9
+}
+material Wall 8 { traits = [.ownlight, .even]; gap = 0
+  paint = rgb(domes(spot.p.x, spot.p.y, 4, t), noise_at((spot.p.x, spot.p.y, t), 1), .5) }
+fn ball_at(row, column: int) -> vec3 {            // both ends in a point, and closed
+  let up = 180° * row / 16 - 90°; let a = 360° * column / 32
+  return 3 * (cos(up) * cos(a), sin(up), cos(up) * sin(a))
+}
+fn tyre_at(row, column: int) -> vec3 {            // closed both ways, and its rows run inside out
+  let a = 360° * column / 32; let b = 360° * row / 16
+  return (cos(a) * (2.4 + .8 * cos(b)), sin(a) * (2.4 + .8 * cos(b)), .8 * sin(b))
+}
+fn roof_at(row, column: int) -> vec3 = (column / 2.0 - 3, [0, 2, 2, 0][row], [-2, 0, 0, 2][row])
+fn roof_mark(row, column: int) -> vec3 = (column - 6, [-2, 0, 0, 2][row], 7)
+fn ring(n: int) -> [vec3] = [(3 * cos(360° * i / n), 0, 3 * sin(360° * i / n)) for i in 0..=n]
+over {                                            // how much of the picture is green, and how much red?
+  if shot.number in [1, 8] { return }             // with nothing to judge
+  var green = 0; var red = 0
+  for y in 0..picture.h { for x in 0..picture.w {
+    let c = colour_at(x, y)
+    green += c.g > c.r + .3 ? 1 : 0; red += c.r > c.g + .3 ? 1 : 0
+  } }
+  let share = green / float(picture.w * picture.h)
+  sure(red == 0, "{red} red pixels in shot {shot.number}, {green} green ones")
+  let least = shot.number == 10 ? .2 : .04        // there it is four bands
+  sure(share > least, "only {share} of shot {shot.number} is green")
+}
+mood seen_from(p: vec3) { camera = Camera(from: p, to: (0, 0, 0), angle: 40°); sun = (0, 1, 0) }
+shot "Numbers" 1s { use seen_from((0, 0, -9)); world { if shot.frame == 0 { numbers(); outlines() } } }
+shot "Ball" 1s { use seen_from((9, 5, -3)); world { skin(16, 32, ball_at, Ball()) } }
+shot "Tyre" 1s { use seen_from((5, 3, -9)); world { skin(16, 32, tyre_at, Tyre()) } }
+shot "Road" 1s { use seen_from((3, 9, -5)); world { ribbon(ring(64), 1.5, Road(), run: 7) } }
+shot "Fence" 1s { use seen_from((3, 4, -8)); world { ribbon(ring(16), 1.5, Fence(), stands: true) } }
+shot "Wheel" 1s {
+  use seen_from([(3, 4, -8), (7, 1, 3), (-8, 2, 1)][int(shot.u * 3)])
+  world {
+    let rim = [on_ring(3, 7.5° * i) for i in 0..48]; let hole = [on_ring(1, 7.5° * i) for i in 0..=48]
+    let high = shot.frame % 2 == 0 ? -.4 : .4     // it does not matter which of the two comes first
+    plate((0, 0, 0), rim, -high, high, Top(), Rim(), bevel: .1, holes: [hole], turn: turned, axis: tilt)
+  }
+}
+shot "Roof" 1s { use seen_from((0, 9, -.1)); world { skin(3, 12, roof_at, Sheet(), mark: roof_mark) } }
+shot "Wall" 1s {
+  use seen_from((0, 0, -9))
+  world { quad((-9, -9, 0), (9, -9, 0), (9, 9, 0), (-9, 9, 0), (0, 0, -1), Wall()) }
+}
+shot "Drum" 1s {
+  use seen_from((8, 4, -2))
+  world {
+    revolve((0, 0, 0), [(1.5, -1.2), (2, 0), (0, 1.5)], Skin(), sides: 64, unrolled: true)
+    for few in [[], [(1, 0)]] { revolve((0, 0, 0), few, Skin(), unrolled: true) }     // draws nothing
+  }
+}
+shot "Fall" 1s {                                  // bands that go straight up or down
+  use seen_from((0, 4, -14))
+  world {
+    ribbon([(-6, 3, 0), (-6, -1, 0), (-6, -3, 0)], 2, Fall())                    // all the way
+    ribbon([(-3, -3, 0), (-3, 1, 0), (-3, 3, 0)], 2, Fall())
+    ribbon([(0, 3, 0), (0, -1, 0), (0, -2, 0), (0, -2, -3)], 2, Fall())          // and then on level ground
+    ribbon([(3, 2, 3), (3, 2, 0), (3, 0, 0), (3, -3, 0)], 2, Fall())             // from level ground
+  }
+}

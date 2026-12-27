@@ -1,0 +1,1158 @@
+# once.txt: every call comes once and in its turn, wherever an expression can stand: templates for once.awk.
+#
+# $i:5$ is a hole, here for the whole number 5. It is filled in three ways: 0 with the value itself, 1 with a
+# variable that every later call spoils (but texts and lists: that is refused), 2 with a call that notes the
+# number of its hole. All mixtures have to show the same, and the calls of a mixture in their order.
+#
+#   NAME                  and behind a colon the holes that are asked for, if not each once from left to right
+#     fn r_N() ...        a function of its own, in one line
+#     an expression, or statements that show("...") something; $2i:5$ gives the hole its number
+#     = what is shown
+#
+# Holes: i int, f float, b bool, v vec3, t text, l [int], w [text], p Pair, x [int; 3], y [text; 2]
+common
+  use system
+  struct Pair { a: int = 0; b: int = 0; s: text = "-" }
+  struct Bird { name: text = "none"; age: int = 0; kin: [text] = [] }
+  struct Nest { pair: Pair; s: text }
+  struct Two { names: [text; 2]; k: int = 0 }
+  var which = ""
+  var noted = ""
+  var ages: [text: int] = [:]
+  var depth: [int: text] = [:]
+  var pile: [int] = []
+  fn begin(name: text) {
+    which = name; noted = ""
+    ages = [:]; ages["a"] = 3; depth = [:]; depth[4] = "four"; pile = [1]
+    if name == "" { noted = look_at_all() }        // never; but now each variable is read somewhere
+  }
+  fn show(s: text) { print("{which}: {s} |{noted}") }
+  fn note(k: int) { noted += " {k}"; spoil(k) }
+  fn grow(x: int) -> int { pile += [x]; return pile.count - 1 }
+  fn put(var x: [int], k: int) { x += [k] }
+  fn three(a, b, c: int) -> int = a * 100 + b * 10 + c
+  fn with_default(a: int, b: int = 7, c: int = 8) -> int = a * 100 + b * 10 + c
+  fn double(x: int) -> int = x * 2
+  fn twice(h: fn(int) -> int, x: int) -> int = h(h(x))
+  fn half(x: float) -> float = x / 2
+  fn both(a, b: text) -> text = "{a}{b}"
+  fn counted(a, b: [int]) -> int = a.count * 10 + b.count
+  fn change(var x: int, by: int) -> int { x += by; return x }
+  fn longer(var x: text, by: text) { x += by }
+  fn root(x: int) -> int? { if x < 0 { return none("{x} is too small") } return x }
+  fn named(s: text) -> Bird? { if s == "" { return none("no name") } return Bird(s, 1, [s]) }
+  fn check(x: int) -> nothing? { if x > 4 { return none("{x} is too large") } }
+
+# ---- numbers ----
+sum
+  $i:1$ + $i:2$ + $i:3$
+  = 6
+difference
+  $i:1$ - $i:2$ - $i:3$
+  = -4
+product_later
+  $i:1$ + $i:2$ * $i:3$
+  = 7
+brackets
+  ($i:1$ + $i:2$) * ($i:3$ - $i:4$)
+  = -3
+rest
+  $i:17$ % $i:5$
+  = 2
+whole_steps
+  div($i:17$, $i:5$)
+  = 3
+quotient
+  $f:1.0$ / $f:4.0$
+  = 0.25
+shifts
+  ($i:1$ << $i:4$) + ($i:64$ >> $i:2$)
+  = 32
+bits
+  $i:6$ & $i:3$ | $i:8$ ^ $i:1$
+  = 11
+minus
+  -$i:5$ + $i:2$
+  = -3
+to_int
+  int($f:2.5$) + $i:1$
+  = 3
+to_byte
+  byte($i:200$)
+  = 200
+to_long
+  long($i:3$) * long($i:4$)
+  = 12
+int_as_float
+  half($i:3$) + $f:1$
+  = 2.5
+int_as_long
+  let x: long = long($i:3$) + $i:4$
+  show("{x}")
+  = 7
+int_and_float
+  $i:3$ * $f:.5$ + $i:1$
+  = 2.5
+least
+  min($i:3$, $i:1$, $i:2$)
+  = 1
+most
+  max($f:3$, $f:4$)
+  = 4
+clamp
+  clamp($i:9$, $i:1$, $i:5$)
+  = 5
+abs
+  abs($i:-5$) + $i:1$
+  = 6
+mix
+  mix($f:1$, $f:3$, $f:.5$)
+  = 2
+smooth
+  smooth($f:0$, $f:1$, $f:1$)
+  = 1
+# ---- comparisons, && || ?: ----
+less
+  $i:1$ < $i:2$
+  = true
+not_less
+  $f:1.5$ >= $f:2$
+  = false
+equal_texts
+  $t:"a"$ == $t:"b"$
+  = false
+not
+  !$b:true$ || $b:false$
+  = false
+and: 1 2
+  $b:true$ && $b:false$ && $b:true$
+  = false
+or: 1 2
+  $b:false$ || $b:true$ || $b:true$
+  = true
+and_or: 1 3 4
+  $b:false$ && $b:true$ || $i:1$ < $i:2$
+  = true
+choice: 1 2
+  $b:true$ ? $i:5$ : $i:6$
+  = 5
+other_choice: 1 3
+  $b:false$ ? $i:5$ : $i:6$
+  = 6
+choice_of_texts: 1 2 3
+  $i:3$ > $i:2$ ? $t:"a"$ : $t:"b"$
+  = a
+choice_of_lists: 1 3 4
+  ($b:false$ ? $l:[1]$ : $l:[2, 3]$)[$i:1$]
+  = 3
+choice_in_a_sum: 1 2 3 5
+  $i:1$ + ($b:true$ ? $i:5$ : $i:6$) + $i:2$
+  = 8
+choice_in_a_choice: 1 2 4
+  $b:true$ ? ($b:false$ ? $i:1$ : $i:2$) : $i:3$
+  = 2
+choice_as_argument
+  three($i:1$, $b:true$ ? $i:2$ : 0, $i:3$)
+  = 123
+choice_of_texts_as_argument
+  both($b:true$ ? $t:"a"$ : "x", $t:"b"$)
+  = ab
+choice_of_a_made_list: 1 3 4
+  let x = $b:false$ ? $l:[1]$ : [$i:2$, $i:3$]
+  show("{sum(x)}")
+  = 5
+choice_given_back: 1 3 4
+  fn r_N() -> text { return $b:false$ ? $t:"a"$ : both($t:"b"$, $t:"c"$) }
+  r_N()
+  = bc
+and_of_texts
+  $t:"a"$ == "a" && $t:"b"$ == "b" && $t:"c"$ == "x"
+  = false
+and_of_texts_early: 1
+  $t:"a"$ == "b" && $t:"b"$ == "b"
+  = false
+or_of_texts: 1
+  $t:"a"$ == "a" || $t:"b"$ == "b"
+  = true
+and_of_made_texts
+  "{$i:1$}{$t:"a"$}" == "1a" && $t:"b"$ == "b"
+  = true
+in_a_list
+  $i:2$ in [$i:2$, $i:3$, $i:4$]
+  = true
+in_a_range
+  $i:5$ in $i:1$..$i:4$
+  = false
+in_a_list_of_its_own
+  $i:2$ in $l:[1, 2]$
+  = true
+text_in_a_list
+  $t:"b"$ in [$t:"a"$, $t:"b"$]
+  = true
+text_in_texts
+  $t:"b"$ in $w:["a"]$
+  = false
+text_in_made_texts
+  $t:"a1"$ in ["b", "{$t:"a"$}{$i:1$}"]
+  = true
+# ---- texts ----
+values_in_a_text
+  "{$i:1$}-{$t:"a"$}-{$f:2.5$}-{$b:true$}"
+  = 1-a-2.5-true
+widths
+  "{$f:2.345$:.1}|{$i:7$:3}|{$i:7$:03}"
+  = 2.3|  7|007
+text_in_a_text
+  "{"{$i:1$}{$t:"a"$}"}{$t:"b"$}"
+  = 1ab
+letter
+  $t:"abc"$[$i:1$]
+  = 98
+part_of_a_text
+  $t:"abcdef"$[$i:1$..$i:3$]
+  = bc
+join
+  join($w:["a", "b"]$, $t:"-"$)
+  = a-b
+join_of_a_made_list
+  join([$t:"a"$, "{$i:1$}"], $t:"-"$)
+  = a-1
+count_of_a_made_text
+  "{$i:1$}{$t:"a"$}".count
+  = 2
+longer_text_by_itself
+  var x = "a"
+  x = "{x}{$t:"b"$}{$i:1$}"
+  show(x)
+  = ab1
+text_cut
+  var x = "abc"
+  x = x[$i:1$..$i:3$]
+  show(x)
+  = bc
+add_to_a_text
+  var x = $t:"a"$
+  x += $t:"b"$
+  x += "{$i:1$}{$t:"c"$}"
+  show(x)
+  = ab1c
+# ---- vectors ----
+vector
+  ($f:1$, $f:2$, $f:3$)
+  = (1, 2, 3)
+part_of_a_vector
+  ($f:1$, $f:2$, $f:3$).y
+  = 2
+vector_sum
+  $v:(1, 2, 3)$ + $v:(1, 1, 1)$ * $f:2$
+  = (3, 4, 5)
+minus_a_vector
+  -$v:(1, 2, 3)$
+  = (-1, -2, -3)
+dot
+  dot($v:(1, 2, 3)$, $v:(1, 1, 1)$)
+  = 6
+cross
+  cross($v:(1, 0, 0)$, $v:(0, 1, 0)$)
+  = (0, 0, 1)
+length
+  len(($f:3$, $f:4$, $f:0$))
+  = 5
+part_of_a_vector_value
+  $v:(1, 2, 3)$.z - $f:1$
+  = 2
+# ---- lists ----
+list
+  let x = [$i:1$, $i:2$, $i:3$]
+  show("{x[0]} {x[1]} {x[2]}")
+  = 1 2 3
+list_with_a_type
+  let x: [int] = [$i:1$, $i:2$]
+  show("{x.count} {sum(x)}")
+  = 2 3
+list_of_floats
+  let x: [float] = [$i:1$, $f:2.5$]
+  show("{x[0]} {x[1]}")
+  = 1 2.5
+list_of_texts
+  let x = [$t:"a"$, $t:"b"$]
+  show(join(x, "-"))
+  = a-b
+lists_in_a_list
+  let x: [[int]] = [[$i:1$], [$i:2$, $i:3$]]
+  show("{x[0].count} {x[1][1]}")
+  = 1 3
+list_of_lists
+  let x: [[int]] = [$l:[1]$, $l:[2, 3]$]
+  show("{x[0].count} {x[1][1]}")
+  = 1 3
+joined_lists
+  let x = $l:[1, 2]$ + [$i:3$]
+  show("{x.count} {x[2]}")
+  = 3 3
+three_joined_lists
+  let x = $l:[1, 2]$ + $l:[3]$ + $l:[4]$
+  show("{x.count} {x[3]}")
+  = 4 4
+place
+  $l:[5, 6, 7]$[$i:1$]
+  = 6
+place_in_a_literal
+  [$i:5$, $i:6$, $i:7$][$i:1$]
+  = 6
+known_place_in_a_literal
+  [$i:5$, $i:6$][0]
+  = 5
+place_in_texts
+  $w:["a", "b"]$[$i:1$]
+  = b
+place_in_a_place
+  let x: [[int]] = [[1, 2], [3, 4]]
+  show("{x[$i:1$][$i:0$]}")
+  = 3
+place_of_a_place
+  $l:[5, 6, 7]$[$l:[0, 2]$[$i:1$]]
+  = 7
+field_of_a_place
+  let x = [Pair(1, 2), Pair(3, 4)]
+  show("{x[$i:1$].b + $i:1$}")
+  = 5
+part
+  let x = $l:[5, 6, 7, 8]$[$i:1$..$i:3$]
+  show("{x.count} {x[0]}")
+  = 2 6
+part_as_argument
+  sum($l:[5, 6, 7, 8]$[$i:1$..$i:3$]) + $i:1$
+  = 14
+counts
+  $l:[1, 2]$.count + $t:"abc"$.count
+  = 5
+count_of_a_part
+  $l:[1, 2]$[0..$i:1$].count
+  = 1
+count_of_a_joined_list
+  ($l:[1, 2]$ + [$i:3$]).count
+  = 3
+count_of_a_literal
+  [$i:1$, $i:2$].count + $i:3$
+  = 5
+count_of_an_each: 1 1
+  [$i:1$ for _ in 0..2].count
+  = 2
+least_of_a_list
+  min($l:[3, 2]$) + $i:1$
+  = 3
+sum_of_a_list
+  sum($l:[3, 2]$) + $i:1$
+  = 6
+each_of_a_range: 1 2 3 3 3
+  let x = [i * $3i:2$ for i in $1i:0$..$2i:3$]
+  show("{sum(x)}")
+  = 6
+each_of_a_list
+  let x = [$2i:5$ + y - $3i:1$ for y in $1l:[1]$]
+  show("{x[0]}")
+  = 5
+each_of_texts: 1 2 2
+  let x = ["{y}{$2t:"b"$}" for y in $1w:["a", "c"]$]
+  show(join(x, "-"))
+  = ab-cb
+each_with_its_place: 1 2 2
+  let x = [y * i + $2i:1$ for y, i in $1l:[5, 6]$]
+  show("{sum(x)}")
+  = 8
+each_with_an_if: 1 2 3 2 3
+  let x = [y + $3i:1$ for y in $1l:[5, 6]$ if y > $2i:1$]
+  show("{sum(x)}")
+  = 13
+each_that_leaves_one_out: 1 2 2 3
+  let x = [y + $3i:1$ for y in $1l:[1, 6]$ if y > $2i:1$]
+  show("{sum(x)} {x.count}")
+  = 7 1
+each_of_a_range_with_an_if: 1 2 3 3 4
+  let x = [$4i:2$ for i in $1i:0$..$2i:2$ if i == $3i:1$]
+  show("{x.count} {x[0]}")
+  = 1 2
+each_of_texts_with_an_if: 1 2 3 2
+  let x = ["{y}{$3t:"b"$}" for y in $1w:["a", "c"]$ if y != $2t:"c"$]
+  show(join(x, "-"))
+  = ab
+each_with_its_place_and_an_if: 1 2 2 3
+  let x = [y * i + $3i:1$ for y, i in $1l:[5, 6]$ if i > $2i:0$]
+  show("{x[0]}")
+  = 7
+each_in_an_each
+  let x: [[int]] = [[$3i:1$ + y for y in $2l:[1]$] for _ in 0..$1i:1$]
+  show("{x[0][0]}")
+  = 2
+# ---- lists of a fixed length ----
+fixed_list_count
+  $x:[5, 6, 7]$.count + $i:1$
+  = 4
+fixed_list_place
+  $x:[5, 6, 7]$[$i:1$]
+  = 6
+fixed_list_known_place
+  $x:[5, 6, 7]$[1] + $i:1$
+  = 7
+fixed_list_sum
+  sum($x:[5, 6, 7]$) + $i:1$
+  = 19
+fixed_list_least
+  min($x:[5, 6, 7]$)
+  = 5
+fixed_list_in
+  $i:6$ in $x:[5, 6, 7]$
+  = true
+fixed_list_part
+  let x = $x:[5, 6, 7]$[$i:1$..$i:3$]
+  show("{x.count} {x[0]}")
+  = 2 6
+fixed_list_for
+  var s = 0
+  for x in $x:[5, 6, 7]$ { s += x }
+  show("{s}")
+  = 18
+fixed_list_only_counted
+  var s = 0
+  for _ in $x:[5, 6, 7]$ { s += 1 }
+  show("{s}")
+  = 3
+fixed_list_each: 1 2 2 2
+  let x = [y + $2i:1$ for y in $1x:[5, 6, 7]$]
+  show("{sum(x)}")
+  = 21
+fixed_list_as_a_list
+  counted($x:[5, 6, 7]$, $l:[3]$)
+  = 31
+fixed_list_joined
+  let x = $x:[5, 6, 7]$ + [$i:8$]
+  show("{x.count} {x[3]}")
+  = 4 8
+fixed_list_kept
+  var x: [int] = [1]
+  x = $x:[5, 6, 7]$
+  x += $x:[5, 6, 7]$
+  show("{x.count} {x[4]}")
+  = 6 6
+fixed_texts_as_a_list
+  join($y:["a", "b"]$, $t:"-"$)
+  = a-b
+fixed_texts_count
+  $y:["a", "b"]$.count + $i:1$
+  = 3
+fixed_texts_place
+  $y:["a", "b"]$[$i:1$]
+  = b
+fixed_texts_in
+  $t:"b"$ in $y:["a", "b"]$
+  = true
+fixed_texts_part
+  let x = $y:["a", "b"]$[$i:0$..$i:1$]
+  show("{x.count} {x[0]}")
+  = 1 a
+fixed_texts_kept
+  let x: [text] = $y:["a", "b"]$
+  show(join(x, "-"))
+  = a-b
+fixed_texts_for
+  var s = ""
+  for x in $y:["a", "b"]$ { s += x }
+  show(s)
+  = ab
+fixed_texts_in_a_struct
+  let x = Two($y:["a", "b"]$, $i:1$)
+  show("{join(x.names, "")} {x.k}")
+  = ab 1
+fixed_texts_joined
+  var x = ["z"]
+  x += $y:["a", "b"]$
+  x = x + $y:["c", "d"]$
+  show(join(x, ""))
+  = zabcd
+fixed_inside_read
+  let x: [[int; 2]] = [[1, 2], [3, 4]]
+  show("{x[$i:1$][$i:0$]}")
+  = 3
+fixed_inside_set
+  var x: [[int; 2]] = [[1, 2], [3, 4]]
+  x[$i:1$][$i:0$] = $i:9$
+  show("{x[1][0]}")
+  = 9
+fixed_inside_add
+  var x: [[int; 2]] = [[1, 2], [3, 4]]
+  x[$i:1$][$i:0$] += $i:9$
+  show("{x[1][0]}")
+  = 12
+fixed_inside_changed
+  var x: [[int; 2]] = [[1, 2], [3, 4]]
+  let y = change(&x[$i:1$][$i:0$], $i:5$)
+  show("{x[1][0]} {y}")
+  = 8 8
+fixed_inside_text
+  var x: [[text; 2]] = [["a", "b"], ["c", "d"]]
+  x[$i:1$][$i:0$] = $t:"e"$
+  show(join(x[1], ""))
+  = ed
+# ---- structs ----
+struct
+  let p = Pair($i:1$, $i:2$, $t:"a"$)
+  show("{p.a} {p.b} {p.s}")
+  = 1 2 a
+struct_with_names
+  let p = Pair(b: $i:1$, a: $i:2$)
+  show("{p.a} {p.b} {p.s}")
+  = 2 1 -
+struct_text_first
+  let p = Pair(s: $t:"a"$, a: $i:1$)
+  show("{p.a} {p.b} {p.s}")
+  = 1 0 a
+struct_with_a_list
+  let x = Bird($t:"a"$, $i:1$, [$t:"b"$, $t:"c"$])
+  show("{x.name} {x.age} {join(x.kin, "")}")
+  = a 1 bc
+struct_with_texts
+  let x = Bird(kin: $w:["b", "c"]$, name: $t:"a"$)
+  show("{x.name} {join(x.kin, "")}")
+  = a bc
+struct_in_a_struct
+  let x = Nest(Pair($i:1$, $i:2$), $t:"x"$)
+  show("{x.pair.a} {x.pair.b} {x.s}")
+  = 1 2 x
+struct_value_in_a_struct
+  let x = Nest($p:Pair(1, 2, "y")$, $t:"x"$)
+  show("{x.pair.s} {x.s}")
+  = y x
+field_of_a_value
+  $p:Pair(1, 2)$.b + $i:3$
+  = 5
+text_of_a_value
+  "{$p:Pair(1, 2, "y")$.s}{$t:"z"$}"
+  = yz
+field_of_a_made_struct
+  Pair($i:1$, $i:2$).b + $i:3$
+  = 5
+text_of_a_made_struct
+  Pair($i:1$, $i:2$, $t:"a"$).s
+  = a
+list_of_structs
+  let x = [Pair($i:1$, $i:2$), Pair($i:3$, $i:4$)]
+  show("{x[0].b} {x[1].a}")
+  = 2 3
+list_of_struct_values
+  let x = [$p:Pair(1, 2)$, $p:Pair(3, 4)$]
+  show("{x[0].b} {x[1].a}")
+  = 2 3
+struct_from_itself
+  var p = Pair(1, 2, "x")
+  p = Pair(p.b, $i:5$, "{p.s}{$t:"y"$}")
+  show("{p.a} {p.b} {p.s}")
+  = 2 5 xy
+structs_added
+  var x: [Bird] = []
+  x += [Bird($t:"a"$, $i:1$, $w:["b"]$)]
+  show("{x[0].name} {x[0].kin[0]}")
+  = a b
+# ---- calls ----
+arguments
+  three($i:1$, $i:2$, $i:3$)
+  = 123
+arguments_with_names
+  three(b: $i:1$, c: $i:2$, a: $i:3$)
+  = 312
+arguments_left_out
+  with_default($i:1$, c: $i:3$)
+  = 173
+calls_in_calls
+  three(three(0, 0, $i:1$), $i:2$, three(0, 0, $i:3$))
+  = 123
+texts_as_arguments
+  both($t:"a"$, $t:"b"$)
+  = ab
+texts_of_texts
+  both(both($t:"a"$, $t:"b"$), $t:"c"$)
+  = abc
+lists_as_arguments
+  counted($l:[1, 2]$, $l:[3]$)
+  = 21
+lists_written_out
+  counted([$i:1$, $i:2$], [$i:3$])
+  = 21
+function_as_argument
+  twice(double, $i:3$) + $i:1$
+  = 13
+handed_function
+  fn r_N(h: fn(int) -> int) -> int { return h($i:1$) * 10 + h($i:2$) }
+  r_N(double)
+  = 24
+changed_by_a_function
+  var x = $i:5$
+  let y = change(&x, $i:2$)
+  show("{x} {y} {$i:1$}")
+  = 7 7 1
+changed_place
+  var x = [1, 2, 3]
+  let y = change(&x[$i:1$], $i:5$)
+  show("{x[1]} {y}")
+  = 7 7
+longer_place
+  var x = ["a", "b"]
+  longer(&x[$i:1$], $t:"c"$)
+  show(join(x, "-"))
+  = a-bc
+changed_field
+  var x = [Pair(1, 2)]
+  let y = change(&x[$i:0$].b, $i:5$)
+  show("{x[0].b} {y}")
+  = 7 7
+list_put_into_a_place
+  var x: [[int]] = [[1], [2]]
+  put(&x[$i:1$], $i:5$)
+  show("{sum(x[1])}")
+  = 7
+given_back
+  fn r_N(k: int) -> [int] { return [$i:1$, k, $i:2$] }
+  sum(r_N(5))
+  = 8
+text_given_back
+  fn r_N() -> text { return "{$i:1$}{$t:"a"$}" }
+  r_N()
+  = 1a
+block
+  let x = { let a = $i:1$; return a + $i:2$ }
+  show("{x} {$i:3$}")
+  = 3 3
+thrown_away
+  let _ = three($i:1$, $i:2$, 3)
+  let _ = $l:[1, 2]$
+  show("done")
+  = done
+# ---- T? and tables ----
+there
+  let x = root($i:5$) else { return }
+  show("{x} {$i:1$}")
+  = 5 1
+not_there
+  let x = root($i:-1$) else why { show(why); return }
+  show("{x}")
+  = -1 is too small
+struct_there
+  let x = named($t:"a"$) else { return }
+  show("{x.name} {$i:1$}")
+  = a 1
+reason
+  fn r_N() -> int? { return none("no {$i:5$} {$t:"a"$}") }
+  let x = r_N() else why { show(why); return }
+  show("{x}")
+  = no 5 a
+given_back_as_maybe
+  fn r_N() -> int? { return $i:5$ - $i:2$ }
+  let x = r_N() else { return }
+  show("{x}")
+  = 3
+text_given_back_as_maybe
+  fn r_N() -> text? { return $t:"a"$ }
+  let x = r_N() else { return }
+  show("{x}")
+  = a
+list_given_back_as_maybe
+  fn r_N() -> [int]? { return [$i:5$, $i:2$] }
+  let x = r_N() else { return }
+  show("{sum(x)}")
+  = 7
+choice_of_maybes
+  fn r_N() -> int? { return $b:true$ ? root($i:5$) : none("no") }
+  let x = r_N() else { return }
+  show("{x}")
+  = 5
+maybe_handed_on
+  fn r_N() -> int? { return root($i:5$ - $i:6$) }
+  let x = r_N() else why { show(why); return }
+  show("{x}")
+  = -1 is too small
+without_a_value
+  check($i:3$) else why { show(why); return }
+  show("fine")
+  = fine
+without_a_value_not
+  check($i:5$) else why { show(why); return }
+  show("fine")
+  = 5 is too large
+in_a_table
+  let x = ages[$t:"a"$] else why { show(why); return }
+  show("{x}")
+  = 3
+not_in_a_table
+  let x = ages[$t:"b"$] else why { show(why); return }
+  show("{x}")
+  = there is no "b"
+not_in_a_table_made
+  let x = ages["{$t:"a"$}{$i:1$}"] else why { show(why); return }
+  show("{x}")
+  = there is no "a1"
+not_in_a_table_silent
+  let x = ages[$t:"b"$] else { show("none"); return }
+  show("{x}")
+  = none
+number_in_a_table
+  let x = depth[$i:2$ * $i:2$] else why { show(why); return }
+  show(x)
+  = four
+number_not_in_a_table
+  let x = depth[$i:2$ * $i:3$] else why { show(why); return }
+  show(x)
+  = there is no 6
+table_given_back
+  fn r_N() -> int? { return ages[$t:"a"$] }
+  let x = r_N() else { return }
+  show("{x}")
+  = 3
+table_given_back_missing
+  fn r_N() -> int? { return ages[$t:"b"$] }
+  let x = r_N() else why { show(why); return }
+  show("{x}")
+  = there is no "b"
+set_in_a_table
+  var m: [text: int] = [:]
+  m[$t:"a"$] = $i:3$
+  let y = m["a"] else { return }
+  show("{y}")
+  = 3
+text_in_a_table
+  var m: [int: text] = [:]
+  m[$i:4$] = $t:"x"$
+  let y = m[4] else { return }
+  show(y)
+  = x
+list_in_a_table
+  var m: [int: [int]] = [:]
+  m[$i:4$] = [$i:1$, $i:2$]
+  let y = m[4] else { return }
+  show("{sum(y)}")
+  = 3
+struct_in_a_table
+  var m: [int: Pair] = [:]
+  m[$i:4$] = Pair($i:1$, $i:2$)
+  let y = m[4] else { return }
+  show("{y.b}")
+  = 2
+# ---- what changes ----
+set_and_add
+  var x = $i:1$
+  x = $i:2$ + x
+  x += $i:3$
+  show("{x}")
+  = 6
+set_place
+  var x = [1, 2, 3]
+  x[$i:1$] = $i:7$
+  show("{x[0]} {x[1]} {x[2]}")
+  = 1 7 3
+add_to_place
+  var x = [1, 2, 3]
+  x[$i:1$] += $i:7$
+  show("{x[0]} {x[1]} {x[2]}")
+  = 1 9 3
+times_place
+  var x = [1.0, 2.0]
+  x[$i:1$] *= $f:7$
+  show("{x[0]} {x[1]}")
+  = 1 14
+rest_in_a_place
+  var x = [17, 18]
+  x[$i:1$] %= $i:5$
+  show("{x[1]}")
+  = 3
+float_rest_in_a_place
+  var x = [17.5, 18.5]
+  x[$i:1$] %= $f:5$
+  show("{x[1]}")
+  = 3.5
+long_in_a_place
+  var x: [long] = [1, 2]
+  x[$i:1$] += long($i:5$)
+  show("{x[1]}")
+  = 7
+bytes
+  var x: [byte] = [1, 2]
+  x[$i:1$] = byte($i:200$)
+  show("{x[1]}")
+  = 200
+place_from_a_place
+  var x = [1, 2, 3]
+  x[$i:1$] = x[$i:2$] + $i:4$
+  show("{x[0]} {x[1]} {x[2]}")
+  = 1 7 3
+place_made_by_its_value
+  pile[$i:1$] = grow($i:5$)
+  show("{pile.count} {pile[1]}")
+  = 2 1
+set_field
+  var x = [Pair(1, 2), Pair(3, 4)]
+  x[$i:1$].a = $i:7$
+  show("{x[1].a} {x[1].b}")
+  = 7 4
+add_to_field
+  var x = [Pair(1, 2), Pair(3, 4)]
+  x[$i:1$].a += $i:7$
+  show("{x[1].a} {x[1].b}")
+  = 10 4
+add_to_text_of_field
+  var x = [Pair(1, 2)]
+  x[$i:0$].s += $t:"a"$
+  show(x[0].s)
+  = -a
+set_struct
+  var x = [Pair(1, 2), Pair(3, 4)]
+  x[$i:1$] = Pair($i:5$, $i:6$)
+  show("{x[1].a} {x[1].b}")
+  = 5 6
+set_struct_value
+  var x = [Pair(1, 2), Pair(3, 4)]
+  x[$i:1$] = $p:Pair(5, 6)$
+  show("{x[1].a} {x[1].b}")
+  = 5 6
+struct_from_a_place
+  var x = [Pair(1, 2), Pair(3, 4)]
+  x[$i:1$] = x[$i:0$]
+  show("{x[1].a} {x[1].b}")
+  = 1 2
+part_of_a_vector_in_a_place
+  var x = [(1.0, 2.0, 3.0)]
+  x[$i:0$].y = $f:9$
+  x[$i:0$].z += $f:1$
+  show("{x[0]}")
+  = (1, 9, 4)
+vector_in_a_place
+  var x = [(1.0, 2.0, 3.0)]
+  x[$i:0$] += $v:(1, 1, 1)$
+  x[$i:0$] *= $f:2$
+  show("{x[0]}")
+  = (4, 6, 8)
+set_text
+  var x = ["a", "b"]
+  x[$i:1$] = $t:"c"$
+  show(join(x, ""))
+  = ac
+add_to_text
+  var x = ["a", "b"]
+  x[$i:1$] += $t:"c"$
+  show(join(x, ""))
+  = abc
+add_made_text
+  var x = ["a", "b"]
+  x[$i:1$] += "{$i:1$}{$t:"c"$}"
+  show(join(x, ""))
+  = ab1c
+text_from_a_place
+  var x = ["a", "b"]
+  x[$i:0$] = x[$i:1$]
+  x[1] = $t:"c"$
+  show(join(x, ""))
+  = bc
+text_deep_inside
+  var x = [Bird("a", 1, ["b", "c"])]
+  x[$i:0$].kin[$i:1$] = $t:"d"$
+  show(join(x[0].kin, ""))
+  = bd
+set_place_in_a_place
+  var x: [[int]] = [[1, 2], [3, 4]]
+  x[$i:1$][$i:0$] = $i:9$
+  show("{x[1][0]}")
+  = 9
+add_to_place_in_a_place
+  var x: [[int]] = [[1, 2], [3, 4]]
+  x[$i:1$][$i:0$] += $i:9$
+  show("{x[1][0]}")
+  = 12
+set_list_in_a_place
+  var x: [[int]] = [[1], [2]]
+  x[$i:1$] = $l:[7, 8]$
+  show("{x[1].count}")
+  = 2
+set_made_list_in_a_place
+  var x: [[int]] = [[1], [2]]
+  x[$i:1$] = [$i:7$, $i:8$]
+  show("{sum(x[1])}")
+  = 15
+set_to_nothing
+  var x: [[int]] = [[1], [2]]
+  x[$i:1$] = []
+  show("{x[1].count}")
+  = 0
+nothing_added
+  var x: [[int]] = [[1], [2]]
+  x[$i:1$] += []
+  show("{x[1].count}")
+  = 1
+longer_list_in_a_place
+  var x: [[int]] = [[1], [2]]
+  x[$i:1$] += [$i:9$, $i:8$]
+  show("{x[1].count} {x[1][2]}")
+  = 3 8
+lists_added
+  var x: [[int]] = [[1], [2]]
+  x[$i:1$] += $l:[7, 8]$
+  show("{sum(x[1])}")
+  = 17
+list_added_from_a_place
+  var x: [[int]] = [[1], [2]]
+  x[$i:1$] += x[$i:0$]
+  show("{sum(x[1])}")
+  = 3
+list_from_a_place
+  var x: [[int]] = [[1], [2]]
+  x[$i:1$] = x[$i:0$] + [$i:9$]
+  show("{sum(x[1])}")
+  = 10
+add_things
+  var x: [int] = []
+  x += [$i:1$, $i:2$]
+  x += $l:[3, 4]$
+  show("{x.count} {sum(x)}")
+  = 4 10
+add_texts
+  var x: [text] = []
+  x += [$t:"a"$]
+  x += $w:["b"]$
+  show(join(x, "-"))
+  = a-b
+longer_by_itself
+  var x = [1]
+  x = x + [$i:2$, $i:3$]
+  x = x + $l:[4]$
+  show("{x.count} {sum(x)}")
+  = 4 10
+longer_field
+  var x = Bird("a", 1, ["b"])
+  x.kin = x.kin + [$t:"c"$, $t:"d"$]
+  show(join(x.kin, ""))
+  = bcd
+longer_field_in_a_place
+  var x = [Bird("a", 1, ["b"])]
+  x[$i:0$].kin += [$t:"c"$, $t:"d"$]
+  show(join(x[0].kin, ""))
+  = bcd
+list_from_itself
+  var x: [int] = [1, 2]
+  x = [x[1], $i:5$, x[0]]
+  show("{x[0]} {x[1]} {x[2]}")
+  = 2 5 1
+cut
+  var x = [1, 2, 3, 4]
+  x = x[0..$i:2$]
+  show("{x.count}")
+  = 2
+cut_in_front
+  var x = [1, 2, 3]
+  x = x[$i:1$..$i:3$]
+  show("{x.count} {x[0]}")
+  = 2 2
+# ---- if, while, for ----
+if
+  if $i:1$ > $i:2$ { show("a") } else if $i:3$ > $i:2$ { show("b") } else { show("c") }
+  = b
+if_else
+  if $i:1$ > $i:2$ { show("a") } else { show("b {$i:5$}") }
+  = b 5
+else_if_of_texts
+  if $t:"a"$ == "b" { show("a") } else if $t:"b"$ == "b" { show("b") } else { show("c") }
+  = b
+else_if_of_texts_early: 1
+  if $t:"a"$ == "a" { show("a") } else if $t:"b"$ == "b" { show("b") }
+  = a
+while: 1 1 1
+  var k = 0
+  while k < $i:2$ { k += 1 }
+  show("{k}")
+  = 2
+while_of_two: 1 2 1
+  var k = 0
+  while $i:1$ > k && $i:5$ > k { k += 1 }
+  show("{k}")
+  = 1
+while_of_texts: 1 1
+  var k = 0
+  while k < 2 && $t:"a"$ == "a" { k += 1 }
+  show("{k}")
+  = 2
+for_a_range
+  var s = 0
+  for i in $i:1$..$i:4$ { s += i }
+  show("{s}")
+  = 6
+for_a_list
+  var s = 0
+  for x in $l:[1, 2]$ { s += x }
+  show("{s}")
+  = 3
+for_with_its_place
+  var s = 0
+  for x, i in $l:[5, 6]$ { s += x * i }
+  show("{s}")
+  = 6
+for_texts
+  var s = ""
+  for x in $w:["a", "b"]$ { s += x }
+  show(s)
+  = ab
+for_a_part
+  var s = 0
+  for x in $l:[1, 2, 3, 4]$[$i:1$..$i:3$] { s += x }
+  show("{s}")
+  = 5
+for_a_literal
+  var s = 0
+  for x in [$i:1$, $i:2$] { s += x }
+  show("{s}")
+  = 3
+for_joined_lists
+  var s = 0
+  for x in $l:[1]$ + $l:[2]$ { s += x }
+  show("{s}")
+  = 3
+for_a_range_by
+  var s = 0
+  for i in $i:1$..$i:9$ by $i:3$ { s += i }
+  show("{s}")
+  = 12
+for_a_range_down
+  var s = 0
+  for i in $i:9$..=$i:1$ by -$i:4$ { s = s * 10 + i }
+  show("{s}")
+  = 951
+for_fractions_by
+  var s = 0.0
+  for x in $f:0$..=$f:1$ by $f:.25$ { s += x }
+  show("{s}")
+  = 2.5
+for_whole_ends_by_a_fraction
+  var s = 0.0
+  for x in $i:0$..$i:1$ by $f:.5$ { s += x }
+  show("{s}")
+  = 0.5
+each_by: 1 2 3 4 4 4
+  let x = [$4i:10$ + i for i in $1i:0$..$2i:9$ by $3i:4$]
+  show("{x.count} {sum(x)}")
+  = 3 42
+each_by_with_an_if: 1 2 3 4 5 4 5
+  let x = [$5i:1$ + i for i in $1i:0$..$2i:4$ by $3i:1$ if i % 2 == 0 && i >= $4i:0$]
+  show("{x.count} {sum(x)}")
+  = 2 4
+filled_things
+  let x = [$i:3$; $i:4$]
+  show("{x.count} {sum(x)}")
+  = 4 12
+filled_texts
+  let x = [$t:"a"$; $i:2$]
+  show(join(x, "-"))
+  = a-a
+filled_fixed
+  let x: [int; 3] = [$i:5$; 3]
+  show("{x[0]} {x[2]}")
+  = 5 5
+filled_fixed_texts
+  let x: [text; 2] = [$t:"ab"$; 2]
+  show(both(x[0], x[1]))
+  = abab
+filled_pairs
+  let x = [$p:Pair(1, 2, "s")$; $i:2$]
+  show("{x.count} {x[1].s}")
+  = 2 s
+filled_as_arguments
+  counted([$i:1$; $i:3$], [$i:2$; $i:2$])
+  = 32
+filled_in_a_struct
+  let x = Bird(kin: [$t:"a"$; $i:2$], age: $i:4$)
+  show("{x.kin.count} {x.kin[1]} {x.age}")
+  = 2 a 4
+filled_lists
+  let x = [$l:[1, 2]$; $i:3$]
+  show("{x.count} {x[2][1]}")
+  = 3 2
+reversed_list
+  let x = reversed($l:[1, 2, 3]$)
+  show("{x[0]} {x[2]}")
+  = 3 1
+reversed_fixed
+  let x: [int; 3] = reversed($x:[1, 2, 3]$)
+  show("{x[0]} {x[2]}")
+  = 3 1
+reversed_texts
+  join(reversed($w:["a", "b"]$), $t:"-"$)
+  = b-a
+reversed_in_a_loop
+  var s = $i:0$
+  for x in reversed($l:[1, 2, 3]$) { s = s * 10 + x }
+  show("{s}")
+  = 321
+reversed_twice
+  counted(reversed($l:[1, 2]$), reversed([$i:1$, $i:2$, $i:3$]))
+  = 23
+pick_a_number
+  pick($f:.5$, $l:[1, 2, 3]$)
+  = 2
+pick_a_text
+  pick($f:.9$, $w:["a", "b"]$)
+  = b
+pick_of_what_is_written
+  pick($f:.5$, [$i:1$, $i:2$, $i:3$]) + $i:10$
+  = 12
+pick_a_part
+  pick($f:.5$, [$p:Pair(1, 2, "s")$, $p:Pair(3, 4, "x")$]).a * $i:2$
+  = 6
+pick_between_others
+  $i:10$ + pick($f:0$, $l:[1, 2]$) + $i:100$
+  = 111
+mix_of_a_list
+  mix($l:[1, 3, 9]$, $f:1.5$)
+  = 6
+mix_of_a_fixed_list
+  mix($x:[1, 3, 9]$, $f:.5$) * $f:2$
+  = 4
+mix_of_vectors
+  mix([$v:(0, 0, 0)$, $v:(2, 4, 6)$], $f:.5$)
+  = (1, 2, 3)
+mix_between_others
+  three($i:1$, int(mix($l:[0, 2, 4]$, $f:1$)), $i:3$)
+  = 123
+
+# ---- a side that never comes back, and choices between something new and something that stays ----
+never_behind: 1 2
+  $b:true$ ? $i:5$ : stop("no {$i:6$}")
+  = 5
+never_before: 1 3
+  $b:false$ ? stop("no {$i:6$}") : $i:5$
+  = 5
+never_in_a_call: 1 2 4 5
+  counted($b:true$ ? $l:[1, 2]$ : stop("no {$i:6$}"), $l:[3]$) + $i:4$
+  = 25
+never_for_a_list: 1 3 4
+  let x = $b:false$ ? stop("no {$i:6$}") : $l:[1, 2]$
+  show("{x.count} {$i:3$}")
+  = 2 3
+never_in_a_function: 1 2 4
+  fn r_N(k: int) -> never { stop("no {k}") }
+  let x = $b:true$ ? $t:"a"$ : r_N($i:6$)
+  show(both(x, $t:"b"$))
+  = ab
+new_or_there: 1 4 5
+  let xs = [1, 2, 3]
+  let x = $b:false$ ? xs[$i:1$..$i:2$] : [$i:7$, $i:8$]
+  show("{x.count} {x[0]}")
+  = 2 7
+there_or_new: 1 2 5
+  let xs = [1, 2, 3]
+  let n = counted($b:true$ ? xs[$i:1$..2] : [$i:7$, $i:8$], $l:[4]$)
+  show("{n}")
+  = 11
+there_and_there: 1 3 4
+  let rows = [[1, 2], [3]]
+  let x = $b:false$ ? rows[$i:0$] : rows[$i:1$]
+  show("{x.count} {x[0]} {$i:9$}")
+  = 1 3 9
+text_new_or_there
+  let s = "word"
+  let x = $b:false$ ? s : both($t:"a"$, $t:"b"$)
+  show("{x}")
+  = ab

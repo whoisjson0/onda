@@ -1,0 +1,169 @@
+// The cast of the clouds: stems, that is towers and fair-weather clouds, led by hand; each one sends up big heads all its life.
+let base = 1300.0                                   // metres: below this there is no cloud
+let ceiling = 9900.0                                // from here on what rises is stopped
+struct Stem {
+  from, until, x, z: float                          // it lives from ... to; where it stands: from the storm's axis, or, if it is fair, in the world
+  tops, wide: [vec2]                                // (second, metres): how high it reaches, how wide it is
+  every: float = 1.9; long: float = 22              // seconds from one big head to the next; how long each lives
+  kind: Kind = .tower
+}
+enum Kind { tower, flank, fair }                    // tower: turns with the storm. flank: stands beside it and dissolves. fair: a cloud of its own
+fn fair(from, until, x, z, top, r: float) -> Stem = Stem(from, until, x, z, [(from, base + .5 * r), (from + 6, top), (until - 4, top - .25 * r)],
+  [(from, .45 * r), (from + 6, r), (until, .8 * r)], every: 1.7, long: min(until - from, 11), kind: .fair)
+let stems = [
+  // the storm: one puff at noon, then tower beside tower
+  Stem(-14, 102, 0, 0, [(-2, 2150), (6, 2600), (12, 3700), (18, 5800), (25, 8700), (31, 11400), (84, 12400)], [(-2, 750), (6, 950), (12, 1400), (24, 2200), (36, 2800), (84, 3000)], every: 1.45),
+  Stem(5, 102, 2700, -1300, [(5, 1700), (12, 3400), (18, 5700), (24, 5200), (33, 8400), (42, 11500)], [(5, 800), (14, 1450), (30, 2000), (46, 2500)], every: 1.55),
+  Stem(12, 102, -2700, 700, [(12, 1900), (20, 4900), (27, 7100), (35, 10000), (44, 11900)], [(12, 900), (24, 1700), (44, 2400)], every: 1.6),
+  Stem(20, 102, -1000, -3000, [(20, 1900), (30, 4600), (40, 7300), (50, 8900)], [(20, 1000), (34, 1900), (50, 2300)], every: 1.7),
+  Stem(27, 102, 800, 3000, [(27, 3000), (36, 9800), (46, 11800)], [(27, 1500), (44, 2500)], every: 2),
+  Stem(30, 102, 5600, -2600, [(30, 2000), (38, 5200), (46, 7600), (54, 10400)], [(30, 1100), (42, 2200), (56, 2900)], every: 1.7),
+  Stem(33, 102, -5400, 3100, [(33, 2000), (42, 5600), (50, 7600), (58, 9800)], [(33, 1100), (45, 2300), (58, 2800)], every: 1.7),
+  Stem(36, 102, 2600, 5900, [(36, 2500), (46, 9000), (54, 11000)], [(36, 1500), (50, 2700)], every: 2),
+  // beside it: they shoot up, stop, and the dry air eats them; later a row of lower ones at its foot
+  Stem(9, 28, 4500, 500, [(9, 1800), (17, 5000), (28, 4300)], [(9, 700), (17, 1250)], every: 2, long: 11, kind: .flank),
+  Stem(14, 35, -4600, 900, [(14, 1800), (23, 6100), (35, 5000)], [(14, 700), (23, 1300)], every: 2, long: 12, kind: .flank),
+  Stem(38, 94, 12200, 1200, [(38, 1900), (48, 4100), (60, 5200)], [(38, 900), (50, 1900)], every: 2, long: 13, kind: .flank),
+  Stem(40, 94, -11800, 1600, [(40, 1900), (50, 3900), (62, 5000)], [(40, 900), (52, 2200)], every: 2, long: 13, kind: .flank),
+  Stem(27, 94, 5200, -300, [(27, 2200), (37, 5100), (48, 4300), (58, 6000)], [(27, 900), (40, 1500)], every: 2, long: 13, kind: .flank),
+  Stem(33, 94, 9300, 300, [(33, 1900), (42, 3300), (54, 2900), (66, 3700)], [(33, 700), (44, 1250)], every: 2.2, long: 13, kind: .flank),
+  Stem(36, 94, -8700, 300, [(36, 1900), (46, 4600), (54, 5900), (64, 6600)], [(36, 900), (48, 2100)], every: 2.2, long: 13, kind: .flank),
+  // fair weather
+  fair(-8, 9, -5600, 14500, 2350, 720), fair(-3, 15, 7600, 17500, 2600, 850), fair(3, 21, -9800, 18500, 2700, 900), fair(-9, 11, -13500, 23000, 2600, 1000),
+  fair(5, 19, 11500, 20500, 2500, 800), fair(-6, 13, 13800, 26000, 2700, 1100), fair(12, 31, -14500, 24500, 2800, 1100), fair(15, 34, 14500, 25500, 2800, 1100),
+  // the same storm from behind
+  Stem(74, 135, 0, 0, [(74, 11600), (130, 10900)], [(74, 3600)], every: 1.5),
+  Stem(74, 135, 5120, 1388, [(74, 8300), (100, 10300), (120, 9000)], [(74, 3400)], every: 1.6),
+  Stem(74, 135, -4328, -3008, [(74, 10300), (104, 8000), (118, 9800)], [(74, 3400)], every: 1.6),
+  Stem(74, 135, 800, 4294, [(74, 7600), (106, 9600)], [(74, 3000)], every: 1.8),
+  Stem(74, 135, -3880, 2006, [(74, 9700), (108, 7900)], [(74, 3000)], every: 1.8),
+  Stem(80, 135, 8950, 3818, [(74, 5200), (98, 6700), (110, 5200)], [(74, 2300)], every: 2, long: 13, kind: .flank),
+  Stem(80, 135, -8780, -4850, [(74, 5200), (100, 4300), (114, 6000)], [(74, 2300)], every: 2, long: 13, kind: .flank),
+  Stem(80, 135, 12870, 6292, [(74, 3600), (104, 4500)], [(74, 1900)], every: 2, long: 13, kind: .flank),
+  Stem(80, 135, -12960, -6336, [(74, 4000), (104, 3300)], [(74, 1900)], every: 2, long: 13, kind: .flank),
+  // more heads low on the towers that turn to the front in the gold minute. They stand last: so the heads above keep their numbers, and with them their shapes
+  Stem(43, 102, 0, 0, [(43, 5200), (52, 7600)], [(43, 2300), (52, 2900)], every: 2.3),
+  Stem(43, 102, -2700, 700, [(43, 4800), (52, 7200)], [(43, 1900), (52, 2400)], every: 2.4),
+  Stem(45, 102, -5400, 3100, [(45, 3400), (54, 6200)], [(45, 1900), (56, 2700)], every: 2.4),
+  Stem(43, 102, -1000, -3000, [(43, 4200), (54, 6200)], [(43, 1800), (52, 2200)], every: 2.4)]
+fn of_now(s: Stem) -> bool = (s.from > 70) == (t > 88)      // the storm that comes, or the one that leaves; between them the rain hides all
+
+// ---- its big heads, all of them, known beforehand
+struct Big { from, long, y0, y1, r, round, out, start: float; stem: int; melts: bool }
+//   round, out: where on the stem; start: its size at birth, as a share; melts: it dissolves, else others swallow it
+let cast = {
+  var all: [Big] = []
+  for s, i in stems {
+    let n = int((s.until - s.from - s.long) / s.every) + 1
+    for k in 0..n {
+      let from = s.from + s.every * (k + .5 * (rnd(i, k, 20) - .5)); let grown = keys(from + 4, s.tops); let wide = keys(from + 4, s.wide)
+      let high = k % 3 == 0 ? 1 : .04 + .84 * ((k * .381966 + .3 * rnd(i, k, 21)) % 1)         // every third goes to the top
+      let r = wide * (k % 3 == 0 ? .74 + .14 * rnd(i, k, 22) : .60 + .24 * rnd(i, k, 22))
+      let y1 = max(mix(base, grown, high) - .8 * r, base + .30 * r)
+      // the lower heads of a tower on the side that we see: where they will have turned to in the middle of their life
+      let round = s.kind != .tower || k % 3 == 0 ? 137.5° * k + 60° * rnd(i, k, 24) : (from < 70 ? -90° : -64°) - .87 * turned[int(clamp(from + 10, 0, 124) * 4)] + (from < 70 ? 0 : leaves_at) + 220° * ((k * .7236 + .3 * rnd(i, k, 24)) % 1 - .5)
+      all += [Big(from, s.long * (.9 + .2 * rnd(i, k, 23)), max(y1 - 2.3 * r, base + .05 * r), y1, r, round, wide * (k % 3 == 0 ? .22 : .50), k < 2 ? .02 : .4, i, s.kind != .tower)]
+    }
+  }
+  return all
+}
+let lanes = {                                       // each gets a place that nobody else has while it lives: its strokes keep their number
+  var free: [float] = []; var all: [int] = []; var order = [i for i in 0..cast.count]
+  for i in 1..order.count { var k = i; while k > 0 && cast[order[k - 1]].from > cast[order[k]].from { let o = order[k]; order[k] = order[k - 1]; order[k - 1] = o; k -= 1 } }
+  all = [0 for i in 0..cast.count]
+  for o in order {
+    var lane = -1
+    for f, k in free { if f < cast[o].from - .1 { lane = k; break } }
+    if lane < 0 { lane = free.count; free += [0] }
+    free[lane] = cast[o].from + cast[o].long; all[o] = lane
+  }
+  return all
+}
+let lane_count = max(lanes) + 1
+
+// ---- the storm turns, seen from above against the clock, below a little quicker than above
+let turned = {                                      // four steps a second
+  var all = [0.0]; for k in 0..500 { all += [all[k] + 1° * keys(k / 4.0, [(37, 0), (48, 4), (56, 6), (88, 6), (96, 2.5), (120, 2)]) / 4] }
+  return all
+}
+let turn_now = { let k = clamp(t, 0, 124) * 4; return mix(turned[int(k)], turned[int(k) + 1], k - int(k)) }
+fn turn_at(h: float) -> float = turn_now * mix(1, .75, smooth(base, 10000, h))
+fn turn_of(s: Stem, h: float) -> float = s.kind != .tower ? 0 : turn_at(h) - (s.from > 70 ? leaves_at : 0)      // the leaving storm stands at 1:50 as the cast says
+let leaves_at = .85 * turned[440]
+fn round_axis(p: vec3, a: float) -> vec3 = (p.x * cos(a) - p.z * sin(a), p.y, p.z * cos(a) + p.x * sin(a))
+
+struct Now { p, axis: vec3; r, size, gone, round, age: float; seed: int; on, melts: bool; deep, pale: float = 0 }
+//   p: its middle; axis: the middle of its stem at that height; r: how large now; size: how large at most; gone: how far dissolved;
+//   round: how far it has turned; seed: its number in the cast
+let nobody = Now((0, 0, 0), (0, 0, 0), 0, 1, 0, 0, 0, 0, false, false)
+fn streamed(a: float) -> float = a < 0 ? .23 * a : .08 * a + .75 * (1 - exp(-a / 5))     // quick when young, slow and heavy later
+fn big_at(b: Big, seed: int) -> Now {                // 413, at the left at 1:04, stays low: higher up it dissolved alone, in the shape of a duck
+  let s = stems[b.stem]; let a = t - b.from; let k = a * 1.6 / 3.2
+  let up = 1 - (1 + k) * exp(-k)                    // starts softly, slows down
+  let gone = b.melts ? smooth(.42, 1, a / b.long) : 0; let back = b.melts ? 0 : smooth(b.long - 6, b.long, a)            // back into the inside
+  let r = b.r * mix(b.start, 1, smooth(0, 4.6, a)) * (1 - .75 * back); let y = mix(b.y0, b.y1 - (seed == 413 ? 1700 : 0), up) + 14 * a - .5 * b.r * max(gone, back)
+  let turn = turn_of(s, y); let high = max(y - base, 0) / 10000
+  let foot = s.kind == .fair ? (s.x, 0, s.z) + wind_aloft * (45 * t) : storm_now + round_axis((s.x, 0, s.z), turn)
+  let axis = foot + wind_aloft * (1700 * high * high); let out = b.out * mix(.4, 1, up) * (1 - .8 * back)
+  return Now((axis.x + out * cos(b.round + turn), y, axis.z + out * sin(b.round + turn)) + wind_aloft * (1500 * gone * gone * b.r / 1500), (axis.x, 0, axis.z), r, b.r, gone, turn, a, seed, true, b.melts, deep_in(s), s.from < -10 || s.from > 70 || s.kind == .tower && s.from > 15 ? 0 : max(.85 * smooth(7, .5, t - s.from), .7 * smooth(.3, 1, gone)))
+}
+// a tower that stands behind the front ones is the dark between them: it keeps large faint forms, only its crown has light
+fn deep_in(s: Stem) -> float {
+  if s.kind != .tower || s.from > 70 { return 0 }
+  let q = round_axis((s.x, 0, s.z), turn_of(s, 4000)); let v = norm((storm_now.x - eye_now.x, 0, storm_now.z - eye_now.z))
+  let right = q.x * v.z - q.z * v.x
+  return smooth(-2900, -2300, dot(q, v)) * smooth(-3700, -2900, right) * smooth(1500, 500, right) * smooth(50.5, 53.5, t)
+}
+fn sunk(l, deep, y: float) -> float = mix(l, -.36 + .34 * l, deep * smooth(9600, 8300, y))
+// the underside, when it comes over us: slow large bulges
+let over_us = smooth(60, 64, t) * smooth(90, 88, t)
+fn bulged(l: float, p: vec3) -> float {
+  if over_us <= 0 || l > 0 { return l }
+  let front = atan2(eye_now.z - storm_now.z, eye_now.x - storm_now.x)       // they turn with the storm and climb; the seam is behind
+  let u = ((atan2(p.z - storm_now.z, p.x - storm_now.x) - front + 180°) % 360° - turn_now) * 2.4 + 60; let v = (p.y - 90 * t) / 1500 + 60
+  let h = domes(u, v, 91)
+  return mix(l, max(l, -.70), over_us) + over_us * smooth(0, -.25, l) * (.6 * (h - .6) + 1.7 * (h - domes(u + .2, v + .16, 91)))
+}
+let big_now = {
+  var all = [nobody for i in 0..lane_count]
+  for b, i in cast { if t > b.from && t < b.from + b.long && of_now(stems[b.stem]) { all[lanes[i]] = big_at(b, i) } }
+  return all
+}
+
+// ---- the inside of the towers: smooth and dark, it is seen only where the heads leave a gap
+struct Trunk { x, z, wide, top, turned: float; on: bool; deep: float }
+let trunks = [trunk_at(s) for s in stems]
+fn trunk_at(s: Stem) -> Trunk {
+  let wide = .56 * keys(t, s.wide)
+  return Trunk(s.x, s.z, wide, keys(t - 5, s.tops) - 1.1 * wide, s.from > 70 ? leaves_at : 0, s.kind == .tower && t > s.from + 6 && of_now(s), deep_in(s))
+}
+thing trunk(k: Trunk, id: int) {
+  let points = [trunk_point(k, id, div(n, 65), n % 65) for n in 0..49 * 65]; mesh(64, points, Trunks(id: id))
+}
+fn trunk_point(k: Trunk, id, row, column: int) -> vec3 {
+  let u = row / 48.0; let y = base + 10 + max(k.top - base, 50) * u; let c = 360° * (column % 64) / 64
+  let lumps = heads_round(c, (y - 260 * t) / k.wide, id); let r = k.wide * (.80 + .38 * lumps) * sqrt(max(1 - pow(u, 5), 0)) * (row == 0 ? .01 : 1); let high = (y - base) / 10000
+  return aloft(storm_now + round_axis((k.x + r * cos(c), 0, k.z + r * sin(c)), turn_at(y) - k.turned) + wind_aloft * (1700 * high * high) + (0, y, 0))
+}
+material Trunks 26 { ink = scud; traits = [.noedge, .nocrease]; nib = 9; length = 6; gap = 0; haze = 0; flow = Course(s: spot.p.y, t: spot.p.x + .3 * spot.p.z)
+  paint = lit_cloud(bulged(sunk(soft(.8 * spot.light - .34 - .5 * smooth(base + 2000, base, spot.p.y), .2) + .12 * spot.luck, trunks[spot.id].deep, spot.p.y), spot.p)) }
+
+// ---- the base of the storm: flat, dark, with a torn rim
+thing base_disc() {
+  let wide = keys(t, [(12, 0), (20, 1900), (32, 3900), (46, 5200), (58, 6200)]); if wide < 100 { return }
+  mesh(64, [base_point(div(n, 65), n % 65, wide) for n in 0..15 * 65], BaseShade())
+}
+material BaseShade 27 { ink = scud; traits = [.noedge, .nocrease]; nib = 9; length = 9; gap = 0; haze = 0; flow = Course(s: spot.p.x, t: spot.p.y + .3 * spot.p.z)
+  paint = lit_cloud(-.75 + .4 * spot.luck) }
+fn base_point(row, column: int, wide: float) -> vec3 {
+  let c = 360° * column / 64; let a = 180° * row / 14; let r = sin(a) * wide * (.72 + .5 * noise_at((sin(c) * 2 + 9, cos(c) * 2 + 9, t / 9), 57)); let q = c + turn_now
+  return storm_now + (cos(q) * r, base + 90 * noise(c * 3 + 20, 5, 58) + cos(a) * (row < 7 ? 160 : 90), sin(q) * r)
+}
+fn heads_round(c, y: float, seed: int) -> float {   // 0 to 1: heads all round it, as domes() but closed; they climb
+  var best = 0.0; let b = floor(y / .8); let a = c / 60°
+  for j in b - 1..b + 2 { for i in 0..6 {
+    var x = abs(i + .5 * (j % 2) + .5 * rnd(i, j, seed) - a) % 6; x = min(x, 6 - x); let v = (j + .3 + .4 * rnd(i, j, seed + 40)) * .8 - y
+    let w = .72 + .3 * rnd(i, j, seed + 80); best = max(best, 1 - (x * x + v * v * 1.3) / (w * w))
+  } }
+  return sqrt(best)
+}

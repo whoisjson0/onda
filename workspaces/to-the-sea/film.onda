@@ -1,0 +1,240 @@
+// film.onda: title, inks, looks, all materials, the one shot, the order of drawing, light.
+// To the Sea: one river, one day, one take. 5:06, silent. What it is and how it works: CLAUDE.md; why it is so: PLAN.md.
+// +z is downstream = west, +x north = right when one looks downstream, y the height above the sea. t: the film's second.
+film "To the sea" { powder_ink = foam; haze_range = Haze(near: 400, far: 9000, most: .7) }
+ink grass, leaf, fir, crop, rock, earth, water, foam, wall, roof, wood, red
+
+look dawn {
+  grass .36 .44 .62 | .24 .32 .54 | .14 .19 .42
+  leaf  .34 .46 .56 | .22 .33 .50 | .13 .20 .40
+  fir   .24 .34 .50 | .16 .24 .44 | .10 .14 .36
+  crop  .52 .50 .58 | .38 .36 .52 | .22 .22 .42
+  rock  .56 .50 .72 | .38 .34 .60 | .22 .20 .46
+  earth .44 .36 .54 | .30 .25 .46 | .18 .15 .36
+  water .52 .54 .78 | .32 .37 .66 | .18 .22 .50
+  foam  .84 .82 .96 | .64 .64 .88 | .42 .44 .74
+  cumulus_tones  .84 .82 .96 | .64 .64 .88 | .42 .44 .74
+  wall  .72 .68 .82 | .50 .48 .70 | .30 .29 .54
+  roof  .56 .38 .54 | .40 .26 .48 | .24 .16 .38
+  wood  .46 .38 .54 | .32 .27 .46 | .19 .16 .36
+  red   .92 .26 .30 | .70 .16 .32 | .42 .10 .34
+  sky   .96 .72 .66 | .88 .62 .74 | .72 .54 .80 | .54 .48 .80 |
+        .40 .42 .74 | .28 .34 .66 | .20 .26 .56
+  sun   1 .80 .66; haze .58 .52 .76; under .78 .36 .50
+}
+look sunrise {
+  grass .62 .66 .42 | .34 .46 .50 | .17 .24 .48
+  leaf  .72 .62 .34 | .36 .46 .44 | .17 .26 .46
+  fir   .40 .46 .42 | .22 .32 .46 | .12 .17 .42
+  crop  1 .74 .42 | .66 .48 .50 | .34 .28 .50
+  rock  1 .62 .48 | .62 .40 .62 | .28 .22 .54
+  earth .76 .50 .42 | .48 .32 .46 | .25 .17 .42
+  water 1 .74 .62 | .48 .50 .82 | .21 .28 .62
+  foam  1 .94 .86 | .80 .74 .94 | .50 .50 .84
+  cumulus_tones  1 .94 .86 | .80 .74 .94 | .50 .50 .84
+  wall  1 .84 .68 | .72 .58 .74 | .38 .32 .62
+  roof  .92 .46 .36 | .62 .30 .44 | .32 .18 .44
+  wood  .84 .56 .42 | .52 .36 .48 | .27 .19 .44
+  red   1 .32 .22 | .80 .17 .28 | .46 .10 .36
+  sky   1 .74 .30 | 1 .55 .28 | 1 .42 .44 | .96 .40 .66 |
+        .72 .40 .84 | .48 .38 .90 | .30 .32 .84
+  sun   1 .88 .60; haze .88 .56 .70; under 1 .48 .30
+}
+look morning {
+  grass .80 .82 .30 | .40 .62 .32 | .14 .32 .48
+  leaf  .82 .82 .28 | .38 .62 .30 | .13 .32 .44
+  fir   .44 .60 .32 | .20 .42 .38 | .09 .20 .42
+  crop  1 .84 .40 | .80 .62 .34 | .42 .36 .50
+  rock  1 .84 .64 | .68 .56 .68 | .34 .30 .62
+  earth .80 .58 .38 | .54 .38 .40 | .29 .21 .44
+  water .74 .90 .86 | .28 .60 .70 | .12 .30 .56
+  foam  1 .98 .90 | .80 .90 .98 | .50 .62 .90
+  cumulus_tones  1 .98 .90 | .80 .90 .98 | .56 .64 .92
+  wall  1 .92 .76 | .80 .72 .80 | .46 .42 .70
+  roof  .90 .44 .30 | .66 .28 .34 | .36 .17 .42
+  wood  .82 .62 .42 | .54 .40 .44 | .29 .22 .44
+  red   1 .34 .20 | .82 .18 .24 | .46 .10 .34
+  sky   1 .90 .64 | .96 .88 .76 | .78 .84 .88 | .56 .75 .92 |
+        .38 .64 .90 | .24 .52 .86 | .15 .40 .78
+  sun   1 .95 .74; haze .72 .82 .90; under 1 .56 .28
+}
+look noon {
+  grass .78 .86 .32 | .38 .66 .34 | .13 .38 .48
+  leaf  .64 .80 .30 | .28 .56 .32 | .10 .29 .44
+  fir   .36 .56 .32 | .16 .39 .36 | .08 .19 .40
+  crop  1 .88 .44 | .90 .70 .32 | .52 .42 .46
+  rock  1 .92 .78 | .76 .68 .72 | .40 .38 .64
+  earth .88 .68 .46 | .62 .46 .42 | .34 .25 .44
+  water .70 .92 .92 | .22 .62 .74 | .09 .34 .58
+  foam  1 1 .97 | .84 .94 1 | .56 .70 .94
+  cumulus_tones  1 1 .97 | .84 .94 1 | .62 .70 .95
+  wall  1 .97 .88 | .84 .84 .90 | .50 .52 .76
+  roof  .94 .46 .32 | .70 .30 .32 | .38 .19 .42
+  wood  .80 .66 .50 | .54 .43 .44 | .29 .24 .44
+  red   1 .30 .18 | .84 .16 .20 | .46 .09 .32
+  sky   1 .97 .86 | .94 .95 .90 | .80 .91 .94 | .60 .82 .94 |
+        .40 .68 .92 | .26 .56 .87 | .17 .45 .80
+  sun   1 .99 .90; haze .76 .87 .94; under 1 .58 .30
+}
+look sultry {
+  grass .84 .82 .24 | .46 .58 .22 | .15 .30 .36
+  leaf  .70 .74 .20 | .32 .48 .24 | .11 .24 .36
+  fir   .38 .48 .24 | .18 .32 .30 | .08 .16 .34
+  crop  1 .82 .28 | .92 .62 .22 | .50 .34 .38
+  rock  1 .84 .54 | .66 .56 .56 | .32 .30 .50
+  earth .84 .58 .32 | .56 .37 .32 | .29 .19 .36
+  water .80 .82 .52 | .32 .46 .48 | .13 .24 .42
+  foam  1 .96 .74 | .82 .82 .72 | .46 .52 .66
+  cumulus_tones  1 .96 .74 | .82 .82 .72 | .54 .56 .70
+  wall  1 .92 .62 | .78 .70 .62 | .40 .38 .58
+  roof  .92 .42 .22 | .66 .25 .25 | .34 .14 .33
+  wood  .76 .56 .34 | .48 .35 .32 | .25 .18 .36
+  red   1 .28 .12 | .82 .14 .15 | .42 .07 .26
+  sky   .98 .84 .44 | .86 .80 .50 | .64 .68 .54 | .42 .53 .56 |
+        .28 .40 .54 | .19 .29 .48 | .13 .21 .40
+  sun   1 .94 .60; haze .76 .76 .56; under .96 .36 .40
+}
+look storm {
+  grass .40 .54 .44 | .22 .37 .40 | .10 .19 .32
+  leaf  .34 .50 .40 | .18 .33 .37 | .09 .17 .31
+  fir   .22 .35 .36 | .12 .23 .32 | .07 .12 .27
+  crop  .70 .62 .42 | .46 .42 .42 | .24 .23 .36
+  rock  .50 .52 .64 | .30 .32 .50 | .15 .17 .37
+  earth .52 .40 .36 | .34 .26 .33 | .18 .14 .29
+  water .60 .52 .42 | .38 .34 .36 | .19 .18 .30
+  foam  .86 .88 .88 | .62 .64 .70 | .36 .39 .54
+  cumulus_tones  .86 .88 .88 | .62 .64 .70 | .36 .39 .54
+  wall  .72 .74 .78 | .46 .49 .62 | .25 .27 .45
+  roof  .56 .30 .32 | .38 .20 .30 | .21 .12 .28
+  wood  .46 .38 .40 | .29 .24 .34 | .16 .13 .28
+  red   1 .26 .18 | .74 .13 .18 | .38 .07 .24
+  sky   .56 .60 .56 | .42 .48 .54 | .32 .38 .49 | .24 .30 .43 |
+        .18 .23 .37 | .14 .18 .32 | .11 .14 .27
+  sun   .80 .84 .88; haze .38 .44 .52; under .50 .28 .46
+}
+look gold {
+  grass 1 .80 .22 | .58 .56 .22 | .20 .24 .40
+  leaf  1 .72 .20 | .54 .46 .22 | .20 .20 .40
+  fir   .68 .54 .24 | .30 .32 .32 | .12 .14 .36
+  crop  1 .78 .26 | .94 .52 .24 | .48 .27 .42
+  rock  1 .70 .38 | .70 .42 .50 | .30 .22 .50
+  earth .92 .54 .26 | .60 .32 .32 | .29 .16 .38
+  water 1 .82 .40 | .74 .50 .42 | .27 .24 .48
+  foam  1 .95 .70 | .94 .74 .66 | .52 .44 .70
+  cumulus_tones  1 .95 .70 | .94 .74 .66 | .52 .44 .70
+  wall  1 .84 .50 | .82 .56 .56 | .40 .30 .56
+  roof  1 .44 .18 | .72 .25 .28 | .34 .13 .36
+  wood  .88 .54 .28 | .54 .32 .34 | .26 .16 .38
+  red   1 .30 .12 | .86 .14 .18 | .44 .07 .30
+  sky   1 .82 .34 | 1 .68 .30 | .98 .56 .40 | .84 .50 .56 |
+        .60 .46 .68 | .38 .38 .68 | .24 .28 .58
+  sun   1 .92 .56; haze .96 .66 .44; under .56 .20 .52
+}
+look sunset {
+  grass .86 .52 .30 | .46 .34 .36 | .18 .16 .40
+  leaf  .80 .44 .28 | .42 .28 .36 | .17 .14 .38
+  fir   .46 .32 .34 | .24 .20 .38 | .12 .11 .34
+  crop  1 .60 .32 | .72 .38 .38 | .36 .20 .44
+  rock  1 .52 .40 | .62 .32 .52 | .27 .17 .48
+  earth .76 .38 .32 | .46 .24 .38 | .23 .13 .38
+  water 1 .60 .40 | .80 .36 .50 | .28 .20 .54
+  foam  1 .84 .66 | .90 .58 .66 | .48 .36 .68
+  cumulus_tones  1 .84 .66 | .90 .58 .66 | .48 .36 .68
+  wall  1 .66 .48 | .72 .42 .58 | .34 .24 .54
+  roof  1 .34 .24 | .66 .20 .34 | .32 .11 .38
+  wood  .74 .40 .34 | .44 .25 .40 | .22 .14 .38
+  red   1 .26 .18 | .80 .12 .24 | .40 .07 .32
+  sky   1 .62 .22 | 1 .44 .24 | 1 .34 .38 | .90 .32 .56 |
+        .66 .32 .72 | .42 .30 .72 | .26 .24 .62
+  sun   1 .70 .34; haze .92 .46 .50; under .34 .22 .66
+}
+look dusk {
+  grass .42 .38 .58 | .26 .25 .48 | .14 .14 .36
+  leaf  .40 .34 .56 | .25 .22 .46 | .14 .13 .35
+  fir   .28 .26 .48 | .18 .17 .41 | .10 .10 .31
+  crop  .62 .46 .60 | .42 .31 .52 | .24 .18 .40
+  rock  .60 .42 .66 | .38 .27 .55 | .21 .15 .42
+  earth .44 .32 .52 | .29 .21 .44 | .17 .12 .34
+  water .88 .54 .72 | .50 .36 .70 | .23 .20 .52
+  foam  .92 .78 .92 | .66 .54 .82 | .40 .34 .64
+  cumulus_tones  .92 .78 .92 | .66 .54 .82 | .40 .34 .64
+  wall  .76 .58 .76 | .50 .38 .64 | .29 .22 .48
+  roof  .62 .30 .50 | .42 .20 .44 | .24 .12 .35
+  wood  .46 .34 .54 | .30 .22 .45 | .17 .13 .34
+  red   .90 .24 .34 | .64 .13 .34 | .36 .08 .32
+  sky   1 .54 .46 | .96 .44 .58 | .80 .38 .68 | .60 .34 .74 |
+        .42 .30 .70 | .28 .25 .60 | .18 .19 .48
+  sun   .96 .92 .84; haze .60 .40 .66; under .86 .36 .50
+}
+look night {
+  grass .28 .44 .62 | .16 .27 .50 | .08 .14 .36
+  leaf  .26 .42 .58 | .15 .25 .47 | .08 .13 .35
+  fir   .18 .30 .50 | .11 .19 .42 | .06 .10 .31
+  crop  .46 .48 .64 | .30 .31 .52 | .16 .17 .38
+  rock  .44 .48 .74 | .26 .29 .59 | .14 .15 .42
+  earth .40 .42 .66 | .25 .27 .54 | .14 .15 .39
+  water .78 .86 .96 | .22 .34 .64 | .09 .15 .42
+  foam  .96 .98 1 | .64 .74 .94 | .34 .42 .74
+  cumulus_tones  .96 .98 1 | .64 .74 .94 | .34 .42 .74
+  wall  .66 .72 .90 | .42 .46 .74 | .23 .26 .54
+  roof  .44 .28 .52 | .29 .19 .45 | .17 .11 .35
+  wood  .36 .34 .56 | .23 .22 .46 | .13 .12 .34
+  red   .94 .24 .26 | .60 .13 .30 | .32 .08 .30
+  sky   .42 .50 .78 | .32 .41 .72 | .24 .33 .65 | .18 .26 .58 |
+        .13 .20 .50 | .09 .14 .42 | .07 .10 .35
+  sun   1 .97 .86; haze .26 .34 .62; under .48 .26 .56
+}
+let looks = [dawn, sunrise, morning, noon, sultry, storm, gold, sunset, dusk, night]
+
+// ---- one light for all: every paint asks this, so that shade, cloud and hour are the same everywhere
+let low_sun = smooth(.5, .1, sun_now.y)           // under a low sun level ground counts as lit much sooner
+let lit_at = mix(.36, .09, low_sun); let half_at = mix(.06, -.02, low_sun)
+// the ridge still throws its shade over the bowl below the spring; where the wood goes down to the valley we fly out of it (0:44)
+fn in_bowl(p: vec3) -> bool = t > 29 && t < 60 && p.z < 238 + 26 * (noise(p.x / 23 + 90, p.z / 60 + 90, 32) - .5) && p.y < 266 + 40 * (noise(p.x / 90 + 90, p.z / 90 + 90, 31) - .5)
+fn in_sun(p: vec3) -> bool = !in_bowl(p) && (sunline_now < -300 || p.y > sunline_now + 40 * (noise(p.x / 90, p.z / 90, 31) - .5)) && !in_shade(p)
+// Thrown shadows count only in the small map round the camera: the large one lies round z 1500 to 3300 alone and ends in a line
+// and not under a sun on the horizon, where a bridge would darken everything behind it: there they go stroke by stroke
+// (above the lip the mountains' real shadow would lie on all until noon: there the shade of the wood is painted, wood_shade in land.onda)
+fn near_map(p: vec3) -> bool = sun_now.y > .008 + .016 * (spot.luck + .5) && hypot(p.x - shadow_middle.x, p.z - shadow_middle.z) < shadow_wide * (.86 + .1 * spot.luck)
+fn thrown(p: vec3) -> bool = p.z < 369.6 && t < 66 ? t > 30 && wood_shade(p) : spot.shadow && near_map(p) && (p.z > 440 || t > 65.5 || smooth(62, 65.5, t) > spot.luck + .5)          // every paint outside the mill asks this
+fn tone_now() -> Tone = tone_of(thrown(spot.p))
+fn tone_of(thrown_: bool) -> Tone {
+  let sunny = thrown_ || !in_sun(spot.p) || covered(spot.p) > .5 + .3 * spot.luck ? -.25 + .1 * spot.luck : spot.light + .14 * spot.luck
+  let dull = mix(half_at, lit_at, .15 + .60 * spot.n.y + .5 * spot.luck)       // from a covered sky: what looks up is lighter
+  let l = mix(dull, sunny, sun_power)
+  return l > lit_at ? .lit : l > half_at ? .half : .shade
+}
+fn shown(i: Ink) -> colour = i[tone_now()]
+// all painted colours come by here: the storm's shade, rain and lightning; from 4:06 on the lighthouse instead
+light(c) { if t > 246 { return by_lamp(c, spot.p, spot.n) } let dim_ = storm_shade(c, spot.p, spot.luck); let rock_ = mix(rain_over(dim_, spot.p, spot.luck), dim_, rise > .35 ? .45 * smooth(1060, 1230, cam.o.z) * throat_at(spot.p) : 0); return flash_now > .01 && spot.p.y > -20 ? by_lightning(rock_, spot.p, spot.n, spot.luck) : rock_ }
+
+// ---- materials. The number is the seed of the strokes: never change it. All have .lifts
+// haze = .999, not 1: with 1 the haze comes in seven steps, and in one long shot a whole ridge changes from one picture to the next
+material Ground 1 { haze = .999; ink = grass; traits = [.soft, .lifts]; gap = 0; nib = 10; flow = land_course(); paint = land_colour(); plain = true }
+material Water 2 { haze = .999; ink = water; traits = [.local, .lifts, .noedge, .nocrease]; gap = 0; nib = 11; paint = water_colour() }
+material Sea 5 { haze = .999; ink = water; traits = [.local, .lifts, .noedge, .nocrease]; gap = 0; nib = 9; along = (.75, 0, -.66); across = (.66, 0, .75); paint = sea_colour() }
+material Fir 8 { haze = .999; ink = fir; traits = [.soft, .lifts]; paint = shown(fir) }
+material Bark 9 { haze = .999; ink = wood; traits = [.soft, .lifts]; paint = shown(wood) }
+material Wall 12 { haze = .999; ink = wall; traits = [.lifts, .casts]; paint = shown(wall) }
+material Stone 13 { haze = .999; ink = rock; traits = [.lifts, .casts]; paint = shown(rock) }
+material Roof 14 { haze = .999; ink = roof; traits = [.lifts, .casts]; paint = shown(roof) }
+material Wood 15 { haze = .999; ink = wood; traits = [.lifts, .casts]; paint = shown(wood) }
+material Red 16 { haze = .999; ink = red; traits = [.lifts, .casts, .local]; paint = shown(red) }
+material Lamp 17 (on: float) { traits = [.lifts]; glow = t > on; paint = t > on ? mix(rgb(1, .84, .42), haze, spot.haze * .5) : wall.shade }
+material Bow 20 (c: colour) { traits = [.lifts, .noedge, .nocrease, .through]; nib = 8; glow = true; fade = 1 - .5 * bow_now; paint = c }
+material Moon 22 { traits = [.lifts, .local]; nib = 5; glow = true; paint = dot(spot.n, moon_lit) > .1 ? mix(mix(sky[1], sky[2], .35), rgb(1, .97, .86), .50 + .50 * nightfall) : mix(sky[1], sky[2], .5) }
+
+// ---- all there is. The order is part of the picture
+scenery { floor_still(); spring_still(); growth_still(); pond_still(); mill_still(); works_still(); coast_still(); reeds_still() }
+world { sky_far(); fresh_water(); pond_now(); weir_now(); the_sea(); spring_now(); growth_now(); mill_now(); works_now(); coast_now(); reeds_now(); sky_near() }
+
+shot "To the sea" 306s {
+  look = mix(looks, day_now)
+  camera = Camera(from: eye, to: eye + ahead_of, angle: view.z * 1°)
+  sun = sun_now
+  sun_size = moon_up || t > 129 && t < 172 ? 0 : .032      // always of one size: the gorge's end uncovers it (3:02), the evening cloud takes it
+  fog = Haze(near: air_now.x, far: air_now.y, most: air_now.z)
+  shadows = sun_power > .05 && t > 62            // before: the spring paints its own light, the wood its own shade (wood_shade); no map is asked
+  shadow_at = shadow_middle; shadow_size = shadow_wide
+  // the sky, its ice and its stars are painted in sky.onda: heaven(), stars_now()
+}

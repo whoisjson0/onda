@@ -1,0 +1,72 @@
+// The ice: what has risen to the ceiling runs out into one smooth sheet, most of it downwind, at last far over us. And the
+// shreds under the base.
+let ice_far = keys(t, [(34.5, 0), (39, 3000), (46, 9500), (54, 18000), (66, 23000), (84, 24000), (85, 24000), (102, 19000), (111, 11500), (120, 8500)])       // metres to its tip
+let ice_drift = keys(t, [(34.5, 0), (52, 17000), (84, 40000), (120, 60000)], ends: .running)
+let pouched = smooth(46, 56, t) * smooth(88, 84, t)
+let ice_rows = 34; let ice_columns = 96
+thing ice() {
+  if ice_far < 200 { return }
+  let o = storm_now + wind_aloft * 1500; let grown = smooth(0, 14000, ice_far); let back = mix(.22, .62, smooth(84, 86, t)) * ice_far + 500
+  let a = (ice_far + back) / 2; let e = (ice_far - back) / 2 / a; var points: [vec3] = []; var marks: [vec3] = []
+  for n in 0..(2 * ice_rows + 1) * (ice_columns + 1) {
+    let k = div(n, ice_columns + 1); let below = k <= ice_rows; let u = (below ? k : 2 * ice_rows - k) / float(ice_rows)
+    let c = 360° * (n % (ice_columns + 1)) / ice_columns - 180°
+    let reach = a * (1 - e * e) / (1 - e * cos(c)) * (.9 + .25 * noise_at((sin(c) * 1.4 + 9, cos(c) * 1.4 + 9, .5), 71)); let d = reach * u
+    let q = o + (wind_aloft * cos(c) + side_aloft * sin(c)) * d
+    let thick = mix(2600, 140, smooth(0, .72, u)) * grown; var y = mix(10300, 11000, grown) + 250 * u
+    if below {
+      let fold = noise_at((d * sin(c) / 2600 + 40, (d * cos(c) - .15 * ice_drift) / 12000 + 40, 3), 74) - .5
+      let bags = pouched * smooth(.95, .6, u) * smooth(1500, 4000, d) * domes((q.x - .1 * wind_aloft.x * ice_drift) / 1500, (q.z - .1 * wind_aloft.z * ice_drift) / 1500, 90) 
+      y -= thick * (1 + .5 * fold) + 380 * bags * grown
+    }
+    let on = d * cos(c); let aside = d * sin(c)       // marks: along the wind, across it (they spread a little on the way), how far to the edge
+    points += [(q.x, y, q.z)]; marks += [(on, aside / (1 + max(on, -3000) / 22000), u)]
+  }
+  mesh(ice_columns, points, Ice(id: 5), marks)
+}
+fn ice_edge() -> float {                            // long smooth curves, and between them a few long fibres
+  let on = spot.local.x; let aside = spot.local.y
+  let curve = .78 + .20 * noise_at((aside / 5200 + 40, on / 16000 + 9, 3.5), 73); let fibre = .22 * smooth(.62, .9, noise_at((aside / 520 + 200, on / 14000 + 30, 1.5), 75))
+  let edge = smooth(-.03, .03, spot.local.z - min(curve + fibre, .98) + .03 * spot.luck); if moonlit <= 0 { return edge }
+  // at night it dissolves: many thin streaks, torn at their ends, the stars between them; the farther out the fewer
+  let thread = .5 * noise_at((aside / 270 + 300, on / 5200 + 60, 5.5), 76) + .3 * noise_at((aside / 800 + 90, on / 9000 + 60, 7.5), 77) + .2 * noise_at((aside / 200 + 500, on / 1500 + 90, 2.5), 78)
+  return max(edge, moonlit * smooth(-.20, .20, .34 + .52 * spot.local.z + .5 * smooth(45°, 95°, abs(atan2(aside, on))) - thread + .26 * spot.luck))      // only downwind, else single ones stand alone
+}
+let low_sun = smooth(.34, .12, norm(sun_now).y)     // it shines in under the ice
+fn ice_colour() -> colour {
+  let streak = noise_at((spot.local.y / 1500 + 90, (spot.local.x - ice_drift) / 11000 + 90, 2), 72) - .5
+  let sunward = dot(norm(spot.p - storm_now), to_sun)
+  let c = lit_cloud(spot.n.y > .3 ? .3 + .5 * spot.light + .3 * streak : -.36 + .35 * max(spot.light, -.3) + .6 * streak + low_sun * (.42 + .3 * sunward) + .10 * spot.luck); if moonlit <= 0 { return c }
+  var flash = 0.0; for g in glows { flash += g.k }                         // the storm's lightning reaches it faintly, the farther out the less
+  let dim = mix(c, rgb(.115, .150, .375) * (1 + .35 * streak + .08 * spot.luck), .88 * moonlit)              // unlit it is hardly more than the sky
+  return mix(dim, by_bolt[4], .30 * moonlit * min(flash, 1) * smooth(1, .15, spot.local.z))
+}
+material Ice 23 { ink = scud; traits = [.noedge, .nocrease]; nib = 14; length = 14; gap = 0; haze = 0
+  flow = Course(s: spot.local.x - ice_drift, t: spot.local.y); paint = ice_colour(); fade = ice_edge() }
+
+// ---- shreds under the base: they form, rise into it and are gone
+struct Rag { k: float; p: vec3; big: float }
+let rag_now = [rag_at(i) for i in 0..10] + [front_rag(i) for i in 10..26]
+fn rag_at(i: int) -> Rag {
+  let all = t / 5.4 + rnd(i, 1, 81); let k = all % 1; let n = i * 50 + int(all); let wide = keys(t, [(10, 900), (30, 3500), (50, 5200)])
+  let a = 360° * rnd(n, 3, 81) + turn_now * 1.2 + .1 * k; let out = wide * sqrt(rnd(n, 5, 81))
+  return Rag(k, storm_now + (cos(a) * out, base - mix(400, -60, k * k) - 140 * rnd(n, 4, 81) * (1 - k), sin(a) * out), (1 - .5 * rnd(n, 2, 81)) * smooth(0, .5, k) * smooth(1, .8, k) * smooth(8, 18, t))
+}
+fn front_rag(i: int) -> Rag {                       // along the lower edge towards us, when it comes over us
+  let all = t / 6.5 + rnd(i, 1, 81); let k = all % 1; let n = i * 50 + int(all)
+  let a = atan2(eye_now.z - storm_now.z, eye_now.x - storm_now.x) + 150° * (((i - 10) * .618 + .2 * rnd(n, 3, 81)) % 1 - .5) + .12 * k; let out = 5600 + 900 * rnd(n, 5, 81)
+  return Rag(k, storm_now + (cos(a) * out, base - mix(330, -40, k * k) - 160 * rnd(n, 4, 81) * (1 - k), sin(a) * out), (1.5 - .6 * rnd(n, 2, 81)) * smooth(0, .4, k) * smooth(1, .7, k) * smooth(60, 65, t) * smooth(88, 86, t))
+}
+thing rags() { for g, i in rag_now { if g.k > .01 && g.big > .02 { mesh(24, [g.p + rag_point(i, n) * g.big for n in 0..11 * 25], Ragged(id: i)) } } }
+fn rag_point(i, n: int) -> vec3 {
+  let a = 180° * div(n, 25) / 10; let c = 360° * (n % 25 % 24) / 24; let d = (sin(a) * cos(c), cos(a), sin(a) * sin(c))
+  let out = .55 + .9 * noise_at(d * 1.6 + (9 + i * 3, 9, 9 + .35 * t), 82)
+  return (d.x * 900 * out, d.y * 150 * out + 70 * sin(d.x * 3 + i), d.z * 500 * out)
+}
+fn rag_way() -> Course { let q = spot.p - rag_now[spot.id].p; return Course(s: q.x, t: q.y + .2 * q.x, seed: spot.id) }
+fn rag_fade() -> float {
+  let g = rag_now[spot.id]; let q = spot.p - g.p; let hole = noise(q.x / 500 + 9 + 7 * spot.id, q.y / 130 + 9, 83)
+  return smooth(-.12, .12, .9 * smooth(.45, 0, g.k) + .4 * smooth(.7, .1, abs(dot(spot.n, norm(spot.p - cam.o)))) + .7 * (hole - .5) - .25 + .2 * spot.luck)
+}
+material Ragged 24 { ink = scud; traits = [.noedge, .nocrease]; nib = 10; length = 9; gap = 0; haze = 0
+  flow = rag_way(); paint = lit_cloud(spot.light + .4 * spot.luck > .25 ? -.3 : -.8); fade = rag_fade() }

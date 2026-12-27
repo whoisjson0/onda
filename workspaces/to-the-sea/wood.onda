@@ -1,0 +1,230 @@
+// wood.onda: plants of real size that one sees near by: the old firs of the wood, what lies and grows under them, the bent
+// pine at the lip; leafy trees with real outlines; and one body for all animals that stand. growth.onda places the rest.
+
+// ---- one light for all of them: how light a place is, about -.4 to 1.1; then three tones
+fn stand_light(open: float) -> float {
+  let sunny = in_sun(spot.p) && !thrown(spot.p) && covered(spot.p) <= .5 + .3 * spot.luck
+  return (sunny ? .20 + .62 * max(dot(spot.n, sun_now), 0) : -.12 + .16 * spot.n.y) + .26 * spot.luck + open
+}
+fn of_three(v: float, a, b, c: colour) -> colour = v > .44 ? a : v > .06 ? b : c
+
+// ---- bark. local: (metres round it, metres along it, 0 at the foot to 1 at the top)
+// sort 0: old fir; 1: dead and silver; 2: birch; 3: alder, willow, fruit tree
+material Bole 200 (sort: int) { haze = .999; ink = wood; traits = [.soft, .lifts, .local, .nocrease]; gap = 0; nib = 7; length = 9; outline = .7; paint = bole_colour(sort) }
+fn bole_colour(sort: int) -> colour {
+  let l = spot.local; let near = spot.dist < 45; let own = rnd(spot.id, 1, 380); let v = stand_light(-.02)
+  let a = sort == 0 ? mix(mix(wood.lit, rock.lit, .40), red.lit, .10 * own) : sort == 1 ? mix(wall.half, rock.lit, .6) : sort == 2 ? foam.lit : mix(wood.lit, rock.half, .5)
+  let b = sort == 0 ? mix(wood.half, rock.half, .25 + .2 * own) : sort == 1 ? mix(rock.half, wood.half, .3) : sort == 2 ? mix(foam.half, sky[3], .25) : mix(wood.half, rock.shade, .35)
+  let d = sort == 2 ? mix(foam.shade, sky[4], .3) : mix(wood.shade, fir.shade, .45)
+  if !near { return of_three(v, mix(a, b, .35), b, d) }
+  if sort == 2 { return noise(l.x * 1.6 + 40, l.y * 7 + 40, 381) + .2 * spot.luck > .74 ? wood.shade : of_three(v, a, b, d) }
+  // plates with cracks between them, moss that climbs from the foot, spots of pale lichen
+  let plate = noise(l.x * 9.5 + 40, l.y * (sort == 1 ? .6 : 1.5) + 40, 382) + .12 * spot.luck; let moss = noise(l.x * 1.1 + 70, l.y * .8 + 70, 383) + .16 * spot.luck
+  if sort != 1 && moss > .40 + .17 * l.y || sort == 1 && moss > .66 { return of_three(v, mix(grass.lit, leaf.lit, .5), mix(leaf.half, grass.half, .5), leaf.shade) }
+  if sort == 1 && l.y > 2 { let q = (l.x % 1.1 - .5, (l.y - 2) % 2.7 - 1.2); if hypot(q.x, q.y * .8) < .095 { return wood.shade * .7 } if hypot(q.x, q.y * .8) < .135 { return crop.half } }       // the woodpecker's doors
+  if moss < .24 && plate > .5 { return of_three(v, mix(a, foam.half, .45), mix(b, foam.shade, .4), d) }
+  return plate < .30 ? of_three(v, mix(b, d, .55), mix(b, d, .7), d) : plate > .62 ? of_three(v + .08, a, mix(a, b, .5), mix(b, d, .5)) : of_three(v, mix(a, b, .30), b, d)
+}
+
+// parts whose material carries a value: each value its own range of ids
+fn a_bole(sort, id: int) -> Part = Bole(sort, grain: .y, id: sort * 8192 + (id & 8191))
+fn an_under(sort, id: int) -> Part = Under(sort, id: sort * 8192 + (id & 8191))
+fn a_coat(kind, id: int) -> Part = Coat(kind, id: kind * 8192 + (id & 8191))
+
+// ---- boughs of firs. local: (kind, 0 at the trunk to 1 at the tip, chance). kind 0: fir; 1: young, light; 2: pine
+material Bough 201 { haze = .999; ink = fir; traits = [.soft, .lifts, .local, .noedge, .nocrease]; gap = 0; nib = 6; length = 6; paint = bough_colour() }
+fn bough_colour() -> colour {
+  let l = spot.local; let own = rnd(spot.id, 1, 384); let v = stand_light(.36 * l.y - .20 + .10 * l.z)
+  let a = l.x < .5 ? mix(fir.lit, leaf.lit, .20 + .35 * own) : l.x < 1.5 ? mix(mix(leaf.lit, fir.lit, .55), grass.half, .25) : mix(fir.lit, crop.lit, .15)
+  let b = l.x < .5 ? mix(fir.half, leaf.half, .30 * own) : l.x < 1.5 ? mix(leaf.half, fir.half, .3) : mix(fir.half, sky[4], .14)
+  if v > .70 { return mix(a, sun_colour, .28) }
+  return of_three(v, a, b, v < -.18 ? fir.shade * .84 : fir.shade)
+}
+// one bough: from p outwards, droops and lifts its tip again; twigs hang from it to both sides. fine: pieces of it
+thing bough(p, out: vec3, long, droop: float, fine, kind: int, part: Part, luck: float) {
+  let side = (-out.z, 0, out.x); var last = p
+  for i in 0..fine { let s = (i + 1) / float(fine); let m = (i + .55) / float(fine)
+    let q = p + out * (long * s) - (0, long * droop * (s * 1.55 - .75 * s * s * s), 0); let wide = long * .34 * pow(1 - m, .55) * smooth(0, .22, m + .10); let hang = long * (.10 + .20 * (1 - m)) * (.7 + .6 * rnd(i, int(luck * 997), 385))
+    if fine >= 8 {                                // near the lens: slim twigs in place of one wide one
+      for k in [-1, 1] { for j in 0..3 { let r1 = rnd(24 * i + j, int(luck * 997) + k, 378); let f = mix(last, q, (j + .1) / 3.0); let g = mix(last, q, (j + 1.0) / 3.0); let w2 = wide * (.62 + .60 * r1); let far = mix(f, g, .6) + side * (k * w2) + out * ((.05 + .10 * r1) * long) - (0, hang * (.7 + .6 * r1), 0); let n = norm((0, 1, 0) + side * (.55 * k) + out * .35); let half_way = mix(f, far, .5) + (0, .04 * long, 0)
+          tri(f, half_way + out * (.022 * long), g, n, n, n, (kind, m * .6, luck), (kind, .55, luck), (kind, m * .6, luck), part); tri(half_way - out * (.020 * long), far, half_way + out * (.028 * long), n, n, n, (kind, .5, luck), (kind, 1, r1), (kind, .6, luck), part)
+          let low = mix(f, half_way, .6) - (0, hang * (.7 + .8 * r1), 0); tri(f, low, half_way, side * k, side * k, side * k, (kind, .1, r1), (kind, .7, r1), (kind, .3, r1), part) } }
+      last = q; continue }
+    for k in [-1, 1] { let far = mix(last, q, .72) + side * (k * wide) + out * (.10 * long) - (0, hang, 0); let n = norm((0, 1, 0) + side * (.55 * k) + out * .35)
+      tri(last, far, q, n, n, n, (kind, m * .7, luck), (kind, min(m + .35, 1), luck), (kind, s * .8, luck), part)
+      if fine > 4 { let low = mix(last, q, .5) + side * (k * wide * .42) - (0, hang * 1.55, 0); let n2 = norm(side * k + out * .5 + (0, .2, 0)); tri(last, low, q, n2, n2, n2, (kind, .1, luck), (kind, .55, luck), (kind, .2, luck), part) } }
+    last = q }
+  let end = last + out * (.12 * long) - (0, .03 * long, 0); let n = norm((0, 1, 0) + out * .5); let w = side * (.05 * long)
+  tri(last - w, end, last + w, n, n, n, (kind, .8, luck), (kind, 1, luck), (kind, .8, luck), part)
+}
+struct Stone_ { x, z, r: float }                   // a boulder that a tree grips with its roots
+fn over_stone(b: Stone_, x, z: float) -> float { let d = hypot(x - b.x, z - b.z) / max(b.r, .01); return height(x, z) + (d < 1 ? b.r * .82 * sqrt(1 - d * d) : 0) }
+
+// an old fir. near: how close the camera comes
+thing old_fir(x, z, tall, near: float, id: int) {
+  let hero = near < 20; let foot = (x, height(x, z) - .25, z); let r = .13 + .0145 * tall; let lean = (.03 * (rnd(id, 1, 386) - .5), 0, .03 * (rnd(id, 2, 386) - .5)) * tall
+  let up = [0.0, .012, .03, .07, .16, .32, .55, .80, 1]; let wide = [1.75, 1.42, 1.18, 1.03, .95, .82, .58, .28, .04]
+  tube([foot + (0, u * tall, 0) + lean * (u * u) for u in up], [r * w for w in wide], hero ? 11 : 6, a_bole(0, id))
+  let crown_from = clamp(tall * (.25 + .16 * rnd(id, 3, 386)), near < 10 ? 9.0 : 3, 14)
+  if hero {
+    // roots like fingers; some hold a boulder
+    let b = rnd(id, 4, 386) < .5 ? Stone_(x + 1.3 * r + .5, z - .5 + rnd(id, 5, 386), .55 + .5 * rnd(id, 6, 386)) : Stone_(x, z, 0)
+    if b.r > 0 { lump((b.x, height(b.x, b.z) + .06, b.z), b.r, an_under(0, 2000 + id), squash: .8, rough: .35, seed: id, around: 10, down: 7) }
+    for i in 0..7 { let a = 360° * (i + .7 * rnd(id, i, 387)) / 7; let long = 1.5 + 1.9 * rnd(id, i, 388); let bend = .7 * (rnd(id, i, 389) - .5); var ps = [foot + (0, .85, 0) + (cos(a), 0, sin(a)) * (.72 * r)]; var ws = [.30 * r]
+      for k in 1..6 { let s = k / 5.0; let e = a + bend * s * s; let d = r * 1.0 + long * s; let qx = x + cos(e) * d; let qz = z + sin(e) * d; ps += [(qx, over_stone(b, qx, qz) + .10 * (1 - s) - .12 * s * s, qz)]; ws += [r * mix(.30, .06, s)] }
+      tube(ps, ws, 5, a_bole(0, id)) }
+  }
+  if near < 34 {                                  // stubs of dead branches, with beards of lichen
+    for i in 0..(hero ? 17 : 7) { let h = 1.7 + (crown_from + 1.5 - 1.7) * rnd(id, i, 390); let a = 360° * rnd(id, i, 391); let out = (cos(a), 0, sin(a)); let long = (.25 + 1.5 * rnd(id, i, 392) * rnd(id, i, 393)) * smooth(0, 5, h); let p = foot + (0, h, 0) + lean * (h * h / tall / tall) + out * (.85 * r)
+      if near < 7 && h < 6 && long > .8 { continue }
+      let e = p + out * long + (0, long * (.5 * rnd(id, i, 394) - .45), 0); tube([p, mix(p, e, .55) + (0, .07 * long, 0), e], [.045, .030, .010], 4, a_bole(1, id))
+      if long > .5 && hero { for k in 0..5 { let q = mix(p, e, .25 + .16 * k); let w = out * .030; let n = norm((-out.z, .2, out.x)); let low = q - (0, .30 + .55 * rnd(id, 3 * i + k, 395), 0); tri(q - w, low, q + w, n, n, n, (6, 0, .5), (6, 1, .5), (6, 0, .5), Herb(id: id)) } } }
+  }
+  let rows = hero ? 17 : 11; let part = Bough(id: id); let fine = near < 13 ? 8 : hero ? 6 : near < 34 ? 4 : 3; let first = 360° * rnd(id, 7, 386)
+  for i in 0..rows { let u = (i + .5 * rnd(id, i, 396)) / float(rows); let h = mix(crown_from, tall * .975, pow(u, .92)); let long = (tall * .185 * pow(1 - u, .78) + .35) * (i < 3 ? .55 + .2 * i : 1); let n = u > .8 ? 5 : hero ? 7 : 6
+    for k in 0..n { if rnd(id, 16 * i + k, 397) < .13 { continue }
+      let a = first + 137.5° * i + 360° * (k + .5 * rnd(id, 16 * i + k, 398)) / n; let q = h / tall; let p = foot + (0, h + .4 * (rnd(id, 16 * i + k, 399) - .5), 0) + lean * (q * q)
+      bough(p, (cos(a), 0, sin(a)), long * (.72 + .5 * rnd(id, 16 * i + k, 400)), mix(.44, -.10, u * u), fine == 8 && i > 7 ? 5 : fine, 0, part, rnd(id, 16 * i + k, 401)) } }
+  let top = foot + (0, tall, 0) + lean; for k in 0..3 { let a = 120° * k; let w = (cos(a), 0, sin(a)) * .10; tri(top - w, top + (0, .9, 0), top + w, (0, .3, -1), (0, 1, 0), (0, .3, -1), (0, .8, .5), (0, 1, .5), (0, .8, .5), part) }
+}
+// a fir farther away: skirts of boughs with a ragged rim, one above the other, gaps between them
+thing far_fir(foot: vec3, tall, bare: float, id, rows, spikes: int, kind: int = 0) {
+  let part = Bough(id: id); let r = .012 * tall + .06; revolve(foot, [(1.3 * r, 0), (r, .1 * tall), (.3 * r, .8 * tall)], a_bole(0, id), sides: 4)
+  let thin = .82 + .4 * rnd(id, 1, 402)
+  for i in 0..rows { let u = i / float(rows); let top = mix(bare, 1, min(u + 1.55 / rows, 1)) * tall; let low = mix(bare, 1, u) * tall; let wide = tall * .185 * thin * pow(1 - u, .85) + .02 * tall; let c = foot + (0, top, 0); let turn = 360° * rnd(id, i, 403)
+    for k in 0..spikes { let a = turn + 360° * k / spikes; let b = a + 360° / spikes; let m = (a + b) / 2; let own = rnd(id, 16 * i + k, 404); let far = wide * (.70 + .50 * own); let tip = (foot.x + far * cos(m), foot.y + low - .06 * tall * (own - .3), foot.z + far * sin(m)); let na = norm((cos(a), .6, sin(a))); let nb = norm((cos(b), .6, sin(b))); let nm = norm((cos(m), .5, sin(m)))
+      let w = wide * .62; let ya = foot.y + mix(low, top, .42); let qa = (foot.x + w * cos(a), ya, foot.z + w * sin(a)); let qb = (foot.x + w * cos(b), ya, foot.z + w * sin(b))
+      tri(c, qa, qb, nm, na, nb, (kind, .15, own), (kind, .6, own), (kind, .6, own), part); tri(qa, tip, qb, na, nm, nb, (kind, .6, own), (kind, 1, own), (kind, .6, own), part) } }
+}
+
+// ---- what grows low. local: (kind, 0 at the foot to 1 at the tip, chance)
+// 0 fern, 1 bilberry, 2 grass, 3 foxglove, 4 white, 5 yellow, 6 beard lichen, 7 butterbur, 8 alpine rose, 9 reed
+material Herb 202 { haze = .999; ink = grass; traits = [.soft, .lifts, .local, .noedge, .nocrease]; gap = 0; nib = 5; length = 6; paint = spot.p.z > 372 && spot.p.z < 480 && in_wall_shade(spot.p) ? mix(in_blue(herb_colour()), fir.half, .45) : herb_colour() }
+fn herb_colour() -> colour {
+  let l = spot.local; let k = int(l.x + .5); let v = stand_light(.44 * l.y - .16 + .2 * (l.z - .5))
+  if k == 3 { return of_three(v + .2, mix(red.lit, sky[1], .45), mix(red.half, sky[4], .4), mix(red.shade, leaf.shade, .3)) }
+  if k == 8 && l.y > .5 { return of_three(v + .2, mix(red.lit, foam.lit, .30), mix(red.lit, sky[4], .4), red.shade) }
+  if k == 4 { return of_three(v + .25, foam.lit, foam.half, mix(foam.shade, leaf.shade, .4)) } if k == 5 { return of_three(v + .25, crop.lit, crop.half, leaf.shade) }
+  let a = k == 0 ? mix(leaf.lit, grass.lit, .5) : k == 1 ? mix(mix(leaf.lit, fir.lit, .55), red.lit, l.z > .86 ? .5 : 0) : k == 6 ? mix(leaf.lit, foam.shade, .45) : k == 7 ? mix(leaf.lit, foam.half, .16) : k == 9 ? mix(grass.lit, crop.lit, .35) : k == 10 ? mix(mix(leaf.lit, grass.lit, .5), l.z > .85 ? crop.lit : fir.lit, .38) : mix(grass.lit, leaf.lit, .3)
+  let b = k == 0 ? leaf.half : k == 1 ? mix(leaf.half, fir.half, .5) : k == 6 ? mix(leaf.half, foam.shade, .5) : k == 7 ? mix(leaf.half, foam.shade, .12) : mix(grass.half, leaf.half, .4)
+  return of_three(v, a, b, mix(leaf.shade, fir.shade, .4))
+}
+thing fern_bush(p: vec3, size: float, id: int, fronds: int = 8) {
+  let part = Herb(id: id & 4095)
+  for i in 0..fronds { let a = 360° * (i + .6 * rnd(id, i, 405)) / fronds; let out = (cos(a), 0, sin(a)); let side = (-out.z, 0, out.x); let long = size * (.75 + .5 * rnd(id, i, 406)); let luck = rnd(id, i, 407); var last = p; let n = 6
+    for k in 1..=n { let s = k / float(n); let q = p + out * (long * .95 * s) + (0, long * (1.35 * s - 1.12 * s * s), 0); let w = long * .22 * sin(180° * clamp(.12 + .86 * (s - .5 / n), 0, 1)); let up = norm((0, 1, 0) - out * (.9 * (.6 - s)))
+      for h in [-1, 1] { let far = mix(last, q, .9) + side * (h * w) + out * (.05 * long); tri(last, far, q, up, up, up, (0, s * .7, luck), (0, 1, luck), (0, s * .8, luck), part) }
+      last = q } }
+}
+thing low_bush(p: vec3, size: float, kind, id, leaves: int) {       // bilberry, alpine rose: many small leaves in a cushion
+  let part = Herb(id: id & 4095)
+  for i in 0..leaves { let a = 137.5° * i; let u = sqrt((i + .5) / leaves); let q = p + (cos(a) * u * size, size * .62 * sqrt(max(1 - u * u, 0)) + .03 + .1 * size * rnd(id, i, 408), sin(a) * u * size); let n = norm((cos(a) * u, 1.1 - u, sin(a) * u)); let w = norm(cross(n, (sin(a * 3), .3, cos(a * 3)))) * (size * .16); let e = cross(n, w) * 1.9; let luck = rnd(id, i, 409); let h = .35 + .65 * (1 - u)
+    tri(q - w, q + e, q + w, n, n, n, (kind, h * .45, luck), (kind, h, luck), (kind, h * .45, luck), part) }
+}
+thing grass_tuft(p: vec3, tall: float, id, blades: int, kind: int = 2, spread: float = .34) {
+  let part = Herb(id: id & 4095)
+  for i in 0..blades { let a = 360° * (i + rnd(id, i, 410)) / blades; let out = (cos(a), 0, sin(a)); let w = (-out.z, 0, out.x) * (.020 + .030 * tall); let h = tall * (.6 + .5 * rnd(id, i, 411)); let m = p + out * (.35 * spread * h) + (0, .62 * h, 0); let e = p + out * (spread * h * 1.25) + (0, h, 0); let n = norm(out * .5 + (0, .9, 0)); let luck = rnd(id, i, 412)
+    tri(p - w, m, p + w, n, n, n, (kind, 0, luck), (kind, .6, luck), (kind, 0, luck), part); tri(m - w * .7, e, m + w * .7, n, n, n, (kind, .6, luck), (kind, 1, luck), (kind, .6, luck), part) }
+}
+thing bells(p: vec3, tall: float, id: int) {      // foxglove: a stem, bells hang from one side, the lowest open
+  tube([p, p + (.03, .55 * tall, 0), p + (.10, tall, .02)], [.022, .016, .006], 4, a_bole(3, id)); grass_tuft(p, .32 * tall, id, 6, 7, .9)
+  for i in 0..11 { let u = i / 11.0; let q = p + (.03 + .07 * u, tall * mix(.42, .97, u), 0); let r = .075 * (1.1 - u); let a = 200° + 70° * (rnd(id, i, 413) - .5) + (i % 2) * 40°; let out = (cos(a), -.55, sin(a)); let e = q + out * (2.0 * r); let w = norm(cross(out, (0, 1, 0))) * r; let n = norm(out + (0, .6, 0))
+    tri(q, e - w, e + w, n, n, n, (3, .3, u), (3, 1, u), (3, 1, u), Herb(id: id & 4095)); tri(q, e - (0, r, 0), e + w, n, n, n, (3, .1, u), (3, .5, u), (3, .8, u), Herb(id: id & 4095)) }
+}
+
+// ---- stones, stumps and fallen trunks, moss and mushrooms. sort 0: stone with moss; 1: moss; 2: bracket fungus; 3: red cap with white dots; 4: brown cap; 5: cut wood
+material Under 203 (sort: int) { haze = .999; ink = rock; traits = [.soft, .lifts, .local]; gap = 0; nib = 7; paint = under_colour(sort) }
+fn under_colour(sort: int) -> colour {
+  let p = spot.p; let v = stand_light(sort in [0, 5] ? 0 : .06); let k = noise(p.x * 1.7 + p.y, p.z * 1.7 - p.y, 414) + .18 * spot.luck
+  if sort == 1 || sort == 0 && spot.n.y > .42 - .5 * (k - .5) { return of_three(v, mix(grass.lit, leaf.lit, k), mix(leaf.half, grass.half, .5), mix(leaf.shade, fir.shade, .4)) }
+  if sort == 2 { return spot.n.y > .3 ? of_three(v, mix(crop.half, wood.lit, .5), wood.half, wood.shade) : of_three(v + .3, wall.lit, wall.half, wood.shade) }
+  if sort == 3 { return noise(p.x * 26 + 40, p.z * 26 + p.y * 30, 415) > .70 && spot.n.y > .1 ? foam.lit : spot.n.y < -.2 ? foam.half : of_three(v + .15, red.lit, red.half, red.shade) }
+  if sort == 4 { return spot.n.y < -.2 ? crop.half : of_three(v, mix(wood.lit, crop.lit, .3), wood.half, wood.shade) }
+  if sort == 5 { return abs((len(spot.local) * 9) % 1) < .3 ? wood.half : of_three(v + .15, mix(crop.lit, wood.lit, .5), wood.lit, wood.half) }
+  return k > .72 ? of_three(v, mix(rock.lit, crop.lit, .4), mix(rock.half, leaf.half, .4), rock.shade) : of_three(v, rock.lit, rock.half, rock.shade)
+}
+thing cap_group(p: vec3, r: float, sort, count, id: int) {
+  for i in 0..count { let a = 137.5° * i; let far = r * 2.1 * sqrt(i + .2); let k = r * (.55 + .7 * rnd(id, i, 416)); let q = (p.x + far * cos(a), height(p.x + far * cos(a), p.z + far * sin(a)), p.z + far * sin(a))
+    tube([q - (0, .04, 0), q + (.1 * k, 1.5 * k, 0)], [.26 * k, .18 * k], 6, an_under(4, id & 4095)); revolve(q + (.1 * k, 1.25 * k, 0), [(.1 * k, .1 * k), (k, 0), (.92 * k, .30 * k), (.5 * k, .66 * k), (0, .78 * k)], an_under(sort, id & 4095), sides: 10) }
+}
+// a trunk that lies: from a to b, r thick; with stubs, moss on its back, fungi on its side, its roots in the air at a
+thing windfall(a, b: vec3, r: float, id: int, plate: bool, clear: bool) {
+  let d = norm(b - a); let long = len(b - a); let side = norm(cross((0, 1, 0), d)); let up = cross(d, side); let sag = -.012 * long
+  let spine = [a + d * (long * i / 9.0) + (0, sag * sin(20° * i), 0) for i in 0..=9]
+  tube(spine, [r * mix(1.12, .55, i / 9.0) for i in 0..=9], 11, a_bole(0, id))
+  revolve(spine[0] - d * .02, [(0, 0), (r * 1.10, 0)], an_under(5, id), axis: d * -1, sides: 11)
+  for i in 0..34 { let u = rnd(id, i, 417); let q = spine[int(u * 8.99)] + d * (long / 9 * ((u * 8.99) % 1)); let w = r * mix(1.12, .55, u); let e = 65° * (rnd(id, i, 418) - .5) * 1.5; lump(q + (up * cos(e) + side * sin(e)) * (.88 * w), w * (.30 + .45 * rnd(id, i, 419)), an_under(1, 2100 + id & 4095), squash: .5, rough: .3, seed: i, around: 8, down: 5) }
+  for i in 0..15 { let u = .10 + .86 * rnd(id, i, 420); let q = spine[int(u * 8.99)] + d * (long / 9 * ((u * 8.99) % 1)); let w = r * mix(1.12, .55, u); let e = 360° * rnd(id, i, 421); let out = norm(up * cos(e) + side * sin(e) + d * .4); if out.y < -.1 && clear { continue }
+    let h = .3 + 1.8 * rnd(id, i, 422) * rnd(id, i, 423); tube([q + out * (.8 * w), q + out * (w + .6 * h) + (0, .05, 0), q + out * (w + h)], [.10 * (.5 + u), .06, .015], 5, a_bole(1, id)) }
+  for i in 0..9 { let u = .15 + .5 * rnd(id, 3, 424) + .022 * i; let q = a + d * (long * u) + (0, sag * sin(180° * u), 0); let w = r * mix(1.12, .55, u); let s = rnd(id, i, 425); lump(q - side * (.93 * w) + up * (w * (.7 * s - .3)), .10 + .13 * s, an_under(2, 2200 + id & 4095), squash: .34, seed: i, around: 9, down: 5) }
+  for i in 0..7 { let u = .12 + .8 * rnd(id, i, 426); let q = a + d * (long * u) + (0, sag * sin(180° * u), 0) + up * (r * mix(1.10, .55, u)); fern_bush(q, .42 + .35 * rnd(id, i, 427), 40 * id + i, 7) }
+  for i in 0..26 { let u = rnd(id, i, 428); let q = a + d * (long * u) + (0, sag * sin(180° * u), 0) - up * (r * mix(1.0, .5, u)); let w = d * .09; let low = q - (0, .15 + .5 * rnd(id, i, 429), 0); tri(q - w, low, q + w, side * -1, side * -1, side * -1, (6, 0, .5), (6, 1, .5), (6, 0, .5), Herb(id: id)) }
+  if plate { for i in 0..19 { let e = 360° * i / 19 + .3 * rnd(id, i, 430); let out = up * cos(e) + side * sin(e); let h = r * (1.6 + 1.9 * rnd(id, i, 431)); let k = d * (-.35 * rnd(id, i, 432)); if (a + out * h).y < a.y && clear { continue }
+      tube([a + out * (.3 * r) + d * .2, a + out * (.62 * h) + k, a + out * h + k * 2.6 + side * (.4 * (rnd(id, i, 433) - .5))], [.24 * r, .13 * r, .02], 5, a_bole(0, id)) }
+    lump(a - d * .12, 1.35 * r, an_under(0, 2300 + id & 4095), squash: .9, rough: .4, seed: id, turn: 0, around: 10, down: 7) }
+}
+thing dead_fir(x, z, tall: float, id: int) {      // silver, its top broken off, the woodpecker's doors in it
+  let p = (x, height(x, z) - .2, z); let lean = (.5, 0, .2); tube([p + (0, tall * u, 0) + lean * (u * u) for u in [0.0, .03, .1, .4, .7, .96, 1]], [.52, .42, .36, .31, .26, .22, .05], 10, a_bole(1, id))
+  for i in 0..17 { let h = tall * (.25 + .7 * rnd(id, i, 434)); let a = 360° * rnd(id, i, 435); let long = .4 + 2.1 * rnd(id, i, 436) * (1.1 - h / tall); let q = p + (0, h, 0) + lean * (h / tall * h / tall); let out = (cos(a), -.15, sin(a)); tube([q + out * .2, q + out * (.6 * long) + (0, .06, 0), q + out * long - (0, .1 * long, 0)], [.055, .035, .008], 4, a_bole(1, id)) }
+  for i in 0..6 { let e = 60° * i; lump(p + (.30 * cos(e), 1.2 + .42 * i, .30 * sin(e)), .13 + .05 * (i % 3), an_under(2, 2400 + id & 4095), squash: .36, seed: i, around: 9, down: 5) }
+}
+
+// ---- leafy trees with a real outline: a trunk that forks, masses of leaves, single tufts that stand out of them. part gives the colour
+// blown: which way the wind bends it
+thing leafy(foot: vec3, r, high: float, part: Part, id, tufts: int, blown: vec3 = (0, 0, 0), bole: int = 3) {
+  let c = foot + (0, r * high * 1.02, 0) + blown * r; let w = .075 * r + .05
+  tube([foot - (0, .2, 0), mix(foot, c, .35), mix(foot, c, .75)], [w * 1.4, w, .6 * w], 6, a_bole(bole, id & 4095))
+  let n = high > 2 ? 6 : tufts > 150 ? 13 : 5; let small_ = n == 13 ? .66 : 1.0
+  for i in 0..n { let a = 137.5° * i + 6 * rnd(id, 1, 437); let k = i / float(n); let far = r * (high > 2 ? .16 : n == 13 ? .25 + .50 * rnd(id, i, 377) : .46) * (i == 0 ? .2 : 1); let q = c + (far * cos(a), r * high * (high > 2 ? 1.5 * (k - .42) : .52 * (rnd(id, i, 438) - .42)), far * sin(a)) + blown * (r * .5 * k); let own = r * (high > 2 ? mix(.80, .42, k) : (.50 + .22 * rnd(id, i, 439)) * small_)
+    if high < 2 { tube([mix(foot, c, .55), mix(mix(foot, c, .7), q, .5), q], [.55 * w, .4 * w, .2 * w], 4, a_bole(bole, id & 4095)) }
+    lump(q, own, part, squash: high > 2 ? 1.35 : .82, rough: .45, seed: id + i, around: 9, down: 6)
+    for j in 0..div(tufts, n) { let e = 137.5° * j + i; let y = 1 - 1.75 * (j + .5) / (tufts / float(n)); let s = sqrt(max(1 - y * y, 0)); let out = (s * cos(e), y, s * sin(e)); let p = q + (out.x, out.y * (high > 2 ? 1.35 : .82), out.z) * (own * .93); let u = norm(cross(out, (.2, 1, .1))); let z_ = cross(out, u); let l = own * (.20 + .22 * rnd(id, 64 * i + j, 440)); let turn = 360° * rnd(id, 64 * i + j, 441); let d = u * cos(turn) + z_ * sin(turn)
+      tri(p - d * l, p + out * (1.15 * l) + blown * l - (0, .3 * l, 0), p + d * l, out, out, out, p - q, p - q, p - q, part) } }
+}
+
+// a birch: a white, slender trunk, thin dark twigs that rise and then hang, with small leaves in strands
+thing birch(foot: vec3, tall: float, id: int, blown: vec3 = (0, 0, 0)) {
+  let lean = ((rnd(id, 1, 444) - .5) * .14 * tall, 0, (rnd(id, 2, 444) - .5) * .14 * tall) + blown * tall; let part = Herb(id: id & 4095); let r = .012 * tall + .03
+  tube([foot + (0, tall * u, 0) + lean * (u * u) for u in [-.02, .05, .2, .45, .7, .9, 1]], [r * w for w in [1.5, 1.1, 1, .8, .5, .25, .05]], 8, a_bole(2, id))
+  for i in 0..26 { let u = .24 + .74 * (i + rnd(id, i, 445)) / 26; let a = 137.5° * i; let out = norm((cos(a), 0, sin(a)) + blown * 3); let long = tall * (.10 + .20 * (1 - u)) * (.7 + .6 * rnd(id, i, 446)); let p = foot + (0, tall * u, 0) + lean * (u * u); let m = p + out * (.55 * long) + (0, .42 * long, 0); let e = p + out * long + (0, .12 * long, 0); tube([p, m, e], [.016 + .02 * (1 - u), .013, .004], 4, a_bole(1, id))
+    for k in 0..15 { let s = (k + 1) / 15.0; let q = mix(mix(p, m, s), mix(m, e, s), s); let drop_ = long * (.18 + .75 * rnd(id, 16 * i + k, 447)) * s; let b = 360° * rnd(id, 16 * i + k, 448); let d = (cos(b), 0, sin(b)); let c = q - (0, drop_, 0) + d * (.10 * long) + blown * drop_; let w = tall * .013; let luck = rnd(id, 16 * i + k, 449); let n = norm(d + (0, .7, 0)); let t_ = (-d.z, 0, d.x) * w
+      tri(c - t_, c + (0, 2.4 * w, 0), c + t_, n, n, n, (10, .4, luck), (10, .9, luck), (10, .5, luck), part); tri(c - t_, c - (0, 2.8 * w, 0) + d * w, c + t_, n, n, n, (10, .4, luck), (10, .8, luck), (10, .5, luck), part) } }
+}
+
+// ---- animals that stand: one body for all. Metres for a deer; a beast is told by its measures. It looks along +z
+// 0 deer, 1 goat, 2 cow, 3 brown horse, 4 sheep
+struct Beast { back, half, thick, neck, head, leg: float }
+let beasts = [Beast(1.06, .56, .185, .50, .34, .027), Beast(.72, .42, .17, .30, .24, .026), Beast(1.36, .86, .36, .50, .50, .055), Beast(1.55, .82, .32, .82, .58, .048), Beast(.70, .45, .24, .24, .22, .026)]
+material Coat 204 (kind: int) { haze = .999; ink = earth; traits = [.soft, .lifts, .local, .casts]; gap = 0; nib = 5; length = 5; paint = coat_colour(kind) }
+fn coat_colour(kind: int) -> colour {             // local.y: metres along the body from the rump; local.x, z: as tube
+  let v = stand_light(.04); let own = rnd(spot.id, 1, 442); let below = spot.n.y < -.35
+  if kind == 0 { return spot.n.y < -.72 || spot.local.y < .05 ? of_three(v + .1, wall.lit, wall.half, wood.shade) : of_three(v, mix(red.lit, crop.half, .50), mix(red.half, wood.half, .6), mix(wood.shade, red.shade, .3)) }
+  if kind == 1 { return own < .55 ? of_three(v + .1, foam.lit, foam.half, foam.shade) : own < .8 ? of_three(v, wood.lit, wood.half, wood.shade) : of_three(v, rock.half, rock.shade, wood.shade) }
+  if kind == 2 { let spots = noise(spot.p.x * 2.1 + 9 * own + 50, spot.p.y * 2 + spot.p.z * 2.1 + 50, 443); return own < .55 && spots < .54 ? of_three(v + .1, foam.lit, foam.half, foam.shade) : of_three(v, mix(red.lit, wood.lit, .65), mix(red.half, wood.half, .6), wood.shade) }
+  if kind == 3 { return of_three(v, mix(red.lit, wood.lit, .75), mix(wood.half, red.half, .3), wood.shade) }
+  return of_three(v + .1, wall.lit, wall.half, mix(wall.shade, leaf.shade, .3))
+}
+// head: 0 down in the grass, 1 up; look: turns the head, degrees to its right; step: 0 to 1, one stride
+thing animal(p: vec3, yaw: float, kind: int, head: float, id: int, look: float = 0, step: float = 0, horns: bool = false, size: float = 1) {
+  let b = beasts[kind]; let part = a_coat(kind, id); let dark = a_bole(1, id)
+  place (p, turn: yaw, size: size) {
+    let h = b.back; let l = b.half; let g = b.thick; let mid = h - g; let f = h / 1.02
+    // body, neck and skull in one
+    let base = (0, mid + .45 * g, .92 * l); let poll = mix((.0, .34 * h, 1.05 * l + .80 * b.neck), (sin(look) * .25 * b.neck, h + .74 * b.neck, .98 * l + .74 * b.neck), head)
+    let nose = mix((0, -.88, .48), norm((sin(look), -.38, cos(look))), smooth(.2, .9, head)); let bend = base + (0, .10 * b.neck + .30 * b.neck * head, .42 * b.neck)
+    tube([(0, mid + .25 * g, -1.04 * l), (0, mid + .10 * g, -.94 * l), (0, mid, -.68 * l), (0, mid - .02 * g, -.30 * l), (0, mid - .08 * g, .10 * l), (0, mid - .02 * g, .52 * l), (0, mid + .22 * g, .80 * l), bend, mix(bend, poll, .6), poll, poll + nose * (.34 * b.head), poll + nose * (.72 * b.head), poll + nose * b.head, poll + nose * (1.04 * b.head)],
+      [.20 * g, .68 * g, .95 * g, 1.0 * g, 1.06 * g, 1.04 * g, .80 * g, .54 * g, .37 * g, .37 * g, .42 * g, .27 * g, .19 * g, .03 * g], 10, part)
+    let ear = norm(cross(nose, (0, 1, 0)) + (.0001, 0, 0))
+    for s in [-1, 1] { let q = poll + ear * (.28 * g * s) + (0, .12 * g, 0); let e = q + ear * (.48 * b.head * s) + (0, .42 * b.head * (kind in [2, 4] ? -.1 : 1), 0); let w = (0, .13 * b.head, 0) + nose * (.16 * b.head); tri(q - w, e, q + w, nose * -1, nose * -1, nose * -1, (0, .5, 0), (0, .5, 0), (0, .5, 0), part)
+      // legs: shoulder, knee, fetlock, hoof; haunch, hock
+      let go = .30 * h * (s * sin(360° * step)); let x = .55 * g * s
+      tube([(x, mid - .10 * g, .66 * l), (x, .47 * h, .66 * l + .3 * go), (x, .24 * h, .67 * l + .7 * go), (x, .06 * h, .66 * l + go), (x, 0, .70 * l + go)], [.52 * g, 1.9 * b.leg, 1.15 * b.leg, b.leg, 1.35 * b.leg], 6, part)
+      tube([(x, mid + .05 * g, -.70 * l), (x * 1.05, .56 * h, -.62 * l - .3 * go), (x, .38 * h, -.90 * l - .6 * go), (x, .08 * h, -.82 * l - go), (x, 0, -.76 * l - go)], [.78 * g, .46 * g, 1.6 * b.leg, b.leg, 1.35 * b.leg], 6, part)
+      if horns && kind == 0 { let q0 = poll + ear * (.13 * g * s); let up = q0 + ear * (.24 * s) + (0, .34, -.10); let tip = q0 + ear * (.20 * s) + (0, .62, .04); tube([q0, up, tip], [.020, .016, .006], 5, dark); tube([mix(q0, up, .4), mix(q0, up, .4) + (0, .10, .17)], [.012, .004], 4, dark); tube([up, up + (0, .12, -.18)], [.012, .004], 4, dark) }
+      if kind == 1 { let q0 = poll + ear * (.14 * g * s); tube([q0, q0 + (0, .14, -.07), q0 + (.03 * s, .20, -.20)], [.020, .014, .004], 5, dark) }
+      if kind == 2 { let q0 = poll + ear * (.26 * g * s); tube([q0, q0 + ear * (.20 * s) + (0, .05, 0), q0 + ear * (.26 * s) + (0, .20, .03)], [.034, .024, .006], 5, an_under(5, id)) } }
+    if kind in [2, 3] { let k = kind == 3 ? 3.0 : 1.0; tube([(0, h - .12, -1.02 * l), (0, h - .45, -1.16 * l), (0, .45 * h, -1.10 * l)], [.022 * k, .018 * k, .030 * k], 5, dark) }
+    if kind == 3 { for i in 0..7 { let u = i / 7.0; let q = mix(base + (0, .5 * g, -.05), poll + (0, .2 * g, 0), u); let e = q + (-.16, -.24, -.02); tri(q, e, mix(base + (0, .5 * g, -.05), poll + (0, .2 * g, 0), u + .16), (-1, .3, 0), (-1, .3, 0), (-1, .3, 0), (0, .5, 0), (0, .5, 0), (0, .5, 0), dark) } }
+    if kind == 0 { lump((0, mid + .3 * g, -1.03 * l), .075, a_coat(4, id), squash: 1.4, around: 7, down: 5) }
+  }
+}

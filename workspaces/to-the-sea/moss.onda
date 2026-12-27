@@ -1,0 +1,395 @@
+// moss.onda: what grows and lives in the beetle's world round the spring, z -20 to 104.
+fn cushions(x, z: float) -> float {               // how high the moss swells above the land
+  let k = beetle(max(z, 0)) / 60; let off = abs(x - river_x(max(z, -15))) - river_wide(max(z, -15)) / 2; let near = min(smooth(-.4, 1.8, off), smooth(.98, 1.22, pool_edge(x, z)))
+  return near * mix(.12, 1, k) * (1.35 * domes(x / 2.7 + 60, z / 2.7 + 60, 230) + .42 * domes(x / .95 + 60, z / .95 + 60, 233))
+}
+fn moss_y(x, z: float) -> float { let k = spring_zone(x, z); return height(x, z) + k * (.62 + cushions(x, z)) - .25 * (1 - k) }
+fn moss_top(x, z: float) -> float { let y = moss_y(x, z); return y > pool_y + .1 && z < 9 || y > brook_y(z) + .15 && z >= 9 ? y + .5 * beetle(max(z, 0)) / 60 : y }
+let columns_: [float] = { var all: [float] = []; for i in -13..0 { all += [-9.0 + 1.6 * i] } for i in -20..=20 { all += [.45 * i] } for i in 1..=13 { all += [9 + 1.6 * i] } return all }
+material Moss 10 { haze = .999; ink = grass; traits = [.soft, .lifts, .noedge]; nib = 8; length = 5; gap = 0; paint = cushion_colour() }
+let moss_early = mix(rgb(1, 1, 1), rgb(.80, 1.06, .74), smooth(13, 5, hour))          // before the sun the moss is green and dark, the water light and cool
+fn cushion_colour() -> colour {
+  let p = spot.p; let w = p.z < 9 ? pool_y : brook_y(p.z); let sort = p.z > 27 ? .48 + 1.5 * (noise(p.x / 3.2 + 60, p.z / 4.2 + p.y / 2.6 + 60, 289) - .5) + .22 * spot.luck : .5 + .62 * (noise(p.x / 5 + 60, p.z / 5 + 60, 236) - .5) + .55 * (noise(p.x / 1.5 + 60, p.z / 1.5 + 60, 237) - .5) + .26 * spot.luck
+  let up = p.y - w; if up < .16 + .12 * spot.luck { return air_small(mix(earth.shade, water.shade, .35), p) }
+  let k = mix(.3, 1, scale_at(p.z)); let high = clamp(domes(p.x / 2.7 + 60, p.z / 2.7 + 60, 230) * .45 + .75 * domes(p.x / (.42 * k) + 60, p.z / (.42 * k) + p.y * 1.6 + 60, 234) - .28, 0, 1)
+  // the tones first, then one light for all: the chip would work out every branch
+  if sort <= .30 && p.z > 24 { return air_small(small_light(mix(crop.lit, sky[2], .55), mix(leaf.half, sky[2], .42), mix(leaf.shade, sky[4], .35), high, 0), p) }       // heather
+  let a = sort > .66 ? mix(crop.lit, grass.lit, .45) : sort > .40 ? grass.lit : sort > .30 ? mix(leaf.lit, grass.lit, .3) : mix(red.lit, crop.half, .55)
+  let b = sort > .66 ? mix(grass.half, crop.half, .4) : sort > .40 ? grass.half : sort > .30 ? leaf.half : mix(red.half, leaf.half, .55)
+  let d = sort > .40 ? grass.shade : sort > .30 ? leaf.shade : mix(red.shade, leaf.shade, .6)
+  return air_small(small_light(a, b, d, high, 0) * moss_early, p)
+}
+
+// ---- where the camera goes, so that nothing stands in its way
+let path_eyes: [vec3] = [eye_at(i * .25) for i in 0..150]
+fn clear_way(p: vec3) -> float { var least = 999.0; for e in path_eyes { least = min(least, len(p - e)) } return least }
+fn clear_pole(foot, top: vec3) -> float { var least = 999.0; for i in 0..=5 { least = min(least, clear_way(mix(foot, top, i / 5.0))) } return least }
+fn wet(x, z: float) -> bool = z < 14 && pool_edge(x, z) < 1.06 || abs(x - river_x(max(z, -15))) < river_wide(max(z, -15)) / 2 + .1
+fn scale_at(z: float) -> float = beetle(max(z, 0)) / 60
+fn surface(x, z: float) -> vec3 = (x, moss_y(x, z), z)
+
+// ---- moss: single plants, a stem with whorls of pointed leaves. spot.local: (sort, 0 at the foot to 1 at the top, chance)
+material Shoot 104 { haze = .999; ink = grass; traits = [.soft, .lifts, .local, .noedge, .nocrease]; nib = 6; length = 5; gap = 0; paint = shoot_colour() }
+fn shoot_colour() -> colour {
+  let l = spot.local; let high = .08 + .92 * l.y
+  if l.x > 2.5 {                                  // from z 45 on: grass, and the small flowers in it
+    let bloom = l.x < 3.5 ? grass.lit : l.x < 4.5 ? foam.lit : l.x < 5.5 ? mix(crop.lit, rgb(1, .84, .2), .6) : l.x < 6.5 ? mix(rgb(.34, .36, 1), sky[3], .3) : mix(red.lit, foam.lit, .4)
+    let own = l.x > 3.5
+    return small_light(own ? bloom : mix(grass.lit, crop.lit, .3), own ? mix(bloom, haze, .25) : grass.half, own ? mix(bloom, haze, .4) * .8 : leaf.shade, own ? 1 : high, 0) }
+  let a = l.x < .5 ? mix(crop.lit, grass.lit, .55) : l.x < 1.5 ? mix(grass.lit, leaf.lit, .3) : mix(red.lit, crop.lit, .55)
+  let b = l.x < .5 ? mix(grass.half, crop.half, .3) : l.x < 1.5 ? grass.half : mix(red.half, crop.half, .5)
+  let d = l.x < .5 ? mix(leaf.shade, grass.shade, .5) : l.x < 1.5 ? leaf.shade : mix(red.shade, leaf.shade, .5)
+  return air_small(small_light(a, b, d, high, 0) * (.90 + .2 * l.z) * moss_early, spot.p)
+}
+thing shoot(foot, up: vec3, tall, r: float, rings, leaves, sort, id: int) {
+  let part = Shoot(id: id & 4095); let side = norm(cross(up, (.3, .1, 1))); let front = cross(side, up); let luck = rnd(id, 1, 240)
+  for i in 0..rings { let k = (i + .6) / rings; let c = foot + up * (tall * k); let open = mix(1, .45, k * k); let long = r * mix(1, .62, k) * (.85 + .3 * rnd(id, i, 241))
+    for j in 0..leaves { let a = 360° * (j + .5 * i + rnd(id, i * 9 + j, 242) * .5) / leaves; let out = side * cos(a) + front * sin(a); let across = cross(up, out); let tip = c + out * (long * open) + up * (long * (1.05 - .55 * open))
+      let mid = c + out * (long * .45 * open) + up * (long * .38); let w = across * (long * .15); let n = norm(up * .8 + out * .5); let s = sort + .0
+      tri(mid - w, tip, mid + w, n, n, n, (s, k, luck), (s, min(k + .25, 1), luck), (s, k, luck), part)
+      if leaves > 5 { tri(c, mid - w, mid + w, n, n, n, (s, k * .6, luck), (s, k, luck), (s, k, luck), part) } } }
+}
+thing moss_plants() {
+  for i in 0..23500 {
+    let z = -18 + 96 * pow(rnd(i, 1, 243), 1.45); let k = scale_at(z); let side = i & 1 == 0 ? -1 : 1
+    let x = river_x(max(z, -15)) + side * (river_wide(max(z, -15)) / 2 + .1 + (z < 14 && side > 0 ? 24 : 18) * pow(rnd(i, 2, 243), 1.45) * mix(.35, 1, k)); if wet(x, z) { continue }
+    let near = camera_near(x, z); let patch = noise(x / 2.2 + 60, z / 2.2 + 60, 244); if patch < .20 && near > 3 || rnd(i, 3, 243) > mix(1, .55, smooth(8, 20, near)) { continue }
+    let foot = surface(x, z); let tall = (.55 + .85 * rnd(i, 4, 243) * (.5 + patch)) * mix(.22, 1, k); if clear_way(foot + (0, tall, 0)) < .8 + .5 * k { continue }
+    let n = norm(ground_normal(x, z, 1.2) + (0, .9, 0) + (.25 * (rnd(i, 5, 243) - .5), 0, .25 * (rnd(i, 6, 243) - .5))); let sort = noise(x / 5 + 60, z / 5 + 60, 236) + .3 * (rnd(i, 7, 243) - .5) < .27 ? 2 : noise(x / 3 + 60, z / 3 + 60, 245) > .55 ? 0 : 1
+    if near < 3.7 { shoot(foot - n * (.15 * tall), n, tall, .40 * mix(.24, 1, k), 5, 7, sort, i) } else if near < 8 { shoot(foot - n * (.1 * tall), n, tall, .50 * mix(.24, 1, k), 4, 5, sort, i) } else { shoot(foot - n * (.1 * tall), n, tall * 1.1, .66 * mix(.24, 1, k), 3, 4, sort, i) }
+  }
+}
+
+// ---- stones: wet and dark at the water, with a skin of algae; dry and pale above, with rings of lichen; some with a vein of quartz
+material Pebble 105 { haze = .999; ink = rock; traits = [.soft, .lifts]; nib = 9; length = 7; gap = 0; paint = pebble_colour() }
+fn pebble_colour() -> colour {
+  let p = spot.p; let w = p.z < 9 ? pool_y : brook_y(p.z); let up = (p.y - w) / mix(.4, 1, scale_at(p.z)); let id = spot.id; let luck = spot.luck
+  let q = p * (1 / mix(.35, 1, scale_at(p.z))); let warm = rnd(id, 1, 246); let see = norm(p - cam.o)
+  let lit_ = warm < .3 ? wall.lit : warm < .6 ? rock.lit : mix(rock.lit, earth.lit, .5); let half_ = warm < .3 ? wall.half : warm < .6 ? rock.half : mix(rock.half, earth.half, .5)
+  let line_ = abs(q.x * .5 + q.y * .9 + q.z * .3 * (warm - .5) + .5 * noise(q.x * .8 + 60, q.z * .8 + 60, 247) - floor(q.y * .2)) % 2.6
+  if up < .34 + .14 * luck + .12 * noise(q.x + 60, q.z + 60, 248) {       // wet: it mirrors the sky where it bends away
+    let n = norm(spot.n + (.16 * luck, 0, .16 * luck)); let shine = pow(1 - clamp(-dot(see, n), 0, 1), 3)
+    let c = noise(q.x * .9 + 60, q.y * 1.4 + 60, 249) > .52 ? mix(leaf.shade, leaf.half, .4) : mix(rock.shade, earth.shade, .5); return air_small(mix(c, seen_far(see - n * (2 * dot(see, n)), luck), .85 * shine + (luck > .36 && n.y > .3 ? .4 : 0)), p) }
+  if warm > .82 && line_ < .22 + .1 * luck { return air_small(small_light(foam.lit, foam.half, foam.shade, .7, 1), p) }
+  let lichen = domes(q.x * .8 + 60, q.y * .5 + q.z * .8 + 60, 250); if lichen > .86 && noise(q.x * .3 + 60, q.z * .3 + 60, 251) > .45 && spot.n.y > .1 { return air_small(small_light(crop.lit, mix(crop.half, leaf.half, .4), leaf.shade, .5, 0), p) }
+  if spot.n.y > .62 + .25 * luck && up > .7 && rnd(id, 2, 246) > .35 { return air_small(small_light(grass.lit, grass.half, grass.shade, .6, 0), p) }
+  return air_small(small_light(lit_, half_, rock.shade, .42, 1), p)
+}
+struct SpringStone { p: vec3; r, flat: float; seed: int }
+let spring_stones: [SpringStone] = {
+  // by hand: the snail's stone, those beside it, two at the bay's far end, the gate of the canyon
+  var all = [SpringStone((3.35, 261.95, .75), 1.42, .86, 1), SpringStone((5.1, 261.7, -.9), 1.1, .7, 2), SpringStone((4.6, 261.6, -3.2), 1.5, .8, 3), SpringStone((16.8, 261.9, 3.0), 1.9, .75, 4), SpringStone((21.6, 261.9, 9.6), 1.8, .7, 5),
+    SpringStone((9.2, 261.55, 10.6), 1.2, .7, 6), SpringStone((6.2, 261.75, 9.2), 1.35, .9, 7), SpringStone((-4.9, 261.8, 7.6), 1.5, .85, 8), SpringStone((-6.4, 261.9, 1.6), 1.7, .7, 9), SpringStone((13.6, 261.75, 5.4), .55, .7, 10), SpringStone((8.3, 261.8, 6.9), .46, .6, 11), SpringStone((4.35, 261.95, 4.65), 1.2, .95, 12)]
+  for i in 0..330 { let z = -13 + 106 * pow(rnd(i, 1, 252), 1.25); let k = mix(.16, 1, scale_at(z)); let side = rnd(i, 2, 252) < .5 ? -1 : 1; let half = river_wide(max(z, -15)) / 2; let r = (.20 + 1.05 * pow(rnd(i, 4, 252), 2.6)) * k
+    let off = i % 5 == 0 && z > 12 ? half * rnd(i, 3, 252) * .85 : half - .2 + (i % 3 == 0 ? 4.5 : 1.1) * rnd(i, 3, 252) * k; let x = river_x(max(z, -15)) + side * off
+    let mid = off < half - .3; let y = mid ? (z < 9 ? pool_y : brook_y(z)) - r * .35 : moss_y(x, z) + r * .12
+    if clear_way((x, y, z)) < r + 1.05 || mid && (z < 12 || r > .42 * k + .1 || abs(x - river_x(z)) < .9) || z < 13 && side > 0 && x > 2 { continue }
+    all += [SpringStone((x, y, z), r, .6 + .35 * rnd(i, 5, 252), 20 + i)] }
+  return all
+}
+let gravel: [vec4] = [(rnd(i, 1, 253), rnd(i, 2, 253), rnd(i, 3, 253), rnd(i, 4, 253)) for i in 0..520]
+thing stones() {
+  for b in spring_stones { let large = b.r / max(camera_near(b.p.x, b.p.z), 1); let fine = large > .3 ? 20 : large > .1 ? 13 : 9; lump(b.p, b.r, Pebble(id: b.seed), squash: b.flat, rough: .30, seed: b.seed, around: fine, down: div(fine * 3, 4)) }
+  // small ones along every shore
+  for g, i in gravel { let round_ = i < 260; var p = (0.0, 0.0, 0.0); var r = .10 + .22 * g.z * g.z
+    if round_ { let a = 360° * g.x; let e = .97 + .16 * g.y; let u = 12.5 * e * cos(a); let v = 5.8 * e * sin(a); let x = 11.5 + u * .899 - v * .438; let z = 6.6 + u * .438 + v * .899; if x < 3.8 && z < 9 { continue } p = (x, 0, z) }
+    else { let z = -8 + 70 * g.x; r *= mix(.25, 1, scale_at(z)); p = (river_x(z) + (i & 1 == 0 ? -1 : 1) * (river_wide(z) / 2 - .25 + .9 * g.y * mix(.3, 1, scale_at(z))), 0, z) }
+    let q = (p.x, max(moss_y(p.x, p.z) + r * .1, (p.z < 9 ? pool_y : brook_y(p.z)) - r * .4), p.z); if clear_way(q) < 1 { continue } lump(q, r, Pebble(id: 400 + i), squash: .7, rough: .25, seed: i, around: 8, down: 6) }
+}
+
+// ---- spore stalks: thin, red-brown, with a nodding head under a pointed cap; from some hangs a drop
+struct Seta { foot: vec3; tall, lean, way: float; drop_: bool; seed: int }
+let setae: [Seta] = {
+  var all: [Seta] = []
+  // by hand: on the snail's stone, before the sky
+  for q, i in [(3.2, 1.15, 3.4), (3.9, .1, 4.3), (4.1, 1.2, 2.9), (3.5, -.2, 3.8), (4.4, .3, 2.5), (2.9, .75, 2.4)] { all += [Seta((q.x, 262.85, q.y), q.z, .10 + .05 * i, 40° + 70° * i, i != 2, 900 + i)] }
+  for i in 0..420 { let z = -14 + 80 * pow(rnd(i, 1, 254), 1.2); let k = scale_at(z); let side = i & 1 == 0 ? -1 : 1; let group_ = noise(z / 2.2 + 60, side * 3 + 60, 255); if group_ < .42 { continue }
+    let x = river_x(max(z, -15)) + side * (river_wide(max(z, -15)) / 2 + .6 + (z < 14 && side > 0 ? 20 : 8) * rnd(i, 2, 254) * mix(.35, 1, k)); if wet(x, z) { continue }
+    let foot = surface(x, z); let tall = (2.6 + 3.2 * rnd(i, 3, 254)) * mix(.10, 1, k); let top = foot + (0, tall, 0); if clear_pole(foot, top) < 1.0 + .5 * k { continue }
+    let q = top - (-3, 265, .9); let d = q.x * .899 + q.z * .438; let a = q.x * .438 - q.z * .899; if d > 0 && abs(a) < .24 * d && top.y > 264 { continue }      // free sight of the drop and the Horn
+    let g = top - (-12.6, 269, -7.2); let deep_ = g.x * .72 + g.z * .69; let aside_ = g.x * .69 - g.z * .72; if deep_ > -2 && deep_ < 13 && abs(aside_) < .62 * deep_ + 2 && top.y > 264.6 { continue }      // and of the leaf as it falls
+    all += [Seta(foot, tall, .06 + .16 * rnd(i, 4, 254), 360° * rnd(i, 5, 254), rnd(i, 6, 254) < .4, i)] }
+  return all
+}
+material Capsule 106 { haze = .999; ink = wood; traits = [.lifts, .local, .soft]; nib = 6; length = 6; gap = 0; outline = .6; paint = capsule_colour() }
+fn capsule_colour() -> colour { let y = spot.local.y
+  return air_small(y > .62 ? small_light(mix(crop.lit, wall.lit, .4), mix(crop.half, earth.lit, .4), earth.half, .9, 1) : y > .55 ? red.half : small_light(mix(leaf.lit, crop.lit, .4), mix(leaf.half, red.half, .3), mix(leaf.shade, red.shade, .4), .8, 1), spot.p) }
+let nod_after = t > drop_falls + 1.6 ? .03 * sin(360° * (t - drop_falls - 1.6) / 2.4) * exp(-(t - drop_falls - 1.6) / 2.5) : 0
+thing seta(s: Seta) {
+  let k = scale_at(s.foot.z); let r = mix(.12, 1, k); if !seen(s.foot + (0, s.tall * .6, 0), s.tall * .7) { return }
+  let sway = .035 * sin(t * 1.5 + s.foot.x * .7 + s.foot.z * .5) + (hypot(s.foot.x, s.foot.z - 2.4) < 9 ? nod_after : 0); let far = camera_near(s.foot.x, s.foot.z) < 6.5
+  let b = (cos(s.way), 0, sin(s.way)); var ps: [vec3] = []; var ws: [float] = []; let n = far ? 9 : 5
+  for i in 0..=n { let u = i / float(n); ps += [s.foot + (0, s.tall * u, 0) + b * (s.tall * (s.lean + sway) * u * u)]; ws += [r * mix(.050, .030, u)] }
+  if s.seed == 900 {                              // a drop runs down this one, waits, runs on, and stays above the foot
+    let u = .90 - .24 * smooth(2.0, 2.7, t) - .52 * smooth(3.1, 4.3, t); let q = s.foot + (0, s.tall * u, 0) + b * (s.tall * (s.lean + sway) * u * u)
+    lump(q + b * (.03 * r), .085 * r, Bead(mix(leaf.half, sky[3], .4), id: 8950), squash: 1.35, around: 14, down: 10) }
+  // its neck bends over, the head hangs
+  let top = ps[n]; let bow_ = .24 * r; for i in 1..=4 { let a = 150° * i / 4.0; ps += [top + b * (bow_ * (1 - cos(a))) + (0, bow_ * sin(a), 0)]; ws += [r * .036] }
+  tube(ps, ws, far ? 6 : 4, Stalk(2, id: 8000 + s.seed))
+  let hang = norm(ps[n + 4] - ps[n + 3] + (0, -.35, 0)); let head = ps[n + 4]; let h = .62 * r
+  revolve(head, [(.035 * r, -.02 * r), (.12 * r, .10 * h), (.165 * r, .34 * h), (.16 * r, .56 * h), (.175 * r, .58 * h), (.13 * r, .78 * h), (.05 * r, h), (0, 1.2 * h)], Capsule(id: 8000 + s.seed), sides: far ? 12 : 7, axis: hang)
+  if s.drop_ { let swell = .10 + .03 * rnd(s.seed, 1, 256); lump(head + hang * (1.2 * h) - (0, .07 * r, 0), swell * r, Bead(mix(leaf.half, sky[3], .4), id: 8000 + s.seed), squash: 1.25, around: far ? 14 : 8, down: far ? 10 : 6) }
+}
+
+// ---- lichen: grey-green goblets
+let goblets: [vec4] = [(4.05, 263.0, .15, 1.0), (4.55, 262.9, .95, .8), (3.05, 262.95, -.1, .7), (-5.6, 263.0, 2.6, 1.3), (-6.6, 263.2, 3.0, 1.0), (-6.0, 262.9, 1.4, .8), (7.0, 262.9, 9.6, 1.1), (5.9, 262.95, 8.6, .8), (17.4, 263.2, 3.4, 1.4), (16.4, 263.1, 2.2, 1.1)]
+material MossCup 107 { haze = .999; ink = grass; traits = [.lifts, .local, .soft]; nib = 7; length = 5; gap = 0; outline = .6
+  paint = air_small(noise(spot.local.x * 7 + 60, spot.local.y * 7 + spot.local.z * 5 + 60, 257) > .60 ? small_light(foam.half, wall.half, rock.half, .9, 1) : small_light(mix(wall.lit, leaf.lit, .4), mix(wall.half, leaf.half, .45), mix(rock.half, leaf.shade, .5), .55 + .4 * spot.local.y, 1), spot.p) }
+thing goblet(p: vec3, s: float, id: int) {
+  let lean = norm((.25 * (rnd(id, 1, 258) - .5), 1, .25 * (rnd(id, 2, 258) - .5)))
+  revolve(p - lean * .3, [(.16 * s, 0), (.11 * s, .3 * s), (.13 * s, .7 * s), (.24 * s, 1.0 * s), (.46 * s, 1.32 * s), (.50 * s, 1.36 * s), (.44 * s, 1.33 * s), (.22 * s, 1.08 * s), (0, 1.02 * s)], MossCup(id: id), sides: 26, axis: lean)
+  for i in 0..9 { let a = 360° * (i + .6 * rnd(id, i, 259)) / 9; let side = norm(cross(lean, (0, 0, 1))); let front = cross(side, lean); lump(p + lean * (1.06 * s) + (side * cos(a) + front * sin(a)) * (.47 * s), .055 * s * (1 + rnd(id, i, 260)), MossCup(id: id), around: 6, down: 5) }
+}
+
+// ---- ferns: heads that uncurl, and whole fronds, dark roofs over the brook
+material Fern 108 { haze = .999; ink = leaf; traits = [.lifts, .local, .noedge]; nib = 7; length = 6; gap = 0
+  paint = air_small(fern_light(), spot.p) }
+fn fern_light() -> colour {                       // a thin leaf: the sky shines through it where we look up at it
+  let see = norm(spot.p - cam.o); let through = see.y > .06 ? .8 : 0.0
+  let c = small_light(mix(leaf.lit, crop.lit, .3), leaf.half, leaf.shade, .3 + .5 * spot.local.y, 0); return through > 0 && spot.luck > -.18 ? mix(c, mix(leaf.lit, sky[0], .35), .38) : c }
+thing fiddle(foot: vec3, tall, way: float, turns: float, id: int) {
+  let b = (cos(way), 0, sin(way)); let across = (-b.z, 0, b.x); var ps: [vec3] = []; var ws: [float] = []; let r0 = tall * .15; let top = foot + (0, tall * .72, 0) + b * (.05 * tall)
+  for i in 0..8 { let u = i / 8.0; ps += [mix(foot, top, u) - b * (.10 * tall * sin(180° * u))]; ws += [tall * mix(.034, .027, u)] }
+  let c = top + b * r0; for i in 0..=34 { let u = i / 34.0; let a = 180° - 360° * turns * u; let r = r0 * pow(1 - u * .93, 1.15); ps += [c + b * (r * cos(a)) + (0, r * sin(a), 0)]; ws += [tall * mix(.027, .006, u)] }
+  tube(ps, ws, 7, Stalk(1, id: id))
+  // brown scales and the little fists of its side leaves, all rolled inwards
+  for i in 3..38 { let p = ps[i]; let d = norm(ps[i + 1] - ps[i - 1]); let out = norm(cross(d, across)); let s = (i < 10 ? .030 : .046) * tall * mix(1, .35, max(i - 10, 0) / 28.0)
+    for side in [-1, 1] { let q = p + across * (side * ws[i] * .8); let tip = q + across * (side * s) + out * (s * -.9) + d * (.5 * s); let n = norm(across * side + (0, .5, 0)); let k = i / 40.0
+      tri(q - d * (.35 * s), tip, q + d * (.35 * s), n, n, n, (0, k, 0), (0, 1, 0), (0, k, 0), Fern(id: id)) } }
+}
+thing frond(foot, to: vec3, arch, wide: float, id: int, fine: int = 18) {        // from its foot to its tip, with an arch
+  var ps: [vec3] = []; var ws: [float] = []; let n = fine; let long = len(to - foot)
+  for i in 0..=n { let u = i / float(n); ps += [mix(foot, to, u) + (0, arch * sin(180° * pow(u, .8)), 0)]; ws += [long * mix(.012, .002, u)] }
+  tube(ps, ws, 5, Stalk(1, id: id)); let part = Fern(id: id)
+  for i in 2..n { for half_ in 0..2 { let u = (i + .5 * half_) / n; let p = mix(ps[i], ps[min(i + 1, n)], .5 * half_); let d = norm(ps[min(i + 1, n)] - ps[i - 1]); let across = norm(cross((0, 1, 0), d)); let up = cross(d, across); let size = wide * pow(sin(180° * clamp(.12 + .88 * u, 0, 1)), .75) * (1 - .25 * u)
+    for side in [-1, 1] { let w = norm(across * side + d * .32 - up * .22); let along = norm(cross(up, w)); var a = p
+      for j in 0..7 { let k0 = j / 7.0; let k1 = (j + 1) / 7.0; let lobe = size * .19 * (1 - k0 * .85); let q0 = p + w * (size * k0) - up * (size * .30 * k0 * k0); let q1 = p + w * (size * k1) - up * (size * .30 * k1 * k1)
+        for s in [-1, 1] { let tip = mix(q0, q1, .75) + along * (s * lobe); tri(q0, tip, q1, up, up, up, (k0, u, 0), (k0, 1, 0), (k1, u, 0), part) } } } } }
+}
+
+// ---- grass, as thick as trunks: a blade that bends, with a rib. Dark, against the light
+material Blade 109 { haze = .999; ink = grass; traits = [.lifts, .local]; nib = 8; length = 12; gap = 0; outline = .5
+  paint = air_small(abs(spot.local.x) < .12 ? small_light(crop.half, leaf.half, leaf.shade, .5, 0) : small_light(grass.lit, leaf.half, leaf.shade, .15 + .7 * spot.local.y, 0), spot.p) }
+thing moss_blade(foot: vec3, tall, wide, lean, way: float, id: int) {
+  let b = (cos(way), 0, sin(way)); let across = (-b.z, 0, b.x); var ps: [vec3] = []; var ms: [vec3] = []
+  for i in 0..=12 { let u = i / 12.0; let c = foot + (0, tall * (u - .35 * lean * u * u * u), 0) + b * (tall * lean * u * u); let w = wide * (1 - pow(u, 2.2)) * .5 + .002
+    for s in [-1, 0, 1] { ps += [c + across * (s * w) + b * (s == 0 ? -.35 * w : 0)]; ms += [(s, u, 0)] } }
+  mesh(2, ps, Blade(grain: .y, id: id), ms)
+}
+
+// ---- small flowers. White stars with red-spotted petals, and gentians that open when the sun is there
+material Petal 110 (sort: int) { haze = .999; ink = foam; traits = [.lifts, .local, .noedge]; nib = 5; length = 7; gap = 0; paint = petal_colour(sort) }
+fn petal_colour(sort: int) -> colour { let l = spot.local
+  if sort == 0 { return air_small(abs(l.x) < .2 && (l.y * 9) % 1 < .4 && l.y > .25 && l.y < .7 ? red.lit : l.y < .22 ? crop.lit : small_light(foam.lit, mix(foam.lit, foam.half, .5), foam.half, .8, 0), spot.p) }
+  let blue = rgb(.16, .24, .92); return air_small(l.y < .3 ? mix(blue, foam.lit, .55) : small_light(mix(blue, sky[3], .25) * 1.1, blue * .9, blue * .6, .7, 0), spot.p) }
+thing flower(foot: vec3, tall, r: float, sort: int, open: float, id: int) {
+  let way = 360° * rnd(id, 1, 261); let sway = .03 * sin(1.3 * t + id); let b = (cos(way), 0, sin(way)); var ps: [vec3] = []; var ws: [float] = []; if !seen(foot + (0, tall / 2, 0), tall) { return }
+  for i in 0..=6 { let u = i / 6.0; ps += [foot + (0, tall * u, 0) + b * (tall * (.14 + sway) * u * u)]; ws += [r * mix(.10, .06, u)] }
+  tube(ps, ws, 5, Stalk(sort == 0 ? 2 : 1, id: id)); let c = ps[6]; let up = norm((.35 * b.x, 1, .35 * b.z)); let side = norm(cross(up, (0, .1, 1))); let front = cross(side, up)
+  for k in 0..5 { let a = 72° * k; let out = side * cos(a) + front * sin(a); let across = cross(up, out); var qs: [vec3] = []; var ms: [vec3] = []
+    for i in 0..=5 { let u = i / 5.0; let w = r * .34 * sin(180° * pow(clamp(u * .94 + .05, 0, 1), .8)); let q = c + out * (r * u * open + r * .06) + up * (r * u * (1.25 * (1 - open)) + r * .22 * u * (1 - u))
+      for s in [-1, 0, 1] { qs += [q + across * (s * w)+ up * (s == 0 ? -.05 * r : 0)]; ms += [(s, u, 0)] } }
+    mesh(2, qs, Petal(sort, grain: .y, id: id + k), ms) }
+  if sort == 0 { for k in 0..7 { let a = 51.4° * k; line(c, c + (side * cos(a) + front * sin(a)) * (.32 * r) + up * (.42 * r), .035 * r, crop.lit, Pen(min: .8, most: 5)); } lump(c + up * (.1 * r), .15 * r, Stalk(1, id: id + 1), around: 8, down: 6) }
+  for k in 0..2 { let u = .3 + .25 * k; let q = mix(foot, c, u); let out = (cos(way + 180° * k), .5, sin(way + 180° * k)); moss_blade(q, r * .9, r * .22, .8, way + 180° * k, id + 9) }
+}
+
+// ---- a cone, needles, a feather, mushrooms, roots
+material Scale 111 { haze = .999; ink = wood; traits = [.lifts, .local]; nib = 7; length = 6; gap = 0; outline = .7
+  paint = air_small(spot.local.y > .8 ? small_light(mix(wood.lit, crop.lit, .5), mix(wood.lit, crop.half, .3), wood.lit, 1, 0) : small_light(wood.lit, mix(wood.lit, wood.half, .6), wood.half, .25 + .8 * spot.local.y, 0), spot.p) }
+thing cone(p, axis: vec3, long: float, id: int) {
+  let up = norm(axis); let side = norm(cross(up, (0, .2, 1))); let front = cross(side, up)
+  for i in 0..76 { let u = (i + 1) / 78.0; let a = 137.5° * i; let out = side * cos(a) + front * sin(a); let across = cross(up, out); let r = long * .30 * pow(sin(180° * clamp(.10 + .84 * u, 0, 1)), .7); let c = p + up * (long * u); let s = long * .17 * (1.1 - .45 * u); let root = c + out * (r * .30)
+    let tip = c + out * (r + .25 * s) + up * (s * .55); let n = norm(out + up * .3); let low = tip - up * (.16 * s); let w = across * (s * .52)
+    tri(root - w * .6, tip - w * .55, tip + w * .55, n, n, n, (0, .1, 0), (0, .7, 0), (0, .7, 0), Scale(id: id + i)); tri(root - w * .6, tip + w * .55, root + w * .6, n, n, n, (0, .1, 0), (0, .7, 0), (0, .1, 0), Scale(id: id + i))
+    tri(tip - w * .55, tip + up * (.22 * s) + out * (.1 * s), tip + w * .55, n, n, n, (0, .8, 0), (0, 1, 0), (0, .8, 0), Scale(id: id + i)); let m = norm(out - up * .6); tri(tip - w * .55, low, tip + w * .55, m, m, m, (0, .4, 0), (0, .2, 0), (0, .4, 0), Scale(id: id + i)) }
+}
+material Plume 112 { haze = .999; ink = wall; traits = [.lifts, .local, .noedge]; nib = 6; length = 10; gap = 0; paint = plume_colour() }
+fn plume_colour() -> colour {                     // barred, grey-brown and white; the sky shines through its edge
+  let l = spot.local; let bar = (l.y * 9 + .8 * abs(l.x)) % 1 < .42; let c = bar ? small_light(mix(rock.lit, wood.lit, .5), mix(rock.half, wood.half, .5), mix(rock.half, wood.half, .5), .75, 0) : small_light(wall.lit, mix(wall.lit, wall.half, .5), wall.half, 1.1, 0)
+  return air_small(norm(spot.p - cam.o).y > .05 ? mix(c, sky[1], .30) : c, spot.p) }
+thing feather(from, to: vec3, arch, wide: float, id: int) {
+  var ps: [vec3] = []; var ws: [float] = []; let n = 26; let d = norm(to - from); let across = norm(cross((0, 1, 0), d)); let long = len(to - from)
+  for i in 0..=n { let u = i / float(n); ps += [mix(from, to, u) + (0, arch * sin(180° * u), 0)]; ws += [long * mix(.0085, .0012, u)] }
+  tube(ps, ws, 6, Stalk(4, id: id))
+  for side in [-1, 1] { var qs: [vec3] = []; var ms: [vec3] = []
+    for i in 3..=n { let u = i / float(n); let w = wide * (side > 0 ? 1 : .62) * pow(sin(180° * clamp(.06 + .92 * u, 0, 1)), .55); let torn = u * 13 % 1 < .16 && rnd(i, side + 2, 262) < .6 ? .62 : 1.0; let e = norm(ps[min(i + 1, n)] - ps[i - 1])
+      for k in 0..=3 { let v = k / 3.0; qs += [ps[i] + (across * (side * w * v) + e * (w * .55 * v)) * torn + (0, -.24 * w * v * v + .10 * w * v, 0)]; ms += [(side * v, u, 0)] } }
+    mesh(3, qs, Plume(grain: .x, id: id + side + 1), ms) }
+  for i in 0..14 { let p = ps[1 + i % 3]; let a = 360° * rnd(i, 1, 263); line(p, p + (across * cos(a) + (0, sin(a), 0)) * (.5 * wide) + d * (.3 * wide), .03, rgb(.80, .68, .78), Pen(min: .7, most: 4, taper: true)) }      // down
+}
+material Cap 113 { haze = .999; ink = roof; traits = [.lifts, .local, .soft]; nib = 8; length = 7; gap = 0; paint = cap_colour() }
+fn cap_colour() -> colour { let n = spot.n
+  if n.y < -.12 { return air_small((atan2(spot.local.z, spot.local.x) / 9° + 40) % 1 < .5 ? mix(wall.half, crop.half, .3) : mix(wall.shade, earth.half, .4), spot.p) }
+  let c = small_light(mix(roof.lit, crop.lit, .45), mix(roof.lit, roof.half, .6), roof.shade, .30 + .5 * n.y, 1); return air_small(in_ray(spot.p) ? mix(c, sun_colour, .2) : c, spot.p) }
+thing mushroom(p: vec3, s: float, lean, id: float) {
+  let k = int(id); let up = norm((lean, 1, .3 * lean)); var ps = [p - up * (.5 * s), p + up * (1.0 * s) + (.06 * s, 0, 0), p + up * (2.1 * s), p + up * (3.1 * s)]; tube(ps, [.34 * s, .25 * s, .21 * s, .24 * s], 12, Stalk(4, id: k))
+  revolve(p + up * (3.0 * s), [(.22 * s, .10 * s), (.9 * s, -.02 * s), (1.18 * s, -.10 * s), (1.22 * s, .02 * s), (1.08 * s, .34 * s), (.76 * s, .66 * s), (.38 * s, .84 * s), (.14 * s, .93 * s), (0, .95 * s)], Cap(id: k), sides: 30, axis: up)
+}
+thing root(ps: [vec3], r: float, id: int) { tube(ps, [r * mix(1, .55, i / float(ps.count - 1)) * (.85 + .3 * rnd(i, id, 264)) for i in 0..ps.count], 9, Stalk(3, id: id)) }
+fn bent(points: [vec3], fine: int) -> [vec3] {    // smooth, through all of them
+  var all: [vec3] = []; let last = points.count - 1
+  for i in 0..last { let a = points[max(i - 1, 0)]; let b = points[i]; let c = points[i + 1]; let d = points[min(i + 2, last)]
+    for k in 0..fine { let u = k / float(fine); all += [(b * 2 + (c - a) * u + (a * 2 - b * 5 + c * 4 - d) * (u * u) + (b * 3 - a - c * 3 + d) * (u * u * u)) * .5] } }
+  return all + [points[last]]
+}
+
+// ---- the twig the leaf hangs on: a branch that comes down from the left bank. When the leaf has gone it springs up
+let leaf_slips = leaf_lets_go + 1.02             // the last fibres of its stalk tear
+let twig_up = t > leaf_slips ? .34 * (1 - cos(360° * (t - leaf_slips) / 2.1) * exp(-(t - leaf_slips) / 2.0)) : t > leaf_lets_go ? .07 * sin(360° * (t - leaf_lets_go) / 1.4) * exp(-(t - leaf_lets_go) / 1.5) : 0.0
+let leaf_foot = { let l = leaf_pose(min(t, leaf_lets_go)); let side = norm(cross(l.way, l.face)); return leaf_point(l, 0, 1, .01) + (l.way * .30 + l.face * .10 + side * .05) * l.long }
+thing leaf_twig() {
+  let end = leaf_foot + (0, twig_up, 0); let way_ = bent([(-19, 262.5, 17), (-17, 267.5, 16), (-11.5, 279.6, 13.4), (-6.4, 280.4 + .4 * twig_up, 10.8), end + (-1.3, .75, 1.0), end + (-.1, .12, .05), end + (1.0, .25, -.9), end + (2.0, .95, -1.5)], 7)
+  tube(way_, [mix(.42, .055, pow(i / float(way_.count - 1), .7)) * (1 + .22 * (i % 7 == 0 ? 1 : 0)) for i in 0..way_.count], 9, Stalk(3, id: 1500))
+  let tip = way_[way_.count - 1]; lump(tip, .15, Stalk(2, id: 1501), squash: 1.5, around: 8, down: 7)
+  // the last fibres by which it hangs
+  if t > leaf_lets_go && t < leaf_slips { let l = leaf_now; let side = norm(cross(l.way, l.face)); line(end, leaf_point(l, 0, 1, .01) + (l.way * .30 + l.face * .10 + side * .05) * l.long, .035, mix(red.half, wood.half, .5), Pen(min: 1, most: 5)) }
+  // two leaves, still green, one of them eaten; buds
+  let a = way_[27]; let b = way_[33]; let sway = .05 * sin(1.7 * t + 1) + .25 * twig_up * cos(360° * (t - leaf_slips) / 2.1)
+  let w1 = norm((.55, .30 + sway, -.75)); leaf_band(Pose(a + (.9, .5, -1.2) - w1 * -0.0, w1, across_to(w1, (.2, .9, .3)), 2.6), green: .75, id: 13, rows: 54)
+  let w2 = norm((-.75, .42 + sway, -.45)); leaf_band(Pose(b + (-.3, .1, -.2), w2, across_to(w2, (.5, .8, -.2)), 2.1), green: 1, id: 14, rows: 54)
+  for k in [12, 18, 24, 30] { let p = way_[k]; lump(p + (.08, .14, 0), .13, Stalk(2, id: 1502 + k), squash: 1.4, around: 7, down: 6) }
+  // beads under it; they fall with the leaf
+  for i in 0..11 { let p = way_[17 + i * 2]; let r = .06 + .06 * rnd(i, 1, 265); let gone = t - leaf_slips - .11 * i; let q = p - (0, .16 + r, 0) - (0, gone > 0 ? 4.905 * gone * gone : 0, 0); if q.y > 262 { lump(q, r, Bead(mix(wood.half, sky[3], .4), id: 2200 + i), squash: 1.25, around: 12, down: 9) } }
+  // an ant walks along it
+  let s = 14 + .40 * t; let i = int(s); if t < 22 { let p = mix(way_[i], way_[i + 1], s - i) + (0, .20, 0); let d = norm(way_[i + 1] - way_[i]); for k in -1..=1 { lump(p + d * (.13 * k), k == 0 ? .05 : .075, Shell(0, id: 45 + k), around: 8, down: 6) }
+    for k in 0..6 { let side = k % 2 == 0 ? 1 : -1; line(p, p + d * (.12 * (div(k, 2) - 1) + .04 * sin(7 * t + 2 * k)) + (.13 * side, -.10, .08 * side), .016, wood.shade, Pen(min: .8, most: 3)) } }
+}
+
+// ---- threads of a spider, with beads
+thing bead_thread(a, b: vec3, sag: float, beads, seed: int) {
+  let shake_ = .02 * sin(t * 7 + seed) * (hypot(a.x, a.z - 2.4) < 9 ? 1 + 12 * abs(nod_after) : 1); var before = a
+  for i in 1..=14 { let u = i / 14.0; let p = mix(a, b, u) - (0, (sag + shake_) * 4 * u * (1 - u), 0); line(before, p, .012, mix(foam.lit, sky[1], .4), Pen(min: .8, most: 2)); before = p }
+  for i in 0..beads { let u = (i + .3 + .4 * rnd(i, seed, 266)) / beads; let r = .028 + .055 * pow(rnd(i, seed, 267), 2); lump(mix(a, b, u) - (0, (sag + shake_) * 4 * u * (1 - u) + .7 * r, 0), r, Bead(sky[3], id: 5000 + seed * 100 + i), squash: 1.15, around: 10, down: 8) }
+}
+// the web at z 10.6: hub at the left, its right half torn, there we go through
+let hub = (-1.55, 264.35, 10.6)
+fn web_point(a, r: float) -> vec3 = hub + (r * cos(a), r * sin(a) * .92, .16 * sin(2 * t + 3 * a) * r / 3)
+thing web() {
+  if t > 28.2 { return }
+  let spokes = 15; let from = 75°; let to = 300°                     // what lies between 300° and 75° is torn
+  for k in 0..spokes { let a = mix(from, to, k / (spokes - 1.0)); let long = 2.7 + 1.1 * rnd(k, 1, 268); let end = web_point(a, long); if end.y < brook_y(10.6) + .2 { continue }
+    line(hub, end, .012, mix(foam.lit, sky[1], .3), Pen(min: .8, most: 2)) }
+  for j in 1..13 { let r = .28 + .20 * j; for k in 0..spokes - 1 { if rnd(j, k, 269) < .07 { continue } let a = mix(from, to, k / (spokes - 1.0)); let b = mix(from, to, (k + 1) / (spokes - 1.0)); let p = web_point(a, r); let q = web_point(b, r); if min(p.y, q.y) < brook_y(10.6) + .4 { continue }
+    let m = (p + q) * .5 + (hub - (p + q) * .5) * .06; line(p, m, .010, mix(foam.lit, sky[1], .4), Pen(min: .7, most: 2)); line(m, q, .010, mix(foam.lit, sky[1], .4), Pen(min: .7, most: 2))
+    for i in 0..2 { let u = rnd(j * 20 + k, i, 270); lump(mix(p, q, u) - (0, .03, 0), .016 + .026 * rnd(j * 20 + k, i, 271), Bead(mix(sky[2], foam.half, .5), id: 6000 + j * 40 + 2 * k + i), around: 9, down: 7) } } }
+  // loose ends hang and wave
+  for i in 0..5 { let a = 345° + 18° * i; var p = web_point(a > 360° ? 75° : 300°, .8 + .45 * i); for k in 1..=5 { let q = p + (.10 * sin(1.8 * t + i + .6 * k), -.24, .10 * cos(1.4 * t + i + .5 * k)); line(p, q, .010, foam.half, Pen(min: .7, most: 2)); p = q } }
+}
+
+// ---- animals. A snail that draws in its horns when the drop falls; a beetle on a blade; skaters on the water
+material Shell 114 (sort: int) { haze = .999; ink = earth; traits = [.lifts, .local, .soft]; nib = 6; length = 8; gap = 0; outline = .6; paint = shell_colour(sort) }
+fn shell_colour(sort: int) -> colour { let l = spot.local
+  if sort == 0 { return spot.n.y > .5 && spot.luck > .1 ? wood.half : wood.shade }
+  if sort == 1 { let c = (l.y * 3.2) % 1 < .16 ? small_light(earth.half, earth.half, earth.shade, .4, 1) : small_light(mix(crop.lit, wall.lit, .4), mix(earth.lit, crop.half, .5), earth.half, .55, 1); return (l.x * 1 + 60) % .9 < .16 ? mix(c, wood.shade, .6) : c }
+  if sort == 2 { return small_light(mix(wall.lit, earth.lit, .5), mix(earth.half, wall.half, .4), earth.shade, .4, 1) }
+  let see = norm(spot.p - cam.o); let turn_ = abs(dot(see, spot.n)); if abs(l.x) < .035 { return leaf.shade * .7 }      // the beetle: metal, green to gold to violet as it bends away
+  return turn_ > .8 ? mix(leaf.lit, rgb(.3, 1, .5), .5) : turn_ > .55 ? mix(leaf.half, rgb(.1, .8, .5), .4) : turn_ > .3 ? mix(crop.lit, red.lit, .3) : mix(water.half, red.half, .5) }
+thing snail(p: vec3, way, s: float) {
+  let shy = smooth(6.7, 9.4, t); let creep = .012 * t + .004 * sin(t * .8)
+  place (p + (sin(way), 0, cos(way)) * creep, turn: way, size: s) {
+    var ps: [vec3] = []; var ms: [vec3] = []                          // the foot and the neck, one body along z
+    for i in 0..=16 { let u = i / 16.0; let z = -1.15 + 2.25 * u - .28 * shy * smooth(.6, 1, u); let w = .30 * pow(sin(180° * clamp(.05 + .93 * u, 0, 1)), .55) + .02 * sin(8 * u - 1.0 * t); let up = .10 + .30 * smooth(.50, .95, u) * (1 - .4 * shy)
+      for k in 0..=8 { let a = 180° * k / 8; ps += [(w * cos(a), (sin(a) * (.22 + .04 * u) + up * smooth(.5, .95, u)) * smooth(0, .12, u) * smooth(1.02, .93, u) + .01, z)]; ms += [(w * a, 2 * u, 0)] } }
+    mesh(8, ps, Shell(2, id: 50), ms)
+    // the shell: a tube that winds round and grows
+    var qs: [vec3] = []; var ws: [float] = []; for i in 0..=58 { let u = i / 58.0; let a = 360° * 2.8 * u + 200°; let grow = pow(u, 1.5); qs += [(.10 + .34 * (1 - grow), .66 + .46 * grow * sin(a) - .06 * u, -.22 - .48 * grow * cos(a))]; ws += [.05 + .34 * grow] }
+    tube(qs, ws, 14, Shell(1, id: 51))
+    for side in [-1, 1] { let long = .52 * (1 - .82 * shy) * (1 + .06 * sin(.3 * t + side)); let r = (.10 * side, .56 - .14 * shy, .96 - .26 * shy); let e = r + (.13 * side * long / .5 + .03 * sin(.25 * t + side), long, .16)
+      tube([r, mix(r, e, .5) + (0, .02, -.02), e], [.035, .026, .020], 6, Shell(2, id: 52)); lump(e, .042, Shell(0, id: 53), around: 8, down: 6); line(r + (0, -.10, .08), r + (.09 * side, -.16, .20 - .1 * shy), .03, earth.half, Pen(min: 1, most: 8)) }
+  }
+}
+thing beetle_at(p: vec3, up: vec3, s: float) {
+  let side = norm(cross(up, (0, 0, 1))); let out = cross(side, up); let a = p + out * (-.20 * s)
+  revolve(a - up * (.5 * s), [(0, -.02 * s), (.16 * s, .04 * s), (.27 * s, .26 * s), (.27 * s, .50 * s), (.21 * s, .66 * s), (.23 * s, .70 * s), (.19 * s, .88 * s), (.12 * s, .94 * s), (.10 * s, 1.03 * s), (0, 1.07 * s)], Shell(3, id: 55), sides: 20, axis: up)
+  for k in 0..6 { let u = -.18 + .20 * div(k, 2); let w = k % 2 == 0 ? 1 : -1; let q = a + up * (u * s); let knee = q + side * (.36 * s * w) + up * (.07 * s); line(q, knee, .045 * s, wood.shade, Pen(min: 1, most: 8)); line(knee, p + side * (.20 * s * w) + up * ((u - .10) * s), .03 * s, wood.shade, Pen(min: 1, most: 6)) }
+  for w in [-1, 1] { let q = a + up * (.52 * s); let m = q + up * (.18 * s) + side * (.16 * s * w); line(q, m, .022 * s, wood.shade, Pen(min: 1, most: 5)); line(m, m + up * (.10 * s + .03 * s * sin(3 * t + w)) + side * (.16 * s * w), .02 * s, wood.shade, Pen(min: 1, most: 5)) }
+}
+thing skater(c: vec2, seed: int) {                 // stands on six dents, rows a jerk now and then
+  let beat = t / 1.7 + .5 * seed; let n = floor(beat); let k = smooth(0, .35, beat - n); let a = 360° * rnd(int(n), seed, 272)
+  let at_n = c + (1.1 * (rnd(int(n), seed, 273) - .5), .9 * (rnd(int(n), seed, 274) - .5)); let next = c + (1.1 * (rnd(int(n) + 1, seed, 273) - .5), .9 * (rnd(int(n) + 1, seed, 274) - .5)); let q = mix(at_n, next, k); let d = norm(next - at_n + (.001, 0)); let p = (q.x, pool_y + .20, q.y); let f = (d.x, 0, d.y); let s = (-d.y, 0, d.x)
+  tube([p - f * .32, p, p + f * .30], [.02, .045, .025], 6, Shell(0, id: 58 + seed))
+  for i in 0..6 { let w = i % 2 == 0 ? 1 : -1; let u = div(i, 2) - 1; let foot = p + s * (.50 * w * (u == 0 ? 1.25 : .8)) + f * (.52 * u + (u == 0 ? .25 * sin(180° * k) : 0)) - (0, .19, 0); let knee = p + s * (.26 * w) + f * (.2 * u) + (0, .09, 0); line(p, knee, .018, wood.shade, Pen(min: .9, most: 3)); line(knee, foot, .014, wood.shade, Pen(min: .8, most: 3)); lump(foot, .055, Bead(sky[2], id: 2300 + i + 8 * seed), squash: .16, around: 9, down: 4) }
+}
+
+// ---- bubbles: they rise where the spring wells up, ride on the brook as half balls, and burst
+thing bubbles() {
+  if t < 27 { for i in 0..16 { let turn = t * (.32 + .2 * rnd(i, 1, 275)) + rnd(i, 2, 275); let n = int(floor(turn)); let k = turn - n; let p = (5.4 + 2.0 * (rnd(i, n, 276) - .5), pool_y + .01, 5.2 + 2.0 * (rnd(i, n, 277) - .5)); if k > .35 && k < .93 { lump(p, (.05 + .11 * rnd(i, n, 278)) * smooth(.35, .5, k), Bead(mix(water.half, sky[2], .5), id: 2400 + i), around: 14, down: 8) } } }
+  for i in 0..46 { let z0 = 12 + 50 * rnd(i, 1, 279); let life = 5 + 4 * rnd(i, 2, 279); let with_it = river_speed(z0); let turn = t / life + rnd(i, 3, 279); let n = floor(turn); let k = turn - n; let z = z0 + (k - .5) * life * with_it; if abs(z - cam.o.z) > 34 || z < cam.o.z + 1.5 || z < 10 { continue }
+    let x = river_x(z) + (rnd(i, int(n), 280) - .5) * (river_wide(z) - .9); let r = (.05 + .12 * pow(rnd(i, int(n), 281), 2)) * mix(.2, 1, scale_at(z)) * smooth(0, .1, k) * (k < .985 ? 1 : 0); if r > .004 { lump((x, brook_y(z) + brook_wave(x, z), z), r, Bead(mix(water.half, sky[1], .5), id: 2460 + i), around: 12, down: 7) } }
+}
+
+// ---- thin sheets of water that come over the banks into the brook
+struct Sheet { x, z, side, wide: float; seed: int }
+let sheets = [Sheet(-3.1, 13.6, -1, 1.5, 0), Sheet(5.2, 22.5, 1, 1.2, 1), Sheet(.6, 33.5, -1, .8, 2)]
+thing side_water() {
+  for s in sheets { if abs(s.z - cam.o.z) > 26 { continue }
+    var ps: [vec3] = []; var ms: [vec3] = []; let edge = river_x(s.z) + s.side * (river_wide(s.z) / 2 - .35)
+    for i in 0..=30 { let u = i / 30.0; let x = edge + s.side * (4.6 * (1 - u)) * mix(.4, 1, scale_at(s.z)); let w = s.wide * (.55 + .45 * u)
+      for k in 0..=6 { let v = k / 3.0 - 1; let z = s.z + v * w + .35 * sin(x * 1.3 + s.seed); let y = max(moss_y(x, z) + .05 - .10 * v * v + .10 * (1 - abs(v)), brook_y(z) + .03); ps += [(x, y, z)]; ms += [(v * w, 3.4 * u - 1.6 * t, 0)] } }
+    mesh(6, ps, Sheet_(grain: .y, id: 10 + s.seed), ms) }
+}
+material Sheet_ 115 { haze = .999; ink = water; traits = [.local, .lifts, .noedge, .nocrease]; nib = 6; length = 13; gap = 0; paint = sheet_colour() }
+fn sheet_colour() -> colour { let l = spot.local; let see = norm(spot.p - cam.o); let k = noise(l.x * 4 + 60, l.y * .7 + 200, 282) + .3 * spot.luck
+  let n = norm(spot.n + (.3 * spot.luck, 0, .3 * spot.luck)); return air_small(k > .74 ? foam.lit : k > .56 ? mix(foam.half, sky[1], .4) : mix(mix(leaf.shade, water.half, .4), seen_far(see - n * (2 * dot(see, n)), 0), .45), spot.p) }
+
+// ---- all that stands still
+thing moss_still() {
+  var points: [vec3] = []; var zz = -27.0
+  while zz < 105 { for c in columns_ { let x = river_x(max(zz, -15)) + c; points += [(x, moss_y(x, zz), zz)] } zz += zz < 36 ? .45 : .9 }
+  mesh(columns_.count - 1, points, Moss(id: 1), [])
+  moss_plants(); stones()
+  for g, i in goblets { goblet((g.x, g.y, g.z), g.w, 700 + i) }
+  for i in 0..60 { let z = -6 + 52 * rnd(i, 1, 283); let k = scale_at(z); let side = i & 1 == 0 ? -1 : 1; let x = river_x(z) + side * (river_wide(z) / 2 + .8 + 5 * rnd(i, 2, 283) * mix(.4, 1, k)); if wet(x, z) || clear_way(surface(x, z) + (0, k, 0)) < 1.4 { continue } goblet(surface(x, z), (.5 + .8 * rnd(i, 3, 283)) * mix(.16, 1, k), 720 + i) }
+  // ferns: heads at the bay's right shore and at the gate, fronds that lean over the canyon
+  for f, i in [(15.6, .9, 5.4, 200°), (17.6, 1.6, 4.2, 250°), (14.2, -.4, 3.2, 170°), (19.4, 3.4, 3.6, 230°), (7.6, 11.6, 4.8, 120°), (9.2, 12.6, 3.6, 60°), (-6.2, 9.4, 5.6, 20°), (-7.8, 8.0, 4.2, 330°), (-8.6, 4.6, 4.6, 40°)] { fiddle(surface(f.x, f.y) - (0, .3, 0), f.z, f.w, 2.1 - .1 * (i % 3), 740 + i) }
+  for i in 0..34 { let z = 16 + 27 * i / 33.0 + 1.2 * rnd(i, 1, 284); let k = scale_at(z); let side = i & 1 == 0 ? -1 : 1; let x = river_x(z) + side * (river_wide(z) / 2 + 2.2 + 2.0 * rnd(i, 2, 284)); let foot = surface(x, z); let up = 5.4 * mix(.35, 1, k) * (.8 + .5 * rnd(i, 3, 284)); let reach = (3.6 + 2.6 * rnd(i, 4, 284)) * mix(.55, 1, k)
+    let to = foot + (-side * reach, up * .62, 3.2 * (rnd(i, 5, 284) - .3)); let high = foot + (-side * reach * .5, up * 1.15, 0); if clear_pole(foot, high) < 1.7 || clear_pole(high, to) < 1.9 { continue } frond(foot - (0, .3, 0), to, up * .75, 1.7 * mix(.45, 1, k), 760 + i) }
+  // grass: trunks at both sides, their heads out of the picture
+  for i in 0..150 { let z = -10 + 70 * rnd(i, 1, 285); let k = mix(.12, 1, scale_at(z)); let side = i % 3 == 0 ? 1 : -1; if z > 42 { continue } let x = river_x(max(z, -15)) + side * (river_wide(max(z, -15)) / 2 + 1.6 + 9 * rnd(i, 2, 285) * k); if wet(x, z) { continue }
+    let foot = surface(x, z); let tall = (9 + 9 * rnd(i, 3, 285)) * k; let way = 360° * rnd(i, 4, 285); let lean = .12 + .35 * rnd(i, 5, 285); let top = foot + (cos(way) * tall * lean, tall * (1 - .35 * lean), sin(way) * tall * lean); let mid = foot + (cos(way) * tall * lean * .25, tall * .5, sin(way) * tall * lean * .25)
+    if min(clear_pole(foot, mid), clear_pole(mid, top)) < (z < 0 ? 4.2 : 2.0) { continue }
+    let q = mid - (-3, 265, .9); let d = q.x * .899 + q.z * .438; let a = q.x * .438 - q.z * .899; if d > 0 && a > -.62 * d && a < .60 * d && z < 16 { continue }          // the first picture stays free
+    moss_blade(foot - (0, .3, 0), tall, (.26 + .22 * rnd(i, 6, 285)) * k, lean, way, 800 + i) }
+  cone(surface(-6.4, 6.6) + (0, .55, 0), (.93, .10, -.35), 2.3, 960); cone(surface(5.4, 17.5) + (.4, .5, 0), (-.6, .55, .5), 2.0, 1040)
+  for i in 0..54 { let z = -4 + 40 * rnd(i, 1, 286); let k = mix(.2, 1, scale_at(z)); let side = i & 1 == 0 ? -1 : 1; let x = river_x(z) + side * (river_wide(z) / 2 + 4 * rnd(i, 2, 286) * k); if wet(x, z) || clear_way(surface(x, z)) < 1.8 { continue }
+    let a = 360° * rnd(i, 3, 286); let c = surface(x, z) + (0, .32 * k, 0); let d = (cos(a) * 1.25 * k, .22 * k * (rnd(i, 4, 286) - .3), sin(a) * 1.25 * k); let e = (cos(a + 11°) * 1.25 * k, .1 * k, sin(a + 11°) * 1.25 * k); tube([c - d, c + (0, .05, 0), c + d], [.045 * k, .05 * k, .02 * k], 5, Stalk(i % 4 == 0 ? 1 : 2, id: 1120 + i)); tube([c - d, c - d + e, c - d + e * 1.9], [.045 * k, .05 * k, .02 * k], 5, Stalk(i % 4 == 0 ? 1 : 2, id: 1180 + i)) }
+  for m, i in [(-4.1, 15.4, .92), (-5.4, 16.6, .66), (-4.9, 14.2, .46), (5.9, 25.6, .52), (6.6, 26.6, .36)] { mushroom(surface(m.x, m.y), m.z, .10 - .08 * i, 1240 + i) }
+  feather((-3.0, 263.4, 19.5), (7.4, 264.6, 18.0), 1.9, .95, 1250)
+  root(bent([(-7, 266, 24), (-3.4, 264.4, 23.4), (-1.0, 262.2, 24.6), (.2, 260.6, 25.4)], 6), .42, 1260); root(bent([(9.5, 267, 28), (6.8, 264.6, 27.4), (5.7, 262.0, 28.6), (5.2, 259.8, 29.4)], 6), .36, 1261); root(bent([(-9, 266, 25.5), (-4.6, 264.0, 26.2), (-2.4, 261.4, 27.8)], 6), .24, 1262)
+  // from z 45 on nearly real size: grass with flowers, alpine roses in groups, stones for marmots, larches on the shoulders
+  for i in 0..8800 { let z = 27 + 85 * pow(rnd(i, 1, 287), 1.1); let x = river_x(z) + (i & 1 == 0 ? -1 : 1) * (river_wide(z) / 2 + .15 + 27 * pow(rnd(i, 2, 287), 1.5)); let p = surface(x, z); let near = camera_near(x, z); let thick_ = noise(x / 3 + 60, z / 3 + 60, 297); if clear_way(p) < 1.3 || rnd(i, 3, 287) > .35 + thick_ { continue }
+    let tall = (.30 + .5 * rnd(i, 4, 287) * thick_) * mix(1, 1.5, smooth(75, 45, z)) * mix(1, 1.7, smooth(46, 28, z)); let sort = thick_ > .52 && rnd(i, 5, 287) < .55 ? 4.0 + floor(4 * noise(x / 6 + 60, z / 6 + 90, 298)) : 3.0
+    let part = Shoot(id: i & 4095); let blades = near < 9 ? 6 : 4
+    for k in 0..blades { let a = 360° * (k + rnd(i, k, 299)) / blades; let out = (cos(a), 0, sin(a)); let w = (-out.z, 0, out.x) * (.055 * tall + .012); let h = tall * (.7 + .5 * rnd(i, k, 300)); let tip = p + out * (.38 * h) + (0, h, 0); let n = norm(out * .4 + (0, 1, 0))
+      tri(p - w, tip, p + w, n, n, n, (3, 0, .5), (3, 1, .5), (3, 0, .5), part) }
+    if sort > 3.5 && near < 9 {                    // near by: six petals, a little cupped, and a yellow heart
+      let c = p + (.06, tall * 1.12, .04); let r = .05 + .035 * rnd(i, 6, 287)
+      for k in 0..6 { let a = 60° * k + 40° * rnd(i, 8, 287); let out = (cos(a), 0, sin(a)); let w = (-out.z, 0, out.x) * (.30 * r); let n = norm((0, 1, 0) - out * .4); let m = c + out * (.55 * r) + (0, .25 * r, 0); let e = c + out * r + (0, .32 * r, 0)
+        tri(c, m - w, m + w, n, n, n, (sort, .6, .5), (sort, 1, .5), (sort, 1, .5), part); tri(m - w, e, m + w, n, n, n, (sort, 1, .5), (sort, 1, .6), (sort, 1, .5), part) }
+      lump(c + (0, .12 * r, 0), .24 * r, Bead(rgb(1, .80, .25), id: 2700 + i % 200), squash: .6, around: 5, down: 3); continue }
+    if sort > 3.5 { let c = p + (.06, tall * 1.12, .04); let r = .055 + .05 * rnd(i, 6, 287); let u = (0, 1, 0); tri(c + (r, 0, 0), c + (-.5 * r, .02, .87 * r), c + (-.5 * r, .02, -.87 * r), u, u, u, (sort, 1, .5), (sort, 1, .5), (sort, 1, .5), part); tri(c + (-r, .01, 0), c + (.5 * r, .03, .87 * r), c + (.5 * r, .03, -.87 * r), u, u, u, (sort, 1, .4), (sort, 1, .4), (sort, 1, .4), part) } }
+  for i in 0..120 { let z = 34 + 74 * rnd(i, 1, 301); let x = river_x(z) + (i & 1 == 0 ? -1 : 1) * (river_wide(z) / 2 + 1.2 + 24 * rnd(i, 2, 301)); let c = surface(x, z); if clear_way(c) < (z < 56 ? 5.5 : 3.4) || noise(x / 9 + 60, z / 9 + 60, 302) < .42 { continue }
+    for k in 0..5 { let a = 360° * rnd(i, k, 303); let r = (.28 + .55 * rnd(i, k, 304) * rnd(i, k, 305)) * (i < 60 ? 1 : .7); let q = surface(x + 1.5 * cos(a) * rnd(i, k, 306), z + 1.5 * sin(a) * rnd(i, k, 306)); lump(q + (0, r * .4, 0), r, Heath(id: 8 * i + k), squash: .8, rough: .55, seed: 8 * i + k, around: 12, down: 9) } }
+  for i in 0..40 { let z = 54 + 54 * rnd(i, 1, 307); let x = river_x(z) + (i & 1 == 0 ? -1 : 1) * (river_wide(z) / 2 + .3 + 20 * pow(rnd(i, 2, 307), 1.4)); let r = .22 + 1.0 * pow(rnd(i, 3, 307), 3); let c = surface(x, z) + (0, .1 * r, 0); if clear_way(c) < 2.4 + r { continue } lump(c, r, Pebble(id: 940 + i), squash: .7, rough: .4, seed: i, around: 13, down: 9) }
+  for i in 0..34 { let z = 58 + 60 * rnd(i, 1, 308); let side = i % 3 == 0 ? -1 : 1; let x = river_x(min(z, 110)) + side * (19 + 34 * rnd(i, 2, 308)); let y = height(x, z); if camera_near(x, z) < 12 { continue } larch((x, y - .2, z), 6 + 7 * rnd(i, 3, 308), i) }
+}
+thing larch(foot: vec3, tall: float, id: int) {   // light, feathery, with gaps: branches in rows that droop and rise at the tips
+  tube([foot, foot + (.02 * tall, .5 * tall, 0), foot + (0, tall, 0)], [.022 * tall, .014 * tall, .003 * tall], 5, Stalk(3, id: 1560 + id)); let part = Heath(id: 600 + id)
+  for i in 0..13 { let u = .20 + .76 * i / 12.0; let r = tall * .21 * pow(1 - u, .75) + .1; let n = 7
+    for k in 0..n { let a = 360° * (k + .5 * (i % 2) + .5 * rnd(id, 16 * i + k, 309)) / n; let out = (cos(a), 0, sin(a)); let w = (-out.z, 0, out.x) * (.30 * r); let c = foot + (0, tall * u, 0); let long = r * (.7 + .5 * rnd(id, 16 * i + k, 310)); let mid = c + out * (long * .6) - (0, .16 * long, 0); let tip = c + out * long - (0, .08 * long, 0); let up = norm(out * .5 + (0, 1, 0))
+      tri(c, mid - w, mid + w, up, up, up, c, mid, mid, part); tri(mid - w, tip, mid + w, up, up, up, mid, tip, mid, part); let low = mid - (0, .30 * long, 0); tri(mid - w, low, mid + w, out, out, out, mid, low, mid, part) } }
+}
+material Heath 116 { haze = .999; ink = leaf; traits = [.soft, .lifts]; nib = 7; length = 4; gap = 0; paint = spot.id < 600 && noise(spot.p.x * 6 + 60, spot.p.z * 6 + spot.p.y * 5 + 60, 288) + .3 * spot.luck > .72 && spot.n.y > 0 ? small_light(mix(red.lit, foam.lit, .35), mix(red.lit, foam.half, .3), red.half, .8, 0) : small_light(leaf.lit, leaf.half, leaf.shade, .3 + .3 * spot.n.y, 0) }
+
+// ---- all that moves
+thing moss_now() {
+  for s in setae { seta(s) }
+  if t < 27 { leaf_twig(); snail((3.05, 263.10, .55), 285°, .62); for q, i in [(12.4, 4.6), (8.6, 7.2)] { skater(q, i) }
+    bead_thread((3.0 + .4, 265.6, 1.2), (6.3, 263.4, -.7), .35, 13, 1); bead_thread((3.7, 265.0, .6), (6.0, 263.0, -1.0), .30, 9, 2) }
+  web(); bubbles(); side_water()
+  let wake = smooth(20, 26, t)
+  for f, i in [(5.0, 263.0, .2, 1.4), (-3.9, 0, 12.2, 1.7), (-4.4, 0, 12.9, 1.3), (4.9, 0, 14.4, 1.6), (5.3, 0, 15.2, 1.2), (-2.6, 0, 20.6, 1.1), (-3.2, 0, 21.4, .9), (6.4, 0, 21.0, 1.0), (17.0, 0, 5.4, 1.9), (18.4, 0, 6.6, 1.5)] {
+    let sort = i % 3 == 1 ? 1 : 0; let p = f.y > 0 ? (f.x, f.y, f.z) : surface(f.x, f.z); if clear_way(p + (0, f.w, 0)) > 1.3 { flower(p - (0, .2, 0), f.w, .42 * mix(.4, 1, scale_at(f.z)), sort, sort == 1 ? .50 : .92, 1300 + 12 * i) } }
+  if t < 30 { let foot = surface(-3.7, 11.4); let top = foot + (.5, 5.6, .4); moss_blade(foot, 6.0, .34, .14, 40°, 990); beetle_at(foot + (.17, 3.1, .10), norm((.12, 1, .05)), .55) }
+}

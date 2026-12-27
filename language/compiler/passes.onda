@@ -1,0 +1,329 @@
+// passes.onda: what changes at the top while something else looks at it, and what the points of a pass may
+// share. Only for system files: a film has no var at the top.
+use system
+
+fn check_changes() {
+  changes_kept = [[] for d in decls]
+  changes_known = [false for d in decls]
+  for l in later { if !check_later(l) { return } }
+  for w in walks { check_walk(w) }
+  for d in all_of(.top_let) { check_reads_no_var(d) }
+  for d in all_of(.function) { if nodes[node_of(d)].sign == .pass { check_pass(d) } }
+}
+
+// ======== what a function changes at the top, through others, too ========
+
+struct Change {
+  what, node, by: int             // in decls: the var, and the function that changes it at node
+  at_once: bool                   // false: only the points of a pass do it, which look at a copy
+}
+var changes_kept: [[Change]] = []                 // for each function, once it was asked for
+var changes_known: [bool] = []
+
+fn changes_of(d: int) -> [Change] {
+  if changes_known[d] { return changes_kept[d] }
+  var all: [Change] = []
+  add_changes(&all, d)
+  for u in uses_from(decls[d].piece) { add_changes(&all, u.decl) }
+  changes_kept[d] = all; changes_known[d] = true
+  return all
+}
+fn add_changes(var all: [Change], d: int) {
+  if decls[d].kind != .function { return }
+  for q in every_piece(decls[d].piece) {
+    for r in pieces[q].changes { add_change(&all, Change(r.what, r.node, d, true)) }
+    for r in pieces[q].meets { add_change(&all, Change(r.what, r.node, d, false)) }
+  }
+  for p in kids_of(node_of(d)) {
+    if nodes[p].kind == .part { add_change(&all, Change(nodes[nodes[p].a].decl, p, d, false)) }
+  }
+}
+fn add_change(var all: [Change], new: Change) {
+  for c in all { if c.what == new.what && c.at_once == new.at_once { return } }
+  all += [new]
+}
+// C may change an extern var whenever it runs, and nobody here sees it. An extern fn that these reach, if
+// what is such a var; else 0.
+fn may_change_in_c(calls: [int], what: int) -> int {
+  if nodes[node_of(what)].mark != .extern_ || stays_in_c(what) { return 0 }
+  for d in all_behind(calls) {
+    if belongs_to_c(d) { return d }
+    for u in uses_from(decls[d].piece) { if belongs_to_c(u.decl) { return u.decl } }
+  }
+  return 0
+}
+fn belongs_to_c(d: int) -> bool = decls[d].kind == .function && nodes[node_of(d)].mark in [.extern_, .given]
+fn change_by(calls: [int], what: int, at_once: bool) -> Change {       // by: 0 if none of them changes it
+  for d in all_behind(calls) {
+    for c in changes_of(d) { if c.what == what && c.at_once == at_once { return c } }
+  }
+  return Change(what, 0, 0, at_once)
+}
+
+// ---- a list that is looked at while functions run ----
+fn check_later(l: Later) -> bool {
+  for e in l.seen { for v in tops_in([e]) {
+    let c = change_by(l.calls, v.top, true); let p = change_by(l.calls, v.top, false)
+    let first = c.by > 0 ? c : p; let shown = shown_place(v.node, "it")
+    let calls_c = nodes[l.node].kind == .call && l.calls[0] == nodes[l.node].decl && belongs_to_c(l.calls[0])
+    let in_c = first.by == 0 && !calls_c ? may_change_in_c(l.calls, v.top) : 0       // C itself knows
+    if first.by + in_c == 0 || is_copied(v) { continue }
+    if in_c > 0 {
+      let var_ = name_of(decls[v.top].word); let extern_let = "{spelled_as(.extern_)} {spelled_as(.let_)}"
+      tell_node(l.node, "while {shown} is in use here{left_out(l.node, e)}, {name_of(decls[in_c].word)} may \
+        change it: both are C's. Copy it first: {spelled_as(.let_)} c = {shown}. \
+        Or, if {var_} stays as it is: {extern_let} {var_}")
+      return false
+    }
+    if c.by == 0 && !l.whole { nodes[e].copy = true; continue }        // it is lent as it was before the pass
+    tell_node(l.node,
+      "while {shown} is in use here{left_out(l.node, e)}, {name_of(decls[first.by].word)} changes it \
+        ({where_is(first.node)}). Copy it first: {spelled_as(.let_)} c = {shown}")
+    return false
+  } }
+  for v in tops_in(l.changed) {
+    if !uses_top(l.calls, v.top) { continue }
+    let names = join([name_of(decls[d].word) for d in all_behind(l.calls)], ", ")
+    tell_node(l.node, "{shown_place(v.node, "it")} is handed over to be changed, \
+      and {names} uses {name_of(decls[v.top].word)} at the top, too. Let one of the two do it")
+    return false
+  }
+  return true
+}
+fn uses_top(calls: [int], what: int) -> bool {
+  for d in all_behind(calls) {
+    if uses(d, what) || change_by([d], what, true).by > 0 || change_by([d], what, false).by > 0 {
+      return true
+    }
+  }
+  return false
+}
+fn left_out(call, e: int) -> text {               // is e what a parameter is, because the call leaves it out?
+  if nodes[call].kind != .call || nodes[call].means != .top { return "" }
+  for p in kids_of(decls[nodes[call].decl].node) {
+    if nodes[p].b == e { return " (it is {name_of(nodes[p].word)}, which is left out)" }
+  }
+  return ""
+}
+fn check_walk(w: Walk) {                          // for x in list: the body calls what changes the list
+  for v in lent(w.over) {
+    if v.top == 0 { continue }
+    if may_change_in_c(called[w.from..w.to], v.top) > 0 && !is_copied(v) { nodes[w.node].copy = true }
+    for d in all_behind(called[w.from..w.to]) {
+      for c in changes_of(d) { if c.what == v.top && !is_copied(v) { nodes[w.node].copy = true } }
+    }
+  }
+}
+
+// ---- a function that is handed over to a pass: all points call it at the same time ----
+fn check_handed(d: int, h: Handed) -> bool {
+  let name = name_of(decls[h.decl].word); let pass_ = name_of(decls[d].word)
+  let inner = pass_in(h.decl)
+  if inner > 0 {
+    tell_node(h.node, "{name} starts the pass {name_of(decls[inner].word)}, and {all_at_once(pass_)}")
+    return false
+  }
+  for c in changes_of(h.decl) {
+    if !c.at_once && !uses(d, c.what) { continue }
+    tell_node(h.node,
+      "{name} changes {name_of(decls[c.what].word)} ({where_is(c.node)}), and {all_at_once(pass_)}. \
+        What is handed over to a pass only works something out and gives it back")
+    return false
+  }
+  for c in changes_of(d) {
+    if !uses(h.decl, c.what) { continue }
+    tell_node(h.node, "{name} reads {name_of(decls[c.what].word)}, and the points of the pass {pass_} change \
+      it: what it finds depends on who came first. \
+      Hand over the list instead: it is then what it was before the pass")
+    return false
+  }
+  return true
+}
+fn all_at_once(pass_: text) -> text =
+  "the points of the pass {pass_} are worked out at the same time, on all cores"
+fn is_pass(d: int) -> bool = decls[d].kind == .function && nodes[node_of(d)].sign == .pass
+fn pass_in(d: int) -> int {                       // one that d starts, also through others; 0: none
+  for u in uses_from(decls[d].piece) { if is_pass(u.decl) { return u.decl } }
+  return 0
+}
+fn check_reads_no_var(d: int) {
+  let name = name_of(decls[d].word)
+  for u in uses_from(decls[d].piece) {
+    if decls[u.decl].kind != .top_var { continue }
+    var direct = false
+    for q in every_piece(decls[d].piece) { for c in pieces[q].calls { direct = direct || c.what == u.decl } }
+    let through = direct ? "" : ", which it reads through a function,"
+    let later_ = stays_in_c(u.decl) ? "may not be there yet" : "changes later"
+    tell_node(direct ? u.node : node_of(d), "{name} is worked out once, when the program starts, \
+      and {name_of(decls[u.decl].word)}{through} {later_}. Make it a function: \
+      {spelled_as(.fn_)} {name}() {spelled_as(.evenly)} ... {spelled_as(.becomes)} ...")
+    return
+  }
+}
+
+// ======== what the points of a pass share ========
+
+enum How { reads, changes, meets, goes }
+struct Deed {                                     // what a body does with a var of the top or its own name
+  local, top: int = 0                             // which one: in locals or in decls
+  how: How = .reads
+  field: int = 0                                  // the word of the first field on the way; 0: there is none
+  whole: bool = false                             // nothing at all stands on the way
+  sign: Word = .no_word                           // of .meets: largest, smallest or sum
+  into, which: int = 0                            // of .goes: the function, and the node of its parameter
+  node: int = 0
+}
+var deeds: [Deed] = []                            // of the body that is being looked through
+
+fn deeds_of(d: int) -> [Deed] {                   // of one function by itself
+  let n = node_of(d)
+  deeds = []
+  note_deeds(nodes[n].b)
+  for p in kids_of(n) { note_deeds(nodes[p].b) }
+  return deeds
+}
+fn note_deeds(n: int) {
+  let d = nodes[n]; let k = d.kind
+  if n == 0 { return }
+  if k in [.name, .field, .place] { note_place(n, Deed(how: .reads)); return }
+  if k == .set { note_place(d.a, Deed(how: .changes)); note_deeds(d.b); return }
+  if k == .call { note_deeds_of_call(n, d); return }
+  note_deeds(d.a); note_deeds(d.b); note_deeds(d.c)
+  for e in kids_of(n) { note_deeds(e) }
+}
+fn note_deeds_of_call(n: int, d: Node) {
+  let to = d.means == .top && decls[d.decl].kind == .function ? d.decl : 0
+  for e in kids_of(n) {
+    let b = nodes[e].b; let is_lent = nodes[b].kind == .lend; let place = is_lent ? nodes[b].a : b
+    if d.means == .always && is_lent { note_place(place, Deed(how: .meets, sign: d.sign)) }
+    else if to > 0 && nodes[place].kind in [.name, .field, .place] {
+      note_place(place, Deed(how: .goes, into: to, which: param(to, nodes[e].which)))
+    } else {
+      note_deeds(place)
+    }
+  }
+}
+fn note_place(n: int, as_what: Deed) {
+  var k = n; var field = 0; var new = as_what
+  if nodes[n].kind == .field && nodes[n].sign == .count { note_places_on_the_way(n); return }  // it stays
+  while nodes[k].kind in [.field, .place] {
+    field = nodes[k].kind == .field ? nodes[k].word : 0; k = nodes[k].a
+  }
+  note_places_on_the_way(n)
+  if nodes[k].kind != .name { note_deeds(k); return }
+  new.node = n; new.field = field; new.whole = k == n
+  if nodes[k].means == .local { new.local = nodes[k].decl }
+  else if nodes[k].means == .top && decls[nodes[k].decl].kind == .top_var { new.top = nodes[k].decl }
+  else { return }
+  deeds += [new]
+}
+fn note_places_on_the_way(n: int) {               // the numbers in [ ]
+  var k = n
+  while nodes[k].kind in [.field, .place] {
+    if nodes[k].kind == .place { note_deeds(nodes[k].b) }
+    k = nodes[k].a
+  }
+}
+
+struct Doer { decl: int; deeds: [Deed] }          // a function of the pass, and what it does by itself
+// what d does with one name, through others, too
+fn gather(doers: [Doer], d, local, top: int, way: [int]) -> [Deed] {
+  var all: [Deed] = []
+  for doer in doers {
+    if doer.decl != d { continue }
+    for x in doer.deeds {
+      if x.local != local || x.top != top { continue }
+      if x.how != .goes { all += [x]; continue }
+      for y in deeds_with(doers, x.into, x.which, way) {
+        all += [Deed(how: y.how, field: x.whole ? y.field : x.field, sign: y.sign, node: y.node)]
+      }
+    }
+  }
+  return all
+}
+fn deeds_with(doers: [Doer], d, p: int, way: [int]) -> [Deed] {        // what d does with its parameter p
+  if p in way { return [] }
+  if nodes[node_of(d)].b == 0 { return [Deed(how: nodes[p].mark == .var_ ? .changes : .reads, node: p)] }
+  return gather(doers, d, nodes[p].decl, 0, way + [p])
+}
+
+fn check_pass(d: int) {
+  let n = node_of(d); var doers = [Doer(d, deeds_of(d))]; var tops: [int] = []
+  for p in kids_of(n) { if nodes[p].kind == .part && !check_part_size(p) { return } }
+  for u in uses_from(decls[d].piece) {
+    if !is_pass(u.decl) { continue }
+    tell_node(u.node, "{all_at_once(name_of(nodes[n].word))} already, \
+      so none of them can start the pass {name_of(decls[u.decl].word)}")
+    return
+  }
+  for h in behind_pass(d) { if !check_handed(d, h) { return } }
+  for u in uses_from(decls[d].piece) {
+    if decls[u.decl].kind == .function { doers += [Doer(u.decl, deeds_of(u.decl))] }
+  }
+  for x in doers { for y in x.deeds { if y.top > 0 && !(y.top in tops) { tops += [y.top] } } }
+  for top in tops {
+    var all: [Deed] = []
+    for x in doers { all += gather(doers, x.decl, 0, top, []) }
+    if !check_shared(n, top, all) { return }
+  }
+  if nodes[nodes[n].c].sign == .chip {
+    for p in kids_of(n) { if nodes[p].kind == .param && !goes_to_chip(p) { return } }
+    let all = new_piece()
+    pieces[all].inner = [decls[d].piece]
+    for h in behind_pass(d) { pieces[all].calls += [Read(h.decl, h.node)] }
+    decls[d].on_chip = true
+    check_chip(all, "the pass {name_of(nodes[n].word)}")
+  }
+}
+fn goes_to_chip(p: int) -> bool {                 // a value that is handed over to a pass there
+  let t = nodes[p].type; let f = form_of(t)
+  if f == .function || is_simple(t) || is_listed(t) && is_simple(types[t].of) { return true }
+  tell_node(p,
+    "{name_of(nodes[p].word)} goes to the graphics chip, and only numbers, places, colours, \
+      structs of these and lists of them go there, not {a_type(t)}")
+  return false
+}
+fn check_part_size(p: int) -> bool {
+  for u in uses_from(nodes[p].piece) {
+    if decls[u.decl].kind != .function || changes_of(u.decl).count == 0 { continue }
+    tell_node(p, "the size of a part is only worked out, and {name_of(decls[u.decl].word)} changes something")
+    return false
+  }
+  return true
+}
+fn check_shared(pass, top: int, all: [Deed]) -> bool {  // what all points do with one var of the top
+  let name = name_of(nodes[pass].word); let list = name_of(decls[top].word)
+  for p in kids_of(pass) {
+    if nodes[p].kind != .part || nodes[nodes[p].a].decl != top || all.count == 0 { continue }
+    tell_node(all[0].node,
+      "every point of the pass {name} has its own part of {list} ({name_of(nodes[p].word)}), \
+        so none may use the whole list")
+    return false
+  }
+  for x in all {
+    if x.how != .changes { continue }
+    let place = shown_deed(list, x)
+    tell_node(x.node, "the points of the pass {name} are worked out at the same time, so none may \
+      change {place}. Give the value back ({spelled_as(.evenly)} {spelled_as(.float)}), \
+      let points meet with {spelled_as(.largest)}, {spelled_as(.smallest)} or {spelled_as(.sum)}, \
+      or give each a part of its own: {spelled_as(.var_)} part: {place} {spelled_as(.by)} 64")
+    return false
+  }
+  for x in all { for y in all {
+    if x.how != .meets || x.field != y.field && x.field != 0 && y.field != 0 { continue }
+    if y.how == .meets && y.sign != x.sign {
+      tell_node(y.node, "the points of the pass {name} meet in {list} with {spelled_as(x.sign)} and with \
+        {spelled_as(y.sign)}, and then it matters who comes first. \
+        One list takes one of them in a pass")
+      return false
+    }
+    if y.how == .reads {
+      tell_node(y.node,
+        "the points of the pass {name} meet in {shown_deed(list, x)}, so none can read it: \
+          what stands there depends on who came first. Read it after the pass")
+      return false
+    }
+  } }
+  return true
+}
+fn shown_deed(list: text, x: Deed) -> text = x.field > 0 ? "{list}.{name_of(x.field)}" : list

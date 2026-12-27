@@ -1,0 +1,329 @@
+// compare.onda: onda compare: the film as it is now beside an earlier version: what is different, and where.
+//
+// A point is different if one of its bytes is. No allowance is needed: a program draws the same bytes every
+// time, with both engines, and a change to the film leaves alone what it does not touch (measured: ENGINE.md
+// section 7, "Before and now").
+use system
+
+// ---- the two versions
+fn joined_names(names: [text]) -> text {
+  let most = 6; let some = join(names[0..min(names.count, most)], ", ")
+  return names.count > most ? "{some} and {names.count - most} more" : some
+}
+fn tell_before(e: Earlier, folder: text) {
+  let is_other = folder != ""
+  let what = is_other ? folder : e.is_kept ? "{e.made}, marked with --keep" : e.made
+  let files = e.changed.count == 0 ? "no file of the film" : joined_names(e.changed)
+  let onda = e.is_onda_changed ? ", and Onda itself, which may show, too" : ""
+  let since = is_other ? "different there" : "since then changed"
+  let known = e.is_known ? ", {since}: {files}{onda}" : ""
+  say("before: {what}{known}")
+}
+// Builds the film in another folder: by this command, started there.
+fn build_there(folder: text, for_chip: bool) -> Built {
+  let me = own_file() else why { give_up("cannot find this command's own file: {why}"); return Built("", "") }
+  enter_folder(folder) else why { give_up("cannot enter {folder}: {why}") }
+  let said = output_from([me, "-build", for_chip ? "metal" : "c"]) else {
+    give_up("the film in {folder} was not built, so there is nothing to compare with"); return Built("", "")
+  }
+  enter_folder(workspace) else why { give_up("cannot enter {workspace}: {why}") }
+  let lines = split(said, line_break)
+  return Built(lines[0], lines[1])
+}
+fn earlier_for(var r: Request, var f: Film, folder: text) -> Earlier { // both drawn by the same engine
+  if folder == "" { f = open_film(&r, true); return version_before_now(r.program) }
+  var other = build_there(folder, on_chip(r))
+  if other.no_chip != "" {
+    warn("the graphics chip cannot draw the film in {folder}: {other.no_chip}")
+    warn("the C engine draws both instead, which takes much longer"); r.set.engine = 0
+  }
+  let was_on_chip = on_chip(r)
+  f = open_film(&r, true)
+  if was_on_chip && !on_chip(r) { other = build_there(folder, false) }
+  return version_elsewhere(other.program, r.program)
+}
+
+// ---- which shot was which
+// For each shot of now its place before, or -1. By name, and of several with one name in their order. A shot
+// with a new name counts as renamed if behind the same shot as itself stood one whose name is gone.
+fn places_before(old, now: [Shot]) -> [int] {
+  var places: [int] = []; let names = [s.name for s in now]
+  for s, i in now {
+    var place = -1; var nth = 0
+    for k in 0..i { if now[k].name == s.name { nth += 1 } }
+    for o, k in old { if o.name == s.name { if nth == 0 { place = k }; nth -= 1 } }
+    places += [place]
+  }
+  for i in 0..now.count {
+    let next = i == 0 ? 0 : places[i - 1] + 1     // 0 behind a new one, too: that is taken or its name is there
+    if places[i] < 0 && next < old.count && !(next in places) && !(old[next].name in names) { places[i] = next }
+  }
+  return places
+}
+fn long_of(s: Shot) -> int = s.end - s.first
+fn tell_shots(old, now: [Shot], places: [int], r: Request) {           // what is not the same in their list
+  var is_moved = false
+  for s, i in now {
+    let place = places[i]
+    if place < 0 {
+      if s.number in r.from..=r.to { say("shot {s.number} \"{s.name}\" is new: nothing to compare it with") }
+      continue
+    }
+    let o = old[place]; let apart = long_of(s) - long_of(o); is_moved = is_moved || o.first != s.first
+    if !(s.number in r.from..=r.to) { continue }
+    if o.name != s.name { say("shot {s.number} \"{s.name}\" was called \"{o.name}\"") }
+    if apart != 0 {
+      let part = "{abs(apart) / float(r.set.fps):.2} s"; let more = apart > 0 ? "longer" : "shorter"
+      say("shot {s.number} \"{s.name}\" is {part} {more} than before: compared as far as both go")
+    }
+  }
+  for o, k in old {
+    if !(k in places) { say("shot {o.number} of before, \"{o.name}\", is gone") }
+  }
+  if is_moved { say("shots begin at other times than before: compared by name and time within the shot") }
+}
+struct Sides { old, now: [Shot] }                 // shot by shot the same moments
+fn sides_of(old, now: [Shot], places: [int], from, end: int) -> Sides {
+  var two = Sides([], [])
+  for s in stretch(now, from, end) {
+    let place = places[s.number - 1]
+    if place < 0 { continue }
+    let long = min(long_of(s), long_of(old[place]) - s.before)
+    if long <= 0 { continue }
+    two.now += [Shot(s.number, s.first, s.first + long, s.hold, s.name, s.before)]
+    two.old += [Shot(place + 1, s.first, s.first + long, s.hold, s.name, s.before)]
+  }
+  return two
+}
+
+// ---- how far two pictures are apart
+struct Apart {
+  points, all, most: int                          // points that differ, of all; the largest difference (255)
+  sum: long                                       // of the differences: of each point the largest of its three
+  part: Area                                      // of the video's picture: holds nine tenths of those points
+}
+let grid_w = 64; let grid_h = 36
+
+fn difference(a, b: [byte], i: int) -> int =      // at point i
+  max(abs(a[3 * i] - b[3 * i]), abs(a[3 * i + 1] - b[3 * i + 1]), abs(a[3 * i + 2] - b[3 * i + 2]))
+fn apart_of(old, now: [byte], w, h: int, region: Area) -> Apart {        // region: what this shows
+  var a = Apart(0, w * h, 0, 0, Area(0, 0, 0, 0)); var counts = [0 for i in 0..grid_w * grid_h]
+  for y in 0..h {
+    let row = div(y * grid_h, h) * grid_w
+    for x in 0..w {
+      let d = difference(old, now, y * w + x)
+      if d == 0 { continue }
+      a.points += 1; a.sum += d; a.most = max(a.most, d); counts[row + div(x * grid_w, w)] += 1
+    }
+  }
+  if a.points > 0 { a.part = in_video(smallest_part(counts, a.points), region) }
+  return a
+}
+fn smallest_part(counts: [int], points: int) -> Area {                 // in fields of the grid
+  let wanted = points - div(points, 10); var best = Area(0, 0, grid_w, grid_h)
+  for left in 0..grid_w {
+    var rows = [0 for y in 0..grid_h]             // what each row has from left to right
+    for right in left..grid_w {
+      for y in 0..grid_h { rows[y] += counts[y * grid_w + right] }
+      let w = right - left + 1; var top = 0; var held = 0
+      for y in 0..grid_h {
+        held += rows[y]
+        while held - rows[top] >= wanted { held -= rows[top]; top += 1 }
+        if held >= wanted && w * (y - top + 1) < best.w * best.h { best = Area(left, top, w, y - top + 1) }
+      }
+    }
+  }
+  return best
+}
+fn in_video(a: Area, region: Area) -> Area {        // rounded outwards; --crop takes nothing below 16
+  let x = div(a.x * region.w, grid_w); let y = div(a.y * region.h, grid_h)
+  let w = max(16, div((a.x + a.w) * region.w + grid_w - 1, grid_w) - x)
+  let h = max(16, div((a.y + a.h) * region.h + grid_h - 1, grid_h) - y)
+  return Area(region.x + min(x, region.w - w), region.y + min(y, region.h - h), w, h)
+}
+fn seen_part(r: Request) -> Area = r.crop.w > 0 ? r.crop : Area(0, 0, r.set.w, r.set.h)
+fn share_of(a: Apart) -> text {                   // "3.4 %"
+  let share = 100.0 * a.points / a.all
+  return share < .1 ? "less than 0.1 %" : "{share:.1} %"
+}
+fn how_strongly(a: Apart) -> text = "by {float(a.sum) / a.points:.0} of 255 on average, {a.most} at most"
+fn as_crop(a: Area) -> text = "--crop {a.x},{a.y},{a.w},{a.h}"
+
+// ---- drawing both
+var is_kept_whole = false                         // else a picture is halved, as the sheet does it
+var old_pictures: [[Picture]] = []                // for each task
+var found: [[Apart]] = []
+var region = Area(0, 0, 0, 0)
+
+fn part_of(points: [byte]) -> Picture {
+  let a = shown_part; let all = Picture(drawn_size.w, drawn_size.h, points)
+  return a.w == all.w && a.h == all.h ? all : cut_out(all, a.x, a.y, a.w, a.h)
+}
+fn take_old(task, picture: int, points: [byte]) { old_pictures[task] += [part_of(points)] }
+fn take_now(task, picture: int, points: [byte]) {
+  let p = part_of(points)
+  found[task] += [apart_of(old_pictures[task][picture].points, p.points, p.w, p.h, region)]
+  if is_kept_whole { drawn_moments[task] += [p] } else { old_pictures[task][picture].points = [] }
+}
+fn draw_both(two: Sides, moments: [Moment], r: Request, program: text) -> [Apart] {
+  var old = r; old.program = program
+  let tasks = cut(moments, min(jobs_for(r, drawn_size), moments.count))
+  old_pictures = [[] for t in tasks]; found = [[] for t in tasks]; drawn_moments = [[] for t in tasks]
+  region = seen_part(r)
+  made_now = "picture of the version before"
+  draw_moments(two.old, tasks, old, drawn_size, take_old, nothing_more)
+  made_now = "comparison"
+  draw_moments(two.now, tasks, r, drawn_size, take_now, nothing_more)
+  var all: [Apart] = []
+  for some in found { all += some }
+  return all
+}
+
+// ---- one moment
+fn marked(old, now: Picture) -> Picture {         // now, dark and grey; what is different glows
+  var all = empty_picture(now.w, now.h, 0)
+  for i in 0..now.w * now.h {
+    let grey = (now.points[3 * i] + 2 * now.points[3 * i + 1] + now.points[3 * i + 2]) >> 4
+    let d = difference(old.points, now.points, i); let glow = d == 0 ? 0 : 90 + div(d * 165, 255)
+    all.points[3 * i] = byte(max(grey, glow)); all.points[3 * i + 1] = byte(max(grey, div(glow * 5, 8)))
+    all.points[3 * i + 2] = byte(grey)
+  }
+  return all
+}
+let moment_side = 640                             // of each of the three pictures, the longer one
+fn compare_moment(two: Sides, r: Request, program, name: text, is_sized: bool) {
+  let moment = Moment(0, 0); let time = clock(two.now, moment, r.set.fps)
+  let labels = ["before {time}", "now {time}", "difference"]
+  let cell = wanted_cell(r, is_sized, usual_cell(Size(r.set.w, r.set.h), moment_side))
+  let plan = fitting_layout(cell, 3, widest_of(labels), 3)
+  set_drawn(r, plan.cell); is_kept_whole = true
+  let a = draw_both(two, [moment], r, program)[0]; let old = old_pictures[0][0]; let now = drawn_moments[0][0]
+  if a.points == 0 { say("the same: not one point of the picture differs") }
+    else {
+      say("different: {share_of(a)} of the picture, {how_strongly(a)}")
+      say("where: nine tenths of it lie in {as_crop(a.part)}")
+    }
+  write_sheet(name, plan, [halved(old), halved(now), halved(marked(old, now))], labels)
+}
+
+// ---- a stretch
+let search_side = 480                             // of the pictures that are compared, the longer one
+let most_looked = 240                             // so many, or three of each shot
+let most_told = 12                                // stretches that differ
+let most_shown = 4                                // moments on the sheet
+
+fn moments_to_compare(shots: [Shot]) -> [Moment] {                     // of each shot its first, its last and
+  var total = 0                                                        // some between them
+  for s in shots { total += drawings(s) }
+  let step = div(total + most_looked - 1, most_looked); var all: [Moment] = []
+  for s, i in shots {
+    let n = drawings(s); let many = min(n, max(3, div(n + step - 1, step) + 1))
+    for k in 0..many { all += [moment_of(shots, i, many == 1 ? 0 : round(k * (n - 1) / float(many - 1)))] }
+  }
+  return all
+}
+struct Different { from, to, most: int }          // moments, to: the last; most: where it is strongest
+fn differences(moments: [Moment], all: [Apart]) -> [Different] {
+  var some: [Different] = []
+  for a, i in all {
+    if a.points == 0 { continue }
+    let last = some.count - 1
+    if last < 0 || some[last].to != i - 1 || moments[i].shot != moments[i - 1].shot {
+      some += [Different(i, i, i)]; continue
+    }
+    some[last].to = i
+    if a.sum > all[some[last].most].sum { some[last].most = i }
+  }
+  return some
+}
+// The strongest of each stretch, then the next, but not all of them in one place.
+fn worst_of(some: [Different], all: [Apart]) -> [int] {
+  let many = [a for a in all if a.points > 0].count
+  var left = [a.points > 0 for a in all]; var chosen: [int] = []; let tops = [d.most for d in some]
+  for round in 0..2 {
+    while chosen.count < most_shown {
+      var best = -1
+      for a, i in all {
+        let is_near = [k for k in chosen if abs(k - i) * 8 < many].count > 0
+        if left[i] && (round == 0 ? i in tops : !is_near) && (best < 0 || a.sum > all[best].sum) { best = i }
+      }
+      if best < 0 { break }
+      chosen += [best]; left[best] = false
+    }
+  }
+  return [i for i in 0..all.count if i in chosen]
+}
+fn tell_different(d: Different, shots: [Shot], moments: [Moment], all: [Apart], fps: int) {
+  let first = moments[d.from]; let s = shots[first.shot]; let last = moments[d.to]; let a = all[d.most]
+  let is_last = d.to + 1 == moments.count || moments[d.to + 1].shot != last.shot
+  let end = is_last ? s.end : s.first + last.picture + s.hold
+  let times = "{clock(shots, first, fps)}-{end_of(end, fps)}"
+  let place = "at {clock(shots, moments[d.most], fps)}, {share_of(a)} of the picture, {how_strongly(a)}"
+  say("different: {times}, shot {s.number} \"{s.name}\"; most {place}, {as_crop(a.part)}")
+}
+fn compare_stretch(two: Sides, r: Request, program, name: text, is_sized: bool) {
+  let fps = r.set.fps; let size = Size(r.set.w, r.set.h); let moments = moments_to_compare(two.now)
+  var long = 0
+  for s in two.now { long += long_of(s) }
+  let cell = wanted_cell(r, false, usual_cell(size, div(search_side, 2)))
+  set_drawn(r, longer(cell) * 2 > search_side ? usual_cell(cell, div(search_side, 2)) : cell)
+  let apart = "one about every {long / float(fps) / moments.count:.2} s"
+  say("looking at {moments.count} moments, {apart}, in pictures of {shown_part.w}x{shown_part.h}")
+  is_search = true
+  let all = draw_both(two, moments, r, program); let some = differences(moments, all)
+  is_search = false
+  if some.count == 0 { say("the same: not one point of these pictures differs. No picture was made"); return }
+  for d in some[0..min(some.count, most_told)] { tell_different(d, two.now, moments, all, fps) }
+  if some.count > most_told { say("and {some.count - most_told} more stretches") }
+  var is_all = true
+  for a in all { is_all = is_all && a.points > 0 }
+  say(is_all ? "every moment differs" : "everything else is the same")
+  let worst = [moments[i] for i in worst_of(some, all)]; let times = [clock(two.now, m, fps) for m in worst]
+  let labels = ["before {time}" for time in times] + ["now {time}" for time in times]
+  let wanted = wanted_cell(r, is_sized, usual_cell(size, usual_side))
+  let plan = fitting_layout(wanted, labels.count, widest_of(labels), worst.count)
+  set_drawn(r, plan.cell)
+  var old = r; old.program = program
+  write_sheet(name, plan, draw_all(two.old, worst, old) + draw_all(two.now, worst, r), labels)
+}
+
+// ---- the command
+export fn make_compare() {
+  var r = asked(); let c = asked_compare()
+  let range = c.is_moment ? "-{time_in_name(c.microseconds)}" : range_of(r)
+  let name = "out/{folder_of_film()}-compare{range}{stage_part(r)}"
+  will_make("{name}.png")
+  let _ = ffmpeg_version()
+  var f = Film("", [], drawn: Size(0, 0)); let e = earlier_for(&r, &f, c.with); let fps = r.set.fps
+  if e.program == "" {
+    give_up("there is no earlier version to compare with. Onda keeps the one before the last change that \
+      was built, from now on. Or say which: onda compare --keep marks the film as it is now, \
+      --with FOLDER takes a copy of it")
+  }
+  let _ = wanted_cell(r, c.is_sized, Size(16, 16))                     // ends the command if --crop is wrong
+  let end = f.shots[f.shots.count - 1].end; let wanted = div(c.microseconds * fps, 1000000)
+  if c.is_moment && wanted >= end { past_the_end(end, fps) }
+  if !c.is_moment && r.until == 0 && r.from == r.to && r.to > f.shots.count {
+    let time = "{div(r.to, 60)}:{r.to % 60:02}"
+    wrong_use("there is no shot {r.to}. This film has shots 1 to {f.shots.count}. For a second write {time}")
+  }
+  var span = Span(int(min(wanted, end - 1)), int(min(wanted, end - 1)) + 1, "")
+  if c.is_moment { for s in f.shots { if span.first in s.first..s.end { r.from = s.number; r.to = s.number } } }
+    else { span = span_of(f, &r) }
+  tell_before(e, c.with)
+  if e.is_same { say("the same: all that draws the film is as it was. No picture was made"); return }
+  var old = r; old.program = e.program
+  let before = shots_of(old, f.drawn); let places = places_before(before, f.shots)
+  tell_shots(before, f.shots, places, r); prepare()
+  let two = sides_of(before, f.shots, places, span.first, span.end)
+  if two.now.count == 0 { give_up("before had nothing there: there is nothing to compare") }
+  if c.is_moment { compare_moment(two, r, e.program, name, c.is_sized) }
+    else { compare_stretch(two, r, e.program, name, c.is_sized) }
+}
+export fn keep_film() {
+  var r = asked(); let f = open_film(&r, true)
+  if !keep_this(f.program) {
+    give_up("a file of the film was changed while it was built, or cannot be read again. Try once more")
+  }
+  say("marked: from now on onda compare shows what has changed since this version")
+}

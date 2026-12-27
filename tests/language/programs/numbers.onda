@@ -1,0 +1,318 @@
+// numbers.onda: the table "Numbers" of docs/LANGUAGE.md, section 3, line by line. The values stand in
+// variables, so that they are worked out while running.
+use system
+
+extern fn given(x: float) -> float                // hands back x, and no compiler knows that (driver.c)
+fn text_of(a: int) -> text = "{a}"
+
+// ---- whole numbers wrap round; 0xffffffff is -1 ----
+// = -2147483648 2147483647 1410065408 -2147483648
+// = -1 2147483647 -2147483648
+export fn wrap() {
+  var most = 2147483647; var least = -2147483647 - 1; var k = 100000
+  print("{most + 1} {least - 1} {k * k} {-least}")
+  print("{0xffffffff} {0x7fffffff} {0x80000000}")
+}
+// = -2147483648 2147483647 1410065408
+export fn wrap_in_place() {
+  var a = 2147483647; var b = -2147483647 - 1; var c = 100000
+  a += 1; b -= 1; c *= 100000
+  print("{a} {b} {c}")
+}
+// = -9223372036854775808 9223372036854775807 1099511627776 -1
+export fn wrap_long() {
+  var most: long = 9223372036854775807; var least = -most - 1; var k: long = 1048576; var ones = 0xffffffff
+  print("{most + 1} {least - 1} {k * k} {long(ones)}")
+}
+// = 2147483647 -2147483648 5 7
+export fn absolute() {
+  var a = -2147483647; var b = -2147483647 - 1; var c = 5; var d: long = -7
+  print("{abs(a)} {abs(b)} {abs(c)} {abs(d)}")
+}
+
+// ---- shifts: n modulo 32, 64 for a long ----
+// = 2 1 -2147483648 -4 -1 1
+export fn shifts() {
+  var one = 1; var n = 33; var m = 32; var low = -8; var less = -1
+  print("{one << n} {one << m} {one << less} {low >> n} {low >> 31} {one >> m}")
+}
+// = 4294967296 1 -9223372036854775808 -4
+export fn shifts_long() {
+  var one: long = 1; var n = 32; var low: long = -8
+  print("{one << n} {one << 32 + n} {one << 63} {low >> 1}")
+}
+// = 1 7 6 -1 8
+export fn bit_signs() {
+  var a = 5; var b = 3
+  print("{a & b} {a | b} {a ^ b} {a | -1} {a & b << 3 | 8}")
+}
+
+// ---- int(x): the nearest whole number; not a number: 0 ----
+// = 2147483647 -2147483648 0 2 -2 2147483647
+export fn to_int() {
+  var big = 3e9; var zero = given(0); var a = 2.9
+  print("{int(big)} {int(-big)} {int(given(0) / zero)} {int(a)} {int(-a)} {int(1 / zero)}")
+}
+// = 2147483648 -2147483648 2 | 9.978525e+11 0.75 | 2147483648 1e+12
+export fn to_int_and_back() {     // C may take the way there and back for a mere cut
+  let big = given(1e12); let small = given(2.75); let known = 1e12
+  let back = float(int(known))
+  print("{float(int(big))} {float(int(-big))} {float(int(small))} | {big - int(big)} {small - int(small)} | {back} {known}")
+}
+// = 0
+export fn no_less_than_0_strict() { print("{float(int(given(-.5)))}") }                     // a film build may write -0
+// = 2147483647 -2147483648 7
+export fn long_to_int() {
+  var big: long = 1 << 40; var seven: long = 7
+  print("{int(big)} {int(-big)} {int(seven)}")
+}
+// = 2 -3 3 -2 2147483647 -2147483648 0
+export fn floor_and_ceil() {
+  var a = 2.5; var b = -2.5; var big = 1e10; var zero = given(0)
+  print("{floor(a)} {floor(b)} {ceil(a)} {ceil(b)} {floor(big)} {ceil(-big)} {floor(given(0) / zero)}")
+}
+fn within_ints(x: float) -> float = clamp(x, -2147483520.0, 2147483520.0)
+// = 2 -3 3 2147483520 -2147483520 7
+export fn clamped_before_they_are_cut() {
+  let a = within_ints(given(2.5)); let b = within_ints(given(-2.5)); var z = given(0)
+  print("{floor(a)} {floor(b)} {ceil(a)} {floor(within_ints(given(1e30)))} {int(within_ints(-1 / z))} {int(clamp(given(9), 0, 7))}")
+}
+// = 0 0
+export fn no_number_clamped_and_cut_strict() {
+  var z = given(0); let n = given(0) / z
+  print("{floor(within_ints(n))} {int(clamp(n, 1, 5))}")
+}
+// ---- round: a half goes up ----
+// = 3 4 -2 -3 0 1 8388609 2147483647 0
+export fn rounds() {
+  var a = 2.5; var b = 3.5; var c = -2.5; var d = -2.6; var e = .49999997; var f = .5; var g = 8388609.0
+  var big = 1e10; var zero = given(0)
+  print("{round(a)} {round(b)} {round(c)} {round(d)} {round(e)} {round(f)} {round(g)} {round(big)} {round(given(0) / zero)}")
+}
+
+// ---- % and div round down ----
+// = 11 1 0 -11 -1
+// = -1 1 -4 -4 3
+export fn rest() {
+  var a = -1; var b = 13; var c = 12; var d = -12; var e = 7; var two = 2
+  print("{a % c} {b % c} {c % c} {b % d} {a % d}")
+  print("{div(a, c)} {div(b, c)} {div(-e, two)} {div(e, -two)} {div(e, two)}")
+}
+// = 0 -2147483648
+export fn rest_at_the_edge() {
+  var least = -2147483647 - 1; var one = -1
+  print("{least % one} {div(least, one)}")
+}
+// = 9223372036854775804 -3 2
+export fn rest_long() {
+  var most: long = 9223372036854775807; var a: long = -5; var b: long = 2; var c: long = -4
+  print("{div(most, 1) - 3} {div(a, b)} {-c % 6 - b}")
+}
+// = 0.5 true true 3 -1
+export fn rest_of_fractions() {
+  var a = -1.5; var small = -1e-9; var b = 7.0; var c = -4.0
+  print("{a % 1} {small % 1 < 1} {small % 1 >= 0} {b % 4} {b % c}")
+}
+// = 2 0.5 4
+export fn rest_in_place() {
+  var k = 7.0; var j = -.5; var i = -3
+  k %= 5; j %= 1; i %= 7
+  print("{k} {j} {i}")
+}
+
+// ---- min, max, clamp ----
+// = 2 3 -1 5 2 9
+export fn least_and_most() {
+  var a = 2; var b = 3
+  print("{min(a, b)} {max(a, b)} {min(a, b, -1)} {max(a, 5, b)} {min(2.0, a)} {max([a, 9, b])}")
+}
+// = false false false nan nan nan 1
+export fn not_a_number_strict() {
+  var z = given(0); let n = given(0) / z
+  print("{n == n} {n < 1} {n > 1} {clamp(n, 0, 1)} {min(n, 1)} {max(n, 1)} {min(1, n)}")
+}
+// = 0 0 1 0.25 7
+export fn clamps() {
+  var a = 5; var x = 5.0; var y = .25; var b: long = 9
+  print("{clamp(a, 10, 0)} {clamp(x, 10, 0)} {clamp(x, 0, 1)} {clamp(y, 0, 1)} {clamp(b, 1, 7)}")
+}
+
+// ---- texts of numbers ----
+// = 1e+10 0.1 0.000001 100000 1.5 -0.33333334 16777216 3.4028235e+38
+export fn shortest() {
+  var a = 1e10; var b = .1; var c = 1e-6; var d = 1e5; var e = 1.5; var f = 3.0; var g = 16777216.0
+  print("{a} {b} {c} {d} {e} {-1 / f} {g} {3.4028235e38}")
+}
+// = 1e-45
+export fn smallest_strict() { print("{1e-45}") }       // a film build may take it for 0
+// = inf -inf nan -0
+export fn odd_numbers() {
+  var z = given(0); var m = -1.0
+  print("{1 / z} {-1 / z} {given(0) / z} {z * m}")
+}
+// = 2 4 2.50 -0.5 007 -07 3 0.333
+export fn digits() {
+  var a = 2.5; var b = 3.5; var c = -.5; var d = 7; var e = -7; var third = 1 / 3.0
+  print("{a:.0} {b:.0} {a:.2} {c:.1} {d:03} {e:03} {d - 4:1} {third:.3}")
+}
+// = 1235 1234.57 0
+export fn digits_of_large_numbers() {
+  var a = 1234.5678; var b = .4
+  print("{a:.0} {a:.2} {b:.0}")
+}
+
+// ---- fractions ----
+// = 1.5 0 0.33333334 inf nan nan
+export fn over() {
+  var a = 3; var z = given(0); var four = 4; var three = 3.0
+  print("{a / 2.0} {1 - 1 / three * 3} {1 / three} {four / z} {given(0) / z} {four % z}")
+}
+// = true true false true
+export fn equal_fractions() {
+  var a = .1; var b = .2; var c = 16777217; var d = 16777216.0
+  print("{a + b == .3 + 0} {c == d} {a == b} {a != b}")
+}
+// = 0 1 0.5 1 0 0.84375
+export fn eased() {
+  var a = 3.0; var b = 5.0; var one = 1.0
+  print("{smooth(a, b, 2)} {smooth(a, b, 6)} {smooth(a, b, 4)} {smooth(one, 1, 1)} {smooth(3, 3, one)} {smooth(b, a, 3.5)}")
+}
+// = 1 1 0
+export fn step_if_equal() {
+  var three = 3.0
+  print("{smooth(three, 3, 3)} {smooth(three, 3, 5)} {smooth(three, 3, 1)}")
+}
+// = 0 1 2 1.4142135 1024 5 0 1 8
+export fn mathematics() {
+  var z = given(0); var two = 2.0
+  print("{sin(z)} {cos(z)} {hypot(two, z)} {sqrt(two)} {exp2(10)} {hypot(3, 4)} {log(1)} {exp(z)} {pow(two, 3)}")
+}
+// = 3.14159 1.57080 0.78540 6.2831855 0.80285144
+export fn angles() {
+  var one = 1.0                   // the last digit of these is the C library's, and not the same everywhere
+  print("{acos(-one):.5} {asin(one):.5} {atan(one):.5} {360°} {46°}")
+}
+// = true false false true
+export fn is_a_number() {
+  var z = given(0); var a = 4.0
+  print("{is_number(a)} {is_number(a / z)} {is_number(given(0) / z)} {is_number(z)}")
+}
+
+// = 0 0 0 0 2147483647 -2147483648 2147483647 -2147483648
+export fn whole_numbers_from_none() {
+  var z = given(0); let n = given(0) / z; let far = 1 / z
+  print("{int(n)} {floor(n)} {ceil(n)} {round(n)} {int(far)} {floor(-far)} {round(far)} {ceil(-far)}")
+}
+// = 0.99999994 -0.99999994 true true nan nan 3.4028235e+38
+export fn rests_of_tiny_numbers() {
+  var tiny = 1e-9; var one = 1.0; var z = given(0); let n = given(0) / z
+  print("{-tiny % one} {tiny % -one} {-tiny % one < 1} {tiny % -one > -1} {n % one} {n % -one} {-one % (one / z)}")
+}
+// = 0 -1 1 0 -2 3 8388609 16777216
+export fn round_near_halves() {
+  var a = .49999997; var b = -.50000006; var c = .5; var d = -.5; var e = -1.5000001; var f = 2.5; var g = 8388609.0; var h = 16777216.0
+  print("{round(a)} {round(b)} {round(c)} {round(d)} {round(e)} {round(f)} {round(g)} {round(h)}")
+}
+
+// ---- infinite numbers, known beforehand or not ----
+let far = 1 / 0.0
+let none = 0 / 0.0
+// = 1.5 true true false inf 3
+export fn known_far() {
+  let xs = [4.0, 1.5, 2.0]; var best = far; var a = 5.0
+  for x in xs { if x < best { best = x } }
+  print("{best} {a < far} {-far < a} {is_number(far)} {max(a, far)} {min(far, 3)}")
+}
+// = 1.5 true true false inf 3
+export fn worked_out_far() {
+  let xs = [4.0, 1.5, 2.0]; var z = given(0); let f = 1 / z; var best = f; var a = 5.0
+  for x in xs { if x < best { best = x } }
+  print("{best} {a < f} {-f < a} {is_number(f)} {max(a, f)} {min(f, 3)}")
+}
+// = inf -inf nan false false 0 2147483647
+export fn known_and_printed() { print("{far} {-far} {none} {is_number(none)} {is_number(-far)} {int(none)} {int(far)}") }
+
+// ---- bytes, shorts, longs, bits ----
+// = 255 0 65535 255 65535
+export fn small_numbers() {
+  var a = 255; var b = 65535; let xs = [byte(a), byte(0)]; let ys = [short(b)]
+  print("{xs[0]} {xs[1]} {ys[0]} {max(xs)} {max(ys)}")
+}
+// = 510 65280 131070
+export fn small_numbers_count_as_int() {
+  let a = byte(255); let b = short(65535)
+  print("{a + a} {a << 8} {b + b}")
+}
+// = 1065353216 1 -2147483648 0.5
+export fn bit_patterns() {
+  var one = 1.0; var zero = given(0); var n = 1065353216
+  print("{bits(one)} {from_bits(n)} {bits(-zero)} {from_bits(0x3f000000)}")
+}
+// = 4611686014132420609 1099511627776 2199023255552
+export fn long_products() {
+  var n = 2147483647; let b: long = 1 << 40
+  print("{long(n) * n} {b} {b + b}")
+}
+// = 6 6.5 4294967294 9 510
+export fn sums() {
+  let a = [1, 2, 3]; let b = [1.5, 2, 3]; let c = [long(2147483647), 2147483647]; var nine: [int] = [9]
+  let d = [byte(255), byte(255)]
+  print("{sum(a)} {sum(b)} {sum(c)} {sum(nine)} {sum(d)}")
+}
+// = 0 0
+export fn sums_of_nothing() {
+  var a: [int] = []; var b: [float] = []
+  print("{sum(a)} {sum(b)}")
+}
+
+// = 500 2 3
+export fn moved_right_by_more_than_31() {          // the distance counts modulo 32, also for what is a place
+  let xs = [1, 2, 3]; let n = 33; let k = 1000 >> n; let i = 5 >> n
+  print("{k} {i} {xs[i]}")
+}
+
+// ---- what stands at the top ----
+enum Side { left, right }
+struct Few { a: long = -5; b: byte = 3; c: short = 700; side: Side = .right }
+let minus_one: long = -1
+var minus_one_too: long = -1
+let twice_three: long = 2 * 3000000000
+let least: long = -9223372036854775807 - 1
+let least_int = -2147483647 - 1
+let hex_minus: long = -0xff
+let several: [long] = [-1, 5]
+let few = [Few(), Few(a: -9, b: 4)]
+let choice: long = few[0].side == .right ? -1 : 4
+let two_of_them: [long; 2] = [-1, 1]
+// = -1 -1 6000000000 -9223372036854775808 -2147483648 -255
+// = -1 5 | -5 3 700 -9 4 | -1 -1 1
+export fn constants_at_the_top() {
+  print("{minus_one} {minus_one_too} {twice_three} {least} {least_int} {hex_minus}")
+  print("{several[0]} {several[1]} | {few[0].a} {few[0].b} {few[0].c} {few[1].a} {few[1].b} | {choice} {two_of_them[0]} {two_of_them[1]}")
+}
+
+// ---- which sign is tighter ----
+// = true 3 6 5 2 -3
+export fn order_of_signs() {
+  var a = 5; var b = 3; var one = 1; var two = 2
+  print("{a & b == one} {one | 6 & b} {one + two << one} {two + b * one} {-one + b} {-b}")
+}
+// = 6 3 8 true
+export fn two_signs() {
+  var two = 2; var b = 3; var yes = true
+  print("{-two * -b} {- -b} {5 - -b} {!!yes}")
+}
+// = 2 | 4
+export fn up_to_the_largest() {
+  var n = 0; var k = 0; var end = 2147483647
+  for i in end - 1..=end { n += 1; if n > 5 { stop("runs on at {i}") } }
+  for i in 2147483644..end { k += 1; if k > 5 { stop("runs on at {i}") } }
+  print("{n} | {k + 1}")
+}
+// = true false true false true
+export fn in_ranges() {
+  var a = 2; var x = 2.5; var b = 9
+  print("{a in 0..3} {b in 0..9} {b in 0..=9} {3.0 in 0..3} {x in 0..3}")
+}
+// = -7
+export fn as_text() { print(text_of(-7)) }

@@ -1,0 +1,208 @@
+// ask.onda: onda ask: what something in the film is at a moment. The question is values as they stand in a
+// film, with commas between them. It is put into each shot that is asked, as a block of its own behind the
+// shot's lets, and checked there: so it knows what the shot knows. write_answer.onda writes the C.
+use system
+
+struct Question {
+  file: int = 0                   // in files; 0: nothing is asked
+  first: int = 0                  // its first token
+  from, until: long = 0           // of the film, in microseconds; until 0: one moment
+  every: int = 0                  // each so many frames; 0: as many as make a small table
+  shots: [int] = []               // in film.shots: those that are asked ...
+  blocks: [int] = []              // ... and the .draws that stands in each
+  is_checked: bool = false        // just now
+}
+var question = Question()
+let rows_as_usual = 20
+
+fn is_asked() -> bool = question.file > 0
+fn is_of_question(n: int) -> bool = is_asked() && tokens[nodes[n].token].file == question.file
+
+fn take_question(what: text) -> bool {            // false: it cannot be read as text
+  let first = tokens.count
+  add_file("question", what, false, 0)
+  if first_bad_byte(what) >= 0 { complain("the question is not written in UTF-8"); return false }
+  scan_file(files.count - 1)
+  question.file = files.count - 1; question.first = first
+  return true
+}
+
+// ---- which pictures ----
+fn frame_at(microseconds: long) -> int =
+  int(min(div(microseconds * film.rate, 1000000), 2000000000))
+fn frames_of(shot: int) -> int = int(film.lengths[shot] * film.rate + .5)              // as the engine counts
+fn first_of(shot: int) -> int { var n = 0; for i in 0..shot { n += frames_of(i) }; return n }
+fn frames_wanted() -> [int] {                     // of the film
+  let from = frame_at(question.from); let end = first_of(film.lengths.count)
+  if question.until == 0 { return from < end ? [from] : [] }
+  let last = min(max(frame_at(question.until), from + 1), end)
+  let step = question.every > 0 ? question.every : max(1, div(last - from + rows_as_usual - 1, rows_as_usual))
+  var all: [int] = []; var n = from
+  while n < last { all += [n]; n += step }
+  return all
+}
+// The length of the film; each picture as SHOT:PICTURE for the film program, and its number in the film; an
+// empty line; what each value is called.
+fn moments_asked() -> text {
+  var out = "{first_of(film.lengths.count)}\n"; var before = -1
+  for n in frames_wanted() {
+    var shot = 0
+    while n >= first_of(shot + 1) { shot += 1 }
+    let first = first_of(shot); let k = n - first; let drawn = k - k % film.shots[shot].hold
+    if first + drawn == before { continue }
+    before = first + drawn
+    out += "{shot + 1}:{drawn} {before}\n"
+  }
+  if question.blocks.count == 0 { return out }
+  out += "\n"
+  for n in kids_of(nodes[question.blocks[0]].b) { out += "{as_asked(nodes[n].b)}\n" }
+  return out
+}
+fn as_asked(n: int) -> text {                     // in one line
+  let from = tokens[nodes[n].from].start; let end = tokens[nodes[n].to].end; var out = ""
+  let s = files[question.file].text[from..end]; var start = 0
+  for i in 0..s.count { if s[i] < " " { out += "{s[start..i]} "; start = i + 1 } }
+  return "{out}{s[start..s.count]}"
+}
+
+// ---- in a shot ----
+fn check_question() {                             // in the last of film.shots, whose lets are known now
+  if !is_asked() { return }
+  let shot = film.shots.count - 1; let first = first_of(shot); let end = first_of(shot + 1)
+  if [n for n in frames_wanted() if n in first..end].count == 0 { return }
+  let body = read_question()
+  if body == 0 { return }
+  let block = make(Node(.draws, nodes[body].token, sign: .print, b: body)); let before = now
+  nodes[block].piece = new_piece()
+  now.piece = nodes[block].piece; now.gives = .nothing; now.draws = .no_word; now.owner = block
+  question.is_checked = true
+  check_body(body)
+  question.is_checked = false
+  now = before
+  question.shots += [shot]; question.blocks += [block]
+}
+fn read_question() -> int {                       // each time anew: what is found out stands in the nodes
+  var all: [int] = []
+  next = question.first; lost = false; nested = 0
+  skip_line_ends()
+  while !lost && !is_shape(.file_end) {
+    let e = read_value_or_body()
+    if lost { break }
+    all += [make(Node(.told, nodes[e].token, nodes[e].from, b: e))]
+    skip_line_ends()
+    if is_shape(.file_end) { break }
+    if is_sign(.comma) { next += 1; skip_line_ends() }
+      else { fail(next, "only values can be asked for, with a comma between them, and here stands {seen()}") }
+  }
+  let is_good = !lost && all.count > 0
+  lost = false
+  return is_good ? make(Node(.body, question.first), all) : 0
+}
+fn check_told(n: int) {
+  let before = wrong_ones; let b = nodes[n].b; let t = value(b)
+  if wrong_ones > before { return }
+  if t in [nothing_type, never_type] { tell_node(b, "this gives no value, so there is nothing to say") }
+  if t == range_type { tell_range(b) }
+  if t == empty_list_type { tell_node(b, "this list is empty") }
+  if form_of(t) == .function { tell_node(b, "a function has a value only when it is called, with ( )") }
+}
+fn block_asked(shot: int) -> int {                // 0: the shot is not asked
+  for s, i in question.shots { if s == shot { return question.blocks[i] } }
+  return 0
+}
+fn check_asked(n: int) {                          // as rules.onda for the blocks of the film
+  let l = lean_on(nodes[n].piece, [.spot, .picture])
+  if l.dial == 0 { return }
+  let what = "{dial_name(l)}{way_of_lean(l)}"
+  tell_lean(l, is_given(l.dial, .spot)
+    ? "{what} is another one for each stroke, so it is nothing at a moment. What is seen at a point of the \
+      picture says: onda what TIME X,Y"
+    : "{what} is there only once the picture is drawn, and a question draws none. What is seen at a point of \
+      it says: onda what TIME X,Y")
+}
+
+// ---- what has no value, and where it stands ----
+fn thing_asked(d: int) -> text {
+  let word = decls[d].word; var calls: [text] = []
+  for n, i in nodes {
+    if n.kind != .call || nodes[n.a].word != word || is_own(i) || is_of_question(i) { continue }
+    if !(where_is(i) in calls) { calls += [where_is(i)] }
+  }
+  let more = calls.count > 4 ? " ..." : ""
+  let where = calls.count == 0 ? "" : ". Ask for what it is called with: \
+    {join(calls[0..min(4, calls.count)], ", ")}{more}"
+  return "{name_of(word)} is a {spelled_as(.thing_)}: it draws, and has no value{where}"
+}
+fn setting_asked(n: int) -> text {                // Red.gap
+  let word = nodes[n].word; let a = nodes[n].a; let name = name_of(nodes[a].word)
+  let d = nodes[a].kind == .name ? find(nodes[a].word, false) : 0
+  if d == 0 || decls[d].kind != .material { return no_part(material_type, word) }
+  let traits = trait_type() > 0 ? kids_of(node_of(types[trait_type()].decl)) : []
+  let is_trait = word in [nodes[k].word for k in traits]
+  for s in fields_set(decls[d].node) {
+    if is_trait && as_word(nodes[nodes[s].a].word) == .traits {
+      return "{name_of(word)} is a trait, and a setting of a material is no value: {name} has its \
+        {spelled_as(.traits)} in {where_is(s)}"
+    }
+    if nodes[nodes[s].a].word != word { continue }
+    return "a setting of a material is no value: {name} has its {name_of(word)} in {where_is(s)}"
+  }
+  return "{name} sets no {name_of(word)}"
+}
+fn set_for_film(word: int) -> int {               // the line of the film block that sets it; 0: none
+  for top in tops {
+    if nodes[top].kind != .film || is_own(top) || nodes[top].b == 0 { continue }
+    for s in kids_of(nodes[top].b) {
+      if nodes[s].kind == .set && nodes[nodes[s].a].word == word { return s }
+    }
+  }
+  return 0
+}
+// A question may also look at what a library keeps for itself. 0: none has it, or several have.
+fn kept_by_a_library(word: int, called: bool) -> int {
+  let all = kept_by_libraries(word)
+  let fitting = [d for d in all if (decls[d].kind == .function) == called]
+  return fitting.count == 1 ? fitting[0] : all.count == 1 ? all[0] : 0
+}
+fn kept_by_libraries(word: int) -> [int] =
+  [i for d, i in decls if d.library > 0 && d.word == word && d.kind in [.function, .top_let, .dial]]
+
+// ---- a name that is known, but not in this shot ----
+fn tell_elsewhere(n: int) -> bool {               // false: nowhere
+  let word = nodes[n].word; let name = name_of(word); let here = film.shots[film.shots.count - 1].node
+  let whole = set_for_film(word)
+  if whole > 0 || field_in(fields_named(.film_fields), word) >= 0 {
+    let set = whole > 0 ? "It is set in {where_is(whole)}" : "This film does not set it"
+    tell_node(n, "{name} holds for the whole film and is no value. {set}")
+    return true
+  }
+  var where = ""; var is_let = false
+  for top in tops {
+    if is_own(top) || library_of(top) > 0 { continue }
+    let kind = nodes[top].kind
+    if kind in [.shot, .mood] {
+      for s in kids_of(nodes[top].b) + (kind == .mood ? kids_of(top) : []) {
+        if s == 0 || !(nodes[s].kind in [.let_, .param]) || nodes[s].word != word || is_let { continue }
+        where = "{block_name(top)} ({where_is(s)})"; is_let = true
+      }
+    }
+    if where != "" { continue }
+    for k in c_all_below(top) {
+      if !(nodes[k].kind in [.let_, .var_, .param, .part, .new_name]) || nodes[k].word != word { continue }
+      where = "{place_name(top)} ({where_is(k)})"
+      break
+    }
+  }
+  if where == "" { return false }
+  tell_node(n, is_let ? "{name} belongs to the {where}, and at this moment the {block_name(here)} is on"
+    : "{name} is known only inside {where}. Ask for what it is worked out from")
+  return true
+}
+fn place_name(top: int) -> text {                 // the thing bird, the shot "The room", world
+  let d = nodes[top]
+  if d.kind in [.film, .mood, .shot] { return "the {block_name(top)}" }
+  if d.kind == .draws { return spelled_as(d.sign) }
+  if d.kind in [.light, .ground] { return spelled_as(d.kind == .light ? .light : .ground) }
+  for x, i in decls { if i > 0 && x.node == top { return "the {kind_of(i)} {name_of(x.word)}" } }
+  return "the {spelled_as(.ground)}"
+}

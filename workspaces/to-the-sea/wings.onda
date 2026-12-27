@@ -1,0 +1,178 @@
+// wings.onda: birds and insects of the day, 0:00 to 2:08. The starlings of the evening are in starlings.onda
+// For others: bird(p, way, beat, span, kind, lean) is one bird; flock(...) many round a place; swallow(...) one that hunts.
+
+// ---- one bird: body, tail, two wings of two parts. way: where it flies; beat: the wings, -1 down to 1 up; span: metres;
+// lean: how far it tips into a turn. kind: 0 white pigeon, 1 chough or rook, 2 swallow, 3 kite, 4 jay, 5 grey dove, 6 dipper
+fn plumage() -> colour {
+  let kind = spot.id & 7; let above = turned(spot.n).y + .3 * spot.luck > -.05; let tone = tone_of(!above)
+  if kind == 0 { return above ? foam.lit : mix(foam.lit, foam.half, .7) }
+  if kind == 1 { return mix(fir.shade, sky[5], above ? .30 : .08) }
+  if kind == 2 { return above ? mix(fir.shade, sky[6], .45) : foam.half }
+  if kind == 3 { return above ? wood[tone] : mix(roof.half, wood.half, .5) }
+  if kind == 4 { return above ? (spot.luck > .2 ? sky[5] : rock[tone]) : rock.shade }
+  if kind == 5 { return above ? mix(rock[tone], foam[tone], .5) : rock.half }
+  return spot.local.z > .1 ? foam.lit : wood.shade
+}
+material Wing 92 { ink = foam; haze = .8; traits = [.nearsize, .lifts, .noedge, .nocrease]; nib = 6; gap = 0; paint = plumage() }
+thing bird(p, way: vec3, beat, span: float, kind: int, lean: float = 0, there: float = 1) {          // there: 0 to 1, for one far off that comes or goes
+  if there <= 0 || !seen(p, span) { return }
+  let f = norm(way); let flat = norm(cross((0, 1, 0), f)); let up0 = cross(f, flat); let r = flat * cos(lean) + up0 * sin(lean); let u = cross(f, r)
+  let px = span / max(to_camera(p).z, .1) * cam.zoom * 540 / cam.cy
+  let a = 38° * beat; let b = 55° * beat - 14°; let s = .5 * span
+  if px < 11 {                                    // far off: two strokes
+    let c = kind == 0 ? foam.lit : kind == 5 ? foam.half : fir.shade
+    for q in [-1, 1] { line(p, p + (r * (q * cos(a)) + u * sin(a) - f * .16) * s, .20 * span, c, Pen(min: kind == 0 ? 1.4 : 1.1, taper: true, fade: 1 - there)) }
+    return
+  }
+  let part = Wing(id: kind); let long = kind == 2 ? .40 : kind == 3 ? .50 : .56          // body, against its span
+  let nose = p + f * (.5 * long * span); let back = p - f * (.42 * long * span); let fat = (kind == 2 ? .055 : kind == 3 ? .06 : .085) * span
+  let round_ = [r * fat, u * fat, r * -fat, u * -fat]; let m = p + f * (.12 * long * span)
+  for i in 0..4 { let q = round_[i]; let w = round_[(i + 1) % 4]; let n = norm(q + w)
+    tri(nose, m + q, m + w, f, norm(q), norm(w), (0, 0, .4), (0, 0, .3), (0, 0, .3), part); tri(back, m + w, m + q, n, norm(w), norm(q), (0, 0, -.4), (0, 0, 0), (0, 0, 0), part) }
+  let fork = kind == 2 || kind == 3 ? .10 : -.03       // the tail: forked or round
+  for q in [-1, 1] { tri(back + f * (.06 * span), back - f * (.20 * span) + r * (.09 * span * q), back - f * ((.14 - fork * .6) * span), u, u, u, (0, 0, 0), (0, 0, 0), (0, 0, 0), part) }
+  let deep = (kind == 2 ? .13 : kind == 3 ? .19 : .20) * span
+  for q in [-1, 1] {
+    let out1 = r * (q * cos(a)) + u * sin(a); let out2 = r * (q * cos(b)) + u * sin(b)
+    let root = p + f * (.10 * span) + r * (.5 * fat * q); let elbow = root + out1 * (.44 * s) + f * (.05 * span); let tip = elbow + out2 * (.58 * s) - f * ((kind == 2 ? .26 : .13) * span)
+    let n1 = norm(cross(f, out1)) * q; let n2 = norm(cross(f, out2)) * q; let z0 = (0, 0, 0)
+    tri(root, elbow, root - f * deep, n1, n1, n1, z0, z0, z0, part); tri(elbow, elbow - f * (.85 * deep), root - f * deep, n1, n1, n1, z0, z0, z0, part)
+    tri(elbow, tip, elbow - f * (.85 * deep), n2, n2, n2, z0, z0, z0, part)
+  }
+}
+// wing beats: bursts and glides, each bird in its own time. quick: beats a second
+fn beat_of(i: int, quick, glides: float) -> float {
+  let glide = smooth(1 - glides, 1.05 - glides, .5 + .5 * wander(t * .5 + 3.7 * i, 160)); return mix(sin(360° * (t * quick * (.88 + .24 * rnd(i, 1, 161)) + rnd(i, 2, 161))), .22, glide)
+}
+// count birds that circle c, each on its own ring, wide metres off at most, high above and below; round: seconds for a turn
+thing flock(c: vec3, wide, high, round_: float, count, kind: int, span, quick, glides: float, seed: int, there: float = 1) {
+  if !seen(c, wide + high + 2) { return }
+  for i in 0..count { let k = i + 50 * seed; let r = wide * (.35 + .65 * rnd(k, 1, 162)); let way_ = rnd(k, 5, 162) < .85 ? 1 : -1
+    let a = way_ * 360° * (t / (round_ * (.8 + .4 * rnd(k, 2, 162))) + rnd(k, 3, 162)); let y = high * (rnd(k, 4, 162) - .5) * 2 + .22 * high * sin(a * 2 + k)
+    let sway = 1 + .16 * sin(3 * a + k); let p = c + (r * sway * cos(a), y, r * sway * sin(a))
+    bird(p, (-sin(a) * way_, .3 * cos(a * 2 + k) * high / r, cos(a) * way_), beat_of(k, quick, glides), span, kind, -.55 * way_, there) }
+}
+// one that hunts round c: long bends, quick turns, close to the ground or not
+fn hunt(c: vec3, wide, high, pace: float, i: int, s: float) -> vec3 {
+  let u = s * pace + 7.3 * i; return c + (wide * (.75 * sin(u) + .32 * sin(2.3 * u + i)), high * (.5 * sin(1.7 * u + 2 * i) + .4 * sin(3.1 * u)), wide * (.75 * cos(.83 * u + i) + .30 * sin(2.7 * u)))
+}
+thing swallow(c: vec3, wide, high, pace: float, i: int, there: float = 1) {
+  let p = hunt(c, wide, high, pace, i, t); let v = hunt(c, wide, high, pace, i, t + .06) - p; let w = hunt(c, wide, high, pace, i, t + .12) - p - v
+  let bend = cross(norm(v), norm(w)).y; bird(p, v, beat_of(i + 300, 6.5, .45), .34, 2, clamp(7 * bend, -1.1, 1.1), there)
+}
+
+// ---- the white pigeons: they fly the great turn just before us, tip all at once and flash (1:27 to 1:33)
+let doves_from = 86.6; let doves_to = 92.6
+fn doves_beside(s: float) -> vec3 { let v = view_at(s); return eye_at(s) + towards(v.x * 1° + .10, min(v.y, -3) * 1° + .02) * keys(s, [(86.6, 17), (89.5, 13), (92.6, 20)]) + (0, .6, 0) }
+let doves_in = (doves_beside(doves_from + .1) - doves_beside(doves_from)) * 10
+let doves_out = (doves_beside(doves_to) - doves_beside(doves_to - .1)) * 10
+fn doves_at(s: float) -> vec3 {
+  if s < doves_from { let a = doves_from - s; return doves_beside(doves_from) - doves_in * a + (0, -2.2 * a * a, 0) }
+  if s > doves_to { let a = s - doves_to; return doves_beside(doves_to) + doves_out * a + (-3.2 * a * a, 1.2 * a, 3.5 * a * a) }
+  return doves_beside(s)
+}
+thing pigeons() {
+  if t < 83 || t > 99 { return }
+  let c = doves_at(t); let v = (doves_at(t + .1) - doves_at(t - .1)) * 5; let f = norm(v); let side = norm(cross((0, 1, 0), f))
+  for i in 0..24 { let late = .35 * rnd(i, 1, 163)             // the turn runs through the flock
+    let tip = keys(t - late, [(84, 0), (86.8, .25), (87.7, 1.15), (88.7, .3), (89.7, .2), (90.4, -.9), (91.4, -.15), (92.4, .9), (94, .1)])
+    let a = 137.5° * i; let r = 1.05 * sqrt(i + .4); let p = c + side * (r * cos(a) * 1.35 + .5 * wander(t * .4 + i, 164)) + (0, .55 * r * sin(a) + .4 * wander(t * .5 + i, 165), 0) + f * (1.7 * wander(t * .3 + 2 * i, 166) - .5 * r)
+    bird(p, v + (0, 2 * wander(t * .6 + i, 167), 0), beat_of(i, 4.6, .25), .86, 0, tip, smooth(99, 97.5, t)) }
+}
+
+// ---- insects
+let bug_right = cam.right
+thing fly(p, way: vec3, wing, size: float, c, body: colour, there: float) {      // two wings that clap, a stroke for the body
+  if !seen(p, size) { return }
+  let f = norm(way + (.001, 0, 0)); let r = norm(cross((0, 1, 0), f)); let up = (0, 1, 0)
+  for q in [-1, 1] { let out = r * (q * cos(wing)) + up * sin(wing); line(p + f * (.1 * size), p + (out * .55 + f * .22) * size, .42 * size, c, Pen(min: .8, fade: 1 - there)); line(p - f * (.05 * size), p + (out * .42 - f * .24) * size, .34 * size, c, Pen(min: .7, fade: 1 - there)) }
+  line(p + f * (.3 * size), p - f * (.3 * size), .09 * size, body, Pen(min: .6, taper: true, fade: 1 - there))
+}
+fn flutter(c: vec3, i: int, s: float) -> vec3 = c + (1.6 * wander(s * .35, 170 + i) + .22 * wander(s * 2.1, 180 + i), .5 * wander(s * .4 + 9, 190 + i) + .16 * sin(s * 9 + i), 1.6 * wander(s * .33 + 5, 200 + i))
+thing butterflies() {
+  if t > 34 && t < 49 { for i in 0..11 {                       // blue ones over the brook's meadow
+    let z = 96 + 13.5 * i; let c = (river_x(z) + (i % 2 == 0 ? 1 : -1) * (2.2 + 2.6 * rnd(i, 1, 171)), 0, z); let y = max(height(c.x, c.z) + 1.4, mix(eye_near(z), height(c.x, c.z), .42))
+    let p = flutter((c.x, y, c.z), i, t); fly(p, flutter((c.x, y, c.z), i, t + .1) - p, 50° + 45° * sin(t * 40 + 2 * i), .22, mix(sky[5], rgb(.45, .62, 1), .6), fir.shade, smooth(34, 36, t) * smooth(49, 47, t)) } }
+  if t > 98 && t < 114 { for i in 0..7 {                       // white and yellow ones on the bank of the pond
+    let c = (-41 + 1.7 * i - 8 * rnd(i, 1, 172), 46.3 + .5 * rnd(i, 2, 172), 1085.5 + 3.6 * rnd(i, 3, 172)); let p = flutter(c, i + 12, t)
+    fly(p, flutter(c, i + 12, t + .1) - p, 48° + 46° * sin(t * 34 + 2 * i), .15, i % 3 == 0 ? mix(crop.lit, foam.lit, .3) : foam.lit, wood.shade, smooth(98, 100, t) * smooth(114, 112, t)) } }
+}
+fn eye_near(z: float) -> float { var least = 9999.0; var y = 0.0; for k in 0..13 { let e = way[8 + k].p; if abs(e.z - z) < least { least = abs(e.z - z); y = e.y } } return y }
+// two dragonflies over the pond: they stand in the air, then dart to the next place
+fn dart(i: int, s: float) -> vec3 {
+  let u = s / 1.25 + .37 * i; let n = int(floor(u)); let k = smooth(.76, 1, u - n); let a = (rnd(i, n, 173), rnd(i, n, 174), rnd(i, n, 175)); let b = (rnd(i, n + 1, 173), rnd(i, n + 1, 174), rnd(i, n + 1, 175))
+  let q = mix(a, b, k); return (-37.4 + 4.2 * q.x, 44.9 + .75 * q.y + .03 * sin(s * 11 + i), 1080.9 + 1.6 * q.z)
+}
+thing dragonflies() {
+  if t < 97 || t > 111 { return } let there = smooth(97, 98.5, t) * smooth(111, 109.5, t)
+  for i in 0..3 { let p = dart(i, t); let v = dart(i, t + .15) - dart(i, t - .15); let a = 137° * i + 40° * wander(t * .5, 176 + i); let f = norm(v * 6 + (sin(a), 0, cos(a)) * .3)
+    let r = norm(cross((0, 1, 0), f)); let c = i == 1 ? mix(leaf.lit, sky[4], .3) : mix(sky[5], rgb(.10, .55, 1), .55)
+    line(p + f * .05, p - f * .11, .016, c, Pen(min: 1.2, fade: 1 - there)); line(p + f * .06, p + f * .03, .028, fir.shade, Pen(min: 1.4, fade: 1 - there))
+    for q in [-1, 1] { let flap = .020 * sin(t * 170 + 2 * i); line(p + f * .02, p + r * (.085 * q) + f * .028 + (0, flap, 0), .018, foam.lit, Pen(min: .8, fade: 1 - .65 * there)); line(p, p + r * (.08 * q) - f * .022 - (0, flap, 0), .018, foam.lit, Pen(min: .8, fade: 1 - .65 * there)) } }
+}
+thing bees() {
+  if t < 99 || t > 112 { return }
+  for i in 0..16 { let c = (-46 + 9 * rnd(i, 1, 177), 46.2 + .4 * rnd(i, 2, 177), 1086 + 5 * rnd(i, 3, 177)); let u = t * (1.1 + .5 * rnd(i, 4, 177)) + 9 * i
+    let p = c + (.7 * sin(u) + .3 * sin(2.7 * u), .25 * sin(1.9 * u + i) + .1 * sin(6 * u), .7 * cos(.8 * u + i)); let q = p + (.03 * cos(u), .01, .03 * sin(u)); line(p, q, .024, i % 2 == 0 ? wood.shade : crop.half, Pen(min: 1, fade: 1 - smooth(99, 101, t) * smooth(112, 110, t))) }
+}
+// midges over the spring: two columns that dance, each dot on its own small path. Beetle's measure: they look large
+thing midges() {
+  if t < 7 || t > 26 { return }
+  let on = smooth(7, 10, t) * smooth(26, 23, t)
+  for k in 0..2 { let c = k == 0 ? (3.2, 267.6, 6.5) : (7.8, 268.8, 3.6)
+    for i in 0..46 { let u = t * (3.6 + 2 * rnd(i, k, 178)) + 5 * i; let r = .25 + .55 * rnd(i, 2 + k, 178)
+      let p = c + (r * sin(u) + .25 * wander(t * .3, 179 + k), 1.7 * (rnd(i, 4 + k, 178) - .5) + .38 * sin(1.7 * u + i), r * cos(1.2 * u + i)); line(p, p + (0, .035, 0), .045, mix(sun_colour, foam.lit, .5), Pen(min: 1.1, fade: 1 - .85 * on)) } }
+}
+// what hangs in the light of the wood: dust, needles that fall, seeds on their parachutes, small flies that shoot about
+thing in_the_light() {
+  if t < 43 || t > 66 { return }
+  for i in 0..200 { let z = 236 + 112 * rnd(i, 1, 181); let ahead_ = z - cam.o.z; if ahead_ < 1.5 || ahead_ > 46 { continue }
+    let kind = i % 5; let side = (rnd(i, 2, 181) - .5) * 17; let u = t * (.10 + .08 * rnd(i, 3, 181)) + rnd(i, 4, 181) + 20; let n = int(floor(u)); let k = u - n
+    let up = .4 + 6.5 * rnd(i, n, 182); let x = river_x(z) + side; let y0 = river_y(z)
+    let p = kind == 0 ? (x + .5 * sin(9 * k), y0 + up + 2 - 3.5 * k, z) : (x + 1.2 * wander(t * .16 + i, 183), y0 + up + .6 * wander(t * .2 + 3 * i, 184), z + 1.3 * k)
+    let a = smooth(0, .15, k) * smooth(1, .85, k) * smooth(kind == 1 ? 4 : 1.5, kind == 1 ? 9 : 4, ahead_) * smooth(46, 30, ahead_) * smooth(43, 46, t); if a < .05 || !seen(p, .3) { continue }
+    // bright where a shaft of light goes through here, faint in the shade
+    var lit_ = 0.0; for b in beam_feet { if abs(b.y - z) > 26 { continue }
+      let foot = (river_x(b.y) + b.x, y0, b.y); let q = p - foot; let d = dot(q, shaft_way); if d > 0 { lit_ = max(lit_, smooth(.75 * b.z, .35 * b.z, len(q - shaft_way * d))) } }
+    if z > 334 { lit_ = 1 }
+    let c = mix(sky[4], mix(sun_colour, foam.lit, .4), lit_); let see = a * (.22 + .78 * lit_)
+    if kind == 1 { line(p, p + (.02, -.10, 0), .02, c, Pen(min: .7, fade: 1 - see)); for q in 0..5 { let w = 72° * q + i; line(p, p + (.07 * cos(w), .055, .07 * sin(w)), .012, c, Pen(min: .6, fade: 1 - .8 * see)) } }
+    else if kind == 0 { line(p, p + (.06 * cos(t * 3 + i), -.05, .06 * sin(t * 3 + i)), .014, c, Pen(min: .9, fade: 1 - see)) }
+    else { let s = .018 + .02 * rnd(i, 5, 181); line(p, p + bug_right * s, s, c, Pen(min: 1.1, fade: 1 - see)) } }
+}
+
+// ---- who flies when
+thing wings() {
+  storm_birds(); if t > 139.5 { return }
+  let flee = smooth(124, 140, t); let off = (-46 * flee, 5 * flee, -190 * flee * flee)            // before the front all go with it, low, the way it goes
+  if t < 30 { flock((150, 300, 95), 26, 9, 11, 5, 1, .9, 2.6, .6, 1) }                                   // choughs before the Horn
+  if t > 50 && t < 55.5 { for i in 0..3 { let k = (t - 50.6 - .5 * i) / 3.2; if k < 0 || k > 1 { continue }        // jays cross the brook, left to right
+    let p = (mix(-40, 40, k), river_y(312) + 6.5 + .8 * i - 5 * k * (1 - k) + .25 * sin(16 * k + i), 309 + 4 * i + 6 * k); bird(p, (80, -5 * (1 - 2 * k), 6), beat_of(i + 80, 3.6, .3), .54, 4) } }
+  if t > 59 && t < 74 { flock((150, 204, 640), 30, 4, 12, 1, 3, 2.3, .6, .95, 3) }                        // a hawk, high at the right, while the river writes
+  if t > 68 && t < 87 { flock((-9, 132, 383), 13, 26, 5.5, 15, 2, .32, 6, .4, 4); flock((13, 104, 385), 13, 24, 6, 15, 2, .32, 6, .4, 5) }      // martins along the wall
+  if t > 69.5 && t < 89 { flock((-10, 128, 404), 27, 15, 9, 12, 1, .9, 2.4, .55, 6) }                      // choughs before the white: far below the edge till we fall past them
+  if t > 78.6 && t < 82.6 { let k = (t - 78.6) / 4; bird((mix(-3, -16, k), 48.9 + .25 * sin(30 * k), mix(404, 486, k)), (-13, 0, 82), beat_of(90, 9, 0), .30, 6) }       // a dipper
+  if t > 76 && t < 88 { swallow((-24, 72, 512), 15, 7, 1.5, 0); swallow((-31, 74, 520), 13, 7, 1.7, 1) }
+  pigeons()
+  if t > 86 && t < 101 { for i in 0..8 { swallow((10 + 9 * i - 30 * (i % 3), 66 + 3 * (i % 4), 790 + 32 * i), 26, 8, .95 + .07 * i, i + 4) } }
+  if t > 85 && t < 134 { flock((70, 142, 1390) + off * 1.3, 46, 6, 14, 1, 3, 2.6, .6, .95, 7, smooth(134, 131, t)); if t > 88 { flock((-70, 128, 1330) + off * 1.3, 38, 6, 12, 1, 3, 2.4, .6, .95, 8, smooth(134, 131, t)) } }       // two kites
+  if t > 104 { for i in 0..9 { swallow(off * (1 + .12 * i) + mix((-72 + 9 * i, 56 + 1.5 * (i % 4), 1090 + 8 * (i % 3)), (-96 + 13 * i, 53, 1062 + 9 * (i % 4)), smooth(112, 121, t)), 19, mix(5, 2.6, smooth(114, 122, t)), 1.15 + .06 * i, i + 14, smooth(104, 106, t) * smooth(139.5, 137.5, t)) } }
+  if t > 103 { let there = smooth(103, 105, t) * smooth(139.5, 137.5, t); for i in 0..40 {                          // rooks behind the plough: they walk, some lift and settle again
+    let life = 7 + 5 * rnd(i, 1, 185); let u = t / life + rnd(i, 2, 185) + 10; let n = int(floor(u)); let k = u - n; let from = (72 + 60 * rnd(i, n, 186), 0, 1168 + 46 * rnd(i, n, 187)); let to = (72 + 60 * rnd(i, n + 1, 186), 0, 1168 + 46 * rnd(i, n + 1, 187))
+    let go = smooth(.62, 1, k); let q = mix(from, to, go); let up = 26 * go * (1 - go) * (.5 + rnd(i, 3, 185)); let p = (q.x, height(q.x, q.z) + .4 + up, q.z)
+    let gone_ = max(t - 126.5 - 6 * rnd(i, 4, 185), 0); if gone_ > 0 { if gone_ < 9 { bird(p + (-3.5 * gone_ + 3 * sin(gone_ + i), 9 * (1 - exp(-.6 * gone_)) + sin(2 * gone_ + i), -(6 + 4 * rnd(i, 6, 185)) * gone_ * smooth(0, 1.5, gone_)), (-3, 1, -9), beat_of(i + 120, 4.4, .1), .95, 1, 0, there) } continue }
+    if up > .05 { bird(p, to - from, beat_of(i + 120, 3.4, .2), .95, 1, 0, there) } else { line(p, p + (.35, .12, 0), .28, fir.shade, Pen(min: 1.2, taper: true, fade: 1 - there)) } } }
+  if t < 124.5 { butterflies(); dragonflies(); bees(); midges(); in_the_light() }
+}
+
+// ---- the storm: doves in a knot, thrown up from behind the mill when the front strikes, over us and away; crows that fight
+// their way down to the poplars; after it swifts over the wet river, storks before the wall of cloud
+thing storm_birds() {
+  if t > 136 && t < 141 { for i in 0..17 { let a = t - 136.1 - .5 * rnd(i, 1, 631); if a < 0 { continue }
+      let q = (-6 + 13 * (rnd(i, 2, 631) - .5), 57 + 5 * rnd(i, 3, 631), 1128 + 7 * rnd(i, 4, 631)); let knot = (2.6 * sin(5 * a + i), 1.8 * cos(6 * a + 2 * i), 2.4 * cos(4 * a + i))
+      bird(q + (-2 * a, 7 * a - .5 * a * a, -9 * a - 5.5 * a * a) + knot * min(a, 1), (9 * cos(5 * a + i), 5 * sin(6 * a + i), -16), beat_of(i + 640, 7, .1), .60, 0, .9 * sin(4.4 * a + i), smooth(141, 139.8, t)) } }
+  if t > 138 && t < 150 { for i in 0..9 { let k = (t - 138 - .5 * i) / 11; if k < 0 || k > 1 { continue }          // crows, sideways against the wind
+      let p = mix((70 + 10 * i, 88 + 3 * (i % 3), 1240), (-62 + 5 * i, 58 + 2 * (i % 4), 1165), k) + (7 * wander(.9 * t + i, 641), 4 * wander(1.3 * t + i, 642), 6 * wander(.8 * t + i, 643)); bird(p, (-1, -.1, 1.4), beat_of(i + 660, 5, .1), .95, 1, .5 * sin(3 * t + i)) } }
+  if t > 181 && t < 193 { for i in 0..8 { swallow(eye_at(184.5) + towards(376°, 13°) * 62 + (5 * (i % 3), 2 * (i % 4), 6 * i), 30, 10, .8 + .06 * i, i + 40, smooth(181, 182.5, t) * smooth(193, 191.5, t)) } }
+  if t > 193 && t < 206 { flock(eye_at(198) + towards(546°, 9°) * 210, 34, 7, 15, 7, 3, 2.1, .5, .95, 14, smooth(193, 194.5, t) * smooth(206, 204.5, t)) }
+}

@@ -1,0 +1,814 @@
+=== used T
+use smoke
+world { puff((0, 1, 0)); puff((4, 1, 0), 2) }
+==> library/smoke/smoke.onda
+export ink grey = look.haze | look.sun | look.under
+material Puff { ink = grey }
+export thing puff(p: vec3, r: float = 1) { lump(p, r * swell(), Puff()) }
+fn swell() -> float = 1.5
+--- right
+=== used_for_nothing T
+use smoke
+==> library/smoke/smoke.onda
+export thing puff(p: vec3) { powder(p, 1, .5, 0) }
+--- right
+=== used_twice T
+use smoke
+use smoke
+world { puff((0, 1, 0)) }
+==> library/smoke/smoke.onda
+export thing puff(p: vec3) { lump(p, 1, Puff()) }
+material Puff { ink = grey }
+ink grey = look.haze | look.sun | look.under
+--- right
+=== not_exported T
+use smoke
+world { puff((0, swell(), 0), kind: .thick); lump((0, 9, 0), 1, Puff()) }
+let a = grey.lit; let b: Kind = .thin
+==> library/smoke/smoke.onda
+ink grey = look.haze | look.sun | look.under
+material Puff { ink = grey }
+enum Kind { thin, thick }
+export thing puff(p: vec3) { lump(p, swell(), Puff()) }
+fn swell() -> float = 1.5
+--- 2:18: nothing here is called swell. The library smoke has one, but does not export it
+--- 2:31: puff has no kind. It takes p
+--- 2:65: nothing here is called Puff. The library smoke has one, but does not export it
+--- 3:9: there is no ink grey. The library smoke has one, but does not export it
+--- 3:26: there is no type Kind. The library smoke has one, but does not export it
+--- 3:33: no enum has a name .thin
+=== not_used_yet T
+world { smoke((0, 1, 0)) }
+==> library/smoke/smoke.onda
+export thing smoke(p: vec3) { line(p, p + (0, 1, 0), .1, look.haze) }
+--- 1:9: nothing here is called smoke. The library smoke has it. Write at the top: use smoke
+=== not_there T
+use rain
+use smok
+world { rain() }
+==> library/smoke/smoke.onda
+export thing smoke(p: vec3) { line(p, p + (0, 1, 0), .1, look.haze) }
+--- 1:1: there is no library rain in library/. Put it there with: onda add rain
+--- 2:1: there is no library smok in library/. Do you mean smoke? Put it there with: onda add smok
+=== letter_for_letter T
+use Smoke
+world { smoke((0, 1, 0)) }
+==> library/smoke/smoke.onda
+export thing smoke(p: vec3) { line(p, p + (0, 1, 0), .1, look.haze) }
+--- 1:1: there is no library Smoke in library/. Do you mean smoke? Put it there with: onda add Smoke
+=== a_file_of_the_film T
+use parts
+world { part() }
+==> parts.onda
+thing part() { line((0, 1, 0), (0, 2, 0), .1, look.haze) }
+--- 1:1: all .onda files of a folder see each other without a word: leave out use parts
+=== no_file_in_it T
+use smoke
+==> library/smoke/library.conf
+version = 1
+--- 1:1: library/smoke/ holds no .onda file
+=== in_two_libraries T
+use smoke
+use fire
+world { puff((0, 1, 0)); spark((0, 1, 0)) }
+==> library/smoke/a.onda
+export thing puff(p: vec3) { line(p, p + (0, 1, 0), .1, look.haze) }
+==> library/fire/a.onda
+export thing puff(p: vec3) { line(p, p + (0, 2, 0), .1, look.sun) }
+export thing spark(p: vec3) { puff(p) }
+--- 2:5: puff is exported by smoke, too. Give one of the two another name here: use fire(puff: fire_puff)
+=== in_two_libraries_with_a_new_name T
+use smoke
+use fire(puff: fire_puff)
+world { puff((0, 1, 0)); fire_puff((0, 1, 0)) }
+==> library/smoke/a.onda
+export thing puff(p: vec3) { line(p, p + (0, 1, 0), .1, look.haze) }
+==> library/fire/a.onda
+export thing puff(p: vec3) { line(p, p + (0, 2, 0), .1, look.sun) }
+--- right
+=== new_names T
+use smoke(my_puff: puff, puf: b, Kind: kind, puff: Puff, tree_: tree)
+==> library/smoke/a.onda
+export thing puff(p: vec3) { line(p, p + (0, 1, 0), .1, look.haze) }
+export enum Kind { thin, thick }
+--- 1:11: the name in the library comes first, then your own: use smoke(puff: my_puff)
+--- 1:26: the library smoke exports no puf. Do you mean puff?
+--- 1:40: kind: the names of structs, enums and materials begin with a capital: Kind
+--- 1:52: Puff: only structs, enums and materials begin with a capital: puff
+--- 1:58: the library smoke exports no tree_
+=== new_names_that_are_there T
+use smoke(puff: hill, grey: haze, Kind: Ink)
+fn hill(x: float) -> float = x
+==> library/smoke/a.onda
+export thing puff(p: vec3) { line(p, p + (0, 1, 0), .1, look.haze) }
+export ink grey = look.haze | look.sun | look.under
+export enum Kind { thin, thick }
+--- 1:29: every look has a row haze of its own: give the ink another name
+--- 1:41: Ink is a type of the language: take another name
+--- note 1:17: hill is your own (p.onda:2), so that of the library smoke is not seen. With another name it is: use smoke(puff: smoke_puff)
+=== the_film_has_the_name_too T
+use smoke
+thing puff(p: vec3, high: float) { line(p, p + (0, high, 0), .1, look.haze) }
+world { puff((0, 1, 0), 3) }
+==> library/smoke/a.onda
+export thing puff(p: vec3) { line(p, p + (0, 1, 0), .1, look.haze) }
+--- right
+--- note 1:5: puff is your own (p.onda:2), so that of the library smoke is not seen. With another name it is: use smoke(puff: smoke_puff)
+=== a_function_and_a_value_of_one_name T
+use smoke
+let puff = 3.0
+world { puff((0, puff, 0)) }
+==> library/smoke/a.onda
+export thing puff(p: vec3) { line(p, p + (0, 1, 0), .1, look.haze) }
+--- right
+=== the_engine_has_the_name_too T
+use trees
+world { tree((0, 1, 0)) }
+==> library/trees/a.onda
+export thing tree(p: vec3) { lump(p, 1, Leaf()) }
+material Leaf { ink = green }
+ink green = look.haze | look.sun | look.under
+fn seen(p: vec3) -> bool = true
+--- right
+--- note 1:5: tree is that of the library trees, not that of the engine. With another name both are there: use trees(tree: trees_tree)
+=== sees_nothing_of_the_film T
+use smoke
+let wide = 3.0
+fn hill(x: float) -> float = x
+world { puff((0, 1, 0)) }
+==> library/smoke/a.onda
+export thing puff(p: vec3) { line(p, p + (0, hill(wide), 0), .1, grass.lit); lump(p, 1, Rock()) }
+--- library/smoke/a.onda:1:46: in the library smoke: nothing here is called hill. The film has one, but a library sees nothing of the film: let it come in as an argument
+--- library/smoke/a.onda:1:66: in the library smoke: there is no ink grass. The film has one, but a library sees nothing of the film: let it come in as an argument
+--- library/smoke/a.onda:1:89: in the library smoke: nothing here is called Rock. The film has one, but a library sees nothing of the film: let it come in as an argument
+=== the_land T
+use smoke
+world { puff((0, 1, 0)) }
+ground { fn height(x, z: float) -> float { return x / 9 } }
+==> library/smoke/a.onda
+export thing puff(p: vec3) { line(p, (p.x, height(p.x, p.z), p.z), .1, look.haze) }
+--- right
+=== no_land T
+use smoke
+world { puff((0, 1, 0)) }
+==> library/smoke/a.onda
+export thing puff(p: vec3) { line(p, (p.x, height(p.x, p.z), p.z), .1, look.haze) }
+--- right
+=== no_way T
+use smoke
+world { puff((0, 1, 0)) }
+==> library/smoke/a.onda
+export thing puff(p: vec3) { line(p, path_at(p.z, 0, 0), .1, look.haze) }
+--- library/smoke/a.onda:1:38: in the library smoke: path_at asks the ground, and this film has none with path_x: ground { fn path_x(...) }
+=== asks_what_no_library_can T
+use smoke
+world { puff((0, 1, 0)) }
+==> library/smoke/a.onda
+export thing puff(p: vec3) { line(p, (0, path_y(p.z), 0), .1, look.haze) }
+--- library/smoke/a.onda:1:42: in the library smoke: path_y is asked of the ground, and this film has none with it: ground { fn path_y(z: float) -> float ... }
+=== no_kind T
+use smoke
+world { puff((0, 1, 0)) }
+ground { fn height(x, z: float) -> float { return x / 9 } }
+==> library/smoke/a.onda
+export thing puff(p: vec3) { line(p, p + (0, 1, 0), .1, kind(p, p).lit) }
+--- right
+=== no_kind_and_no_ink
+film "x" { }
+look day { sky .5 .7 .9 | .5 .7 .9 | .5 .7 .9 | .5 .7 .9 | .5 .7 .9 | .5 .7 .9 | .5 .7 .9; sun 1 1 1; haze .8 .8 .9; under .5 .3 .4 }
+shot "A" 1s { camera = Camera(from: (0, 9, -30), to: (0, 0, 0)) }
+use smoke
+world { puff((0, 1, 0)) }
+==> library/smoke/a.onda
+export thing puff(p: vec3) { line(p, p + (0, 1, 0), .1, kind(p, p).lit) }
+--- library/smoke/a.onda:1:57: in the library smoke: kind is asked of the ground, and this film has none with it: ground { fn kind(p, n: vec3) -> Ink ... }. Or give the material with the number 1 an ink
+=== no_kind_and_a_late_ink F
+film "x" { }
+look day { sky .5 .7 .9 | .5 .7 .9 | .5 .7 .9 | .5 .7 .9 | .5 .7 .9 | .5 .7 .9 | .5 .7 .9; sun 1 1 1; haze .8 .8 .9; under .5 .3 .4
+  grass 1 1 1 | .5 .5 .5 | 0 0 0; stone 1 1 1 | .5 .5 .5 | 0 0 0 }
+ink grass, stone
+let long = { var s = 0; for i in 0..40000000 { s += i % 3 } return s }
+material Ground 1 { ink = long > 3 ? stone : grass }
+shot "A" 1s { camera = Camera(from: (0, 9, -30), to: (0, 0, 0)) }
+use smoke
+world { puff((0, 1, 0)) }
+==> library/smoke/a.onda
+export thing puff(p: vec3) { line(p, p + (0, 1, 0), .1, kind(p, p).lit) }
+--- 6:27: a library asks for kind, the ink of the ground at a place. So this one must be known beforehand, but it needs long. Or say it for each place: ground { fn kind(p, n: vec3) -> Ink ... }
+=== private_types T
+use smoke
+==> library/smoke/a.onda
+struct Drop { p: vec3; r: float = 1 }
+enum Kind { thin, thick }
+export struct Row { all: [Drop] }
+export thing puff(d: Drop) { line(d.p, d.p + (0, d.r, 0), .1, look.haze) }
+export thing puffs(all: [Drop]) { for d in all { puff(d) } }
+export fn kind_of(p: vec3) -> Kind = p.y > 1 ? .thin : .thick
+export fn maybe(p: vec3) -> Drop? { return Drop(p) }
+export fn each(p: vec3, f: fn(Drop) -> float) -> float = f(Drop(p))
+export let first = Drop((0, 0, 0))
+export dial way: Kind = .thin
+export material Puff(kind: Kind) { ink = grey }
+ink grey = look.haze | look.sun | look.under
+--- library/smoke/a.onda:3:15: in the library smoke: Row is exported, and what it says of its values speaks of Drop, which is not: export struct Drop
+--- library/smoke/a.onda:4:14: in the library smoke: puff is exported, and what it says of its values speaks of Drop, which is not: export struct Drop
+--- library/smoke/a.onda:5:14: in the library smoke: puffs is exported, and what it says of its values speaks of Drop, which is not: export struct Drop
+--- library/smoke/a.onda:6:11: in the library smoke: kind_of is exported, and what it says of its values speaks of Kind, which is not: export enum Kind
+--- library/smoke/a.onda:7:11: in the library smoke: maybe is exported, and what it says of its values speaks of Drop, which is not: export struct Drop
+--- library/smoke/a.onda:8:11: in the library smoke: each is exported, and what it says of its values speaks of Drop, which is not: export struct Drop
+--- library/smoke/a.onda:9:12: in the library smoke: first is exported, and what it says of its values speaks of Drop, which is not: export struct Drop
+--- library/smoke/a.onda:10:13: in the library smoke: way is exported, and what it says of its values speaks of Kind, which is not: export enum Kind
+--- library/smoke/a.onda:11:17: in the library smoke: Puff is exported, and what it says of its values speaks of Kind, which is not: export enum Kind
+=== exported_types T
+use smoke
+world { puff(Drop((0, 1, 0), 2)); puff(first, .thick); lump((0, 5, 0), 1, Puff(.thin)) }
+==> library/smoke/a.onda
+export struct Drop { p: vec3; r: float = 1 }
+export enum Kind { thin, thick }
+export thing puff(d: Drop, k: Kind = .thin) { line(d.p, d.p + (0, d.r, 0), k == .thin ? .1 : .2, look.haze) }
+export let first = Drop((0, 0, 0))
+export material Puff(k: Kind) { ink = grey; paint = k == .thin ? grey.lit : grey.shade }
+ink grey = look.haze | look.sun | look.under
+--- right
+=== what_belongs_to_the_film T
+use smoke
+==> library/smoke/a.onda
+film "Smoke" { }
+look day { sun 1 1 1 }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+world { puff((0, 1, 0)) }
+scenery { puff((0, 1, 0)) }
+casters { puff((0, 1, 0)) }
+over { draw_disc((0, 1, 0), 1, #FFFFFF) }
+light(c) { return c }
+ground { fn height(x, z: float) -> float { return 0 } }
+pass dark[x, y]() -> colour { return colour_at(x, y) * .5 }
+export thing puff(p: vec3) { line(p, p + (0, 1, 0), .1, look.haze) }
+--- library/smoke/a.onda:1:1: in the library smoke: film belongs to the film, and this is a library
+--- library/smoke/a.onda:2:1: in the library smoke: look belongs to the film, and this is a library
+--- library/smoke/a.onda:3:1: in the library smoke: shot belongs to the film, and this is a library
+--- library/smoke/a.onda:4:1: in the library smoke: a library draws nothing by itself. Write export thing NAME(...), and the film calls it in its own world { }
+--- library/smoke/a.onda:5:1: in the library smoke: a library draws nothing by itself. Write export thing NAME(...), and the film calls it in its own scenery { }
+--- library/smoke/a.onda:6:1: in the library smoke: a library draws nothing by itself. Write export thing NAME(...), and the film calls it in its own casters { }
+--- library/smoke/a.onda:7:1: in the library smoke: a library draws nothing by itself. Write export thing NAME(...), and the film calls it in its own over { }
+--- library/smoke/a.onda:8:1: in the library smoke: a library changes no light by itself. Write export fn NAME(c: colour) -> colour, and the film calls it in its own light(c) { }
+--- library/smoke/a.onda:9:1: in the library smoke: ground belongs to the film, and this is a library
+--- library/smoke/a.onda:10:1: in the library smoke: pass belongs to the film, and this is a library
+=== what_belongs_to_programs T
+use smoke
+==> library/smoke/a.onda
+use system
+extern fn from_c(x: float) -> float
+given fn to_c(x: float) -> float
+var count = 0
+export thing puff(p: vec3) { line(p, p + (0, 1, 0), .1, look.haze) }
+--- library/smoke/a.onda:1:1: in the library smoke: a library is for films, and use system is for programs that draw none
+--- library/smoke/a.onda:2:8: in the library smoke: extern is only for files that say `use system`; a film has nothing outside itself
+--- library/smoke/a.onda:3:7: in the library smoke: given is only for files that say `use system`: a film speaks only with the engine
+--- library/smoke/a.onda:4:1: in the library smoke: a film keeps nothing from one frame to the next. For the whole film write let; for one frame a dial, set by the shots; inside a function var is fine
+=== export_in_the_film T
+export thing puff(p: vec3) { line(p, p + (0, 1, 0), .1, look.haze) }
+--- 1:1: export is for libraries, and here is the film itself: all its files see each other without a word
+=== export_before_a_value_in_the_film T
+export let a = 3
+--- 1:1: export is for libraries, and here is the film itself: all its files see each other without a word
+=== export_before_a_function_in_the_film T
+export fn twice(x: float) -> float = 2 * x
+--- 1:8: export is for libraries, and here is the film itself: all its files see each other without a word
+=== export_before_what T
+use smoke
+==> library/smoke/a.onda
+export world { }
+export use fire
+export var a = 3
+export puff(p: vec3) { }
+--- library/smoke/a.onda:1:8: in the library smoke: export stands before thing, fn, material, ink, dial, mood, let, struct, enum
+--- (the same in line 2, line 3, line 4)
+=== mistakes_inside T
+use smoke
+use fire
+world { puff((0, 1, 0)); spark((0, 1, 0)) }
+let a = 1 + "b"
+==> library/smoke/a.onda
+export thing puff(p: vec3) { line(p, p + (0, tall, 0), .1, look.haze) }
+==> library/smoke/b.onda
+let tall: float = "3"
+fn unused() -> int = nothing_here
+==> library/fire/a.onda
+export thing spark(p: vec3) { let q = p + 1; line(p, q, .1, look.haze) }
+--- 4:9: texts are joined in a text: "{a}{b}"; out += "..." makes one longer
+--- library/smoke/b.onda:1:20: in the library smoke: tall wants a number with a fraction (float), and this is a text
+--- library/smoke/b.onda:2:22: in the library smoke: nothing here is called nothing_here
+--- library/fire/a.onda:1:39: in the library fire: a vector and a number do not go together: write all its parts, p + (0, 1, 0)
+=== cannot_be_read T
+use smoke
+world { puff((0, 1, 0)) }
+==> library/smoke/a.onda
+export thing puff(p: vec3) { line(p, p + (0, 1, 0, .1, look.haze) }
+export ink grey = look.haze look.sun
+--- library/smoke/a.onda:1:34: in the library smoke: this ( is never closed
+--- library/smoke/a.onda:2:12: in the library smoke: grey needs 3 colours (lit | half | shade), here are 1
+=== inks_as_formulas F
+film "One" { }
+use smoke
+look day { sky .34 .72 .94 | .34 .72 .94 | .28 .66 .93 | .24 .62 .93 | .20 .58 .92 | .16 .53 .91 | .10 .42 .86
+  sun 1 .97 .80; haze .60 .74 .97; under 1 .46 .24; warm .9 .5 .3 | .7 .3 .2 | .4 .2 .3 }
+look dusk { rest from day; sun 1 .5 .3 }
+shot "One" 2s { look = day; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)); }
+world { lump((0, 1, 0), 1, Puff()) }
+==> library/smoke/a.onda
+export ink grey = mix(look.haze, warm.lit, .5) | dimmed(warm.half) | look.sky[0]
+export ink warm = look.sun | look.haze | look.under
+fn dimmed(c: colour) -> colour = c * .5
+export material Puff { ink = grey }
+--- right
+=== inks_without_colours T
+use smoke
+==> library/smoke/a.onda
+export ink a = noise(0, 0, 3) | look.haze | 3.5
+export ink b
+export ink c = 3 | "a" | (1, 2, 3)
+--- library/smoke/a.onda:1:16: in the library smoke: each colour of a wants a colour, and this is a number with a fraction (float)
+--- library/smoke/a.onda:2:12: in the library smoke: an ink of a library brings its colours along, made of those of the film: ink b = look.sun | look.haze | look.under
+--- library/smoke/a.onda:3:16: in the library smoke: each colour of c wants a colour, and this is a whole number (int)
+--- library/smoke/a.onda:3:21: in the library smoke: each colour of c wants a colour, and this is a text
+--- library/smoke/a.onda:3:26: in the library smoke: a colour is written rgb(1, 2, 3)
+=== inks_that_lean_on_more T
+use smoke
+world { puff((0, 1, 0)) }
+==> library/smoke/a.onda
+export ink a = look.sun * t | haze | sky[0]
+export ink e = haze | under | sky[0]
+export ink b = look.sun | look.haze * warmth | under
+export ink c = look.sun | look.haze | seen_there(cam.o)
+export ink d = look.sun | look.haze | a.shade
+export dial warmth: float = .5
+fn seen_there(p: vec3) -> colour = p.x > 0 ? look.sun : look.haze
+export thing puff(p: vec3) { line(p, p + (0, 1, 0), .1, d.lit) }
+--- library/smoke/a.onda:1:27: in the library smoke: a is worked out once for each look, so its colours lean on nothing but look, and this is t
+--- library/smoke/a.onda:2:16: in the library smoke: e is worked out once for each look, so its colours lean on nothing but look, and this is haze: write look.haze
+--- library/smoke/a.onda:3:39: in the library smoke: b is worked out once for each look, so its colours lean on nothing but look, and this is warmth
+--- library/smoke/a.onda:4:50: in the library smoke: c is worked out once for each look, so its colours lean on nothing but look, and this is cam
+=== inks_that_need_themselves T
+use smoke
+world { puff((0, 1, 0)) }
+==> library/smoke/a.onda
+export ink a = look.sun | a.lit | look.under
+export ink b = look.sun | look.haze | c.half
+export ink c = look.sun | b.shade | look.under
+export thing puff(p: vec3) { line(p, p + (0, 1, 0), .1, b.lit) }
+--- library/smoke/a.onda:2:12: in the library smoke: b needs itself to be worked out
+=== inks_of_the_film F
+film "One" { }
+ink stone, pale = mix(stone.lit, look.haze, .5) | stone.half | stone.shade
+look day { sky .34 .72 .94 | .34 .72 .94 | .28 .66 .93 | .24 .62 .93 | .20 .58 .92 | .16 .53 .91 | .10 .42 .86
+  sun 1 .97 .80; haze .60 .74 .97; under 1 .46 .24; stone .9 .5 .3 | .7 .3 .2 | .4 .2 .3 }
+material Pale { ink = pale }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)); }
+world { lump((0, 1, 0), 1, Pale()) }
+--- right
+=== colours_behind_becomes T
+ink a = .5 .6 .7 | .5 .6 .7 | .5 .6 .7
+ink b = #808080 | #808080
+ink c = #808080
+--- 1:12: behind = a colour is a value: rgb(.68, .8, .32) or #ADCC52
+--- 2:5: b needs 3 colours (lit | half | shade), here are 2
+--- 3:5: c needs 3 colours (lit | half | shade), here are 1
+=== rows_for_inks_of_libraries F
+film "One" { }
+use smoke
+look day { sky .34 .72 .94 | .34 .72 .94 | .28 .66 .93 | .24 .62 .93 | .20 .58 .92 | .16 .53 .91 | .10 .42 .86
+  sun 1 .97 .80; haze .60 .74 .97; under 1 .46 .24; grey .9 .5 .3 | .7 .3 .2 | .4 .2 .3
+  hidden .9 .5 .3 | .7 .3 .2 | .4 .2 .3 }
+look dusk { rest from day }
+shot "One" 2s { look = day; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)); }
+world { puff((0, 1, 0)) }
+==> library/smoke/a.onda
+export ink grey = look.sun | look.haze | look.under
+ink hidden = look.sun | look.haze | look.under
+export thing puff(p: vec3) { line(p, p + (0, 1, 0), .1, grey.lit); line(p, p - (0, 1, 0), .1, hidden.lit) }
+--- 5:3: there is no ink hidden. The library smoke has one, but does not export it
+=== numbers_of_materials T
+use smoke
+use fire
+world { puff((0, 1, 0)); spark((0, 1, 0)); lump((0, 1, 0), 1, Sand()) }
+material Sand 3 { ink = stone }
+material Clay { ink = stone }
+material Loam 0 { ink = stone }
+material Peat 255 { ink = stone }
+==> library/smoke/a.onda
+export thing puff(p: vec3) { lump(p, 1, Rock()); lump(p, 1, Ash()); lump(p, 1, Soot()); lump(p, 1, Tar()) }
+material Rock 3 { ink = grey }
+material Ash 3 { ink = grey }
+material Soot 1 { ink = grey; fade = .5 }
+material Tar 300 { ink = grey }
+ink grey = look.sun | look.haze | look.under
+==> library/fire/a.onda
+export thing spark(p: vec3) { lump(p, 1, Rock()) }
+material Rock 3 { ink = red }
+ink red = look.sun | look.haze | look.under
+--- 4:10: the number 3 belongs to Rock (p.onda:0). It is the seed of the strokes: give this one a new number
+--- 6:10: the number of a material goes from 1 to 254
+--- (the same in line 7, library/smoke/a.onda:5)
+--- library/smoke/a.onda:3:10: in the library smoke: the number 3 belongs to Rock (library/smoke/a.onda:2). It is the seed of the strokes: give this one a new number
+=== too_many_inks F
+film "One" { }
+use smoke
+@31 ink a#
+look day { sky .34 .72 .94 | .34 .72 .94 | .28 .66 .93 | .24 .62 .93 | .20 .58 .92 | .16 .53 .91 | .10 .42 .86
+  sun 1 .97 .80; haze .60 .74 .97; under 1 .46 .24
+@31 a# .5 .5 .5 | .5 .5 .5 | .5 .5 .5
+}
+world { puff((0, 1, 0)) }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+==> library/smoke/a.onda
+ink grey = look.sun | look.haze | look.under
+ink red = look.sun | look.haze | look.under
+ink not_used = look.sun | look.haze | look.under
+export thing puff(p: vec3) { line(p, p + (0, 1, 0), .1, grey.lit); line(p, p + (0, 1, 0), .1, red.lit) }
+--- library/smoke/a.onda:2:5: in the library smoke: a film can have 32 inks, and here are 33: 31 of the film, 2 of smoke
+=== one_that_needs_another T
+use rain
+world { drop((0, 9, 0)) }
+==> library/rain/a.onda
+use wind
+export thing drop(p: vec3) { line(p, p + wind_at(p), .1, look.haze) }
+==> library/rain/library.conf
+version = 1
+needs = wind
+==> library/wind/a.onda
+export dial wind: vec3 = (3, 0, 0)
+export fn wind_at(p: vec3) -> vec3 = wind * (1 + p.y / 100)
+--- right
+=== the_film_does_not_see_that_one T
+use rain
+world { drop((0, 9, 0)); lump(wind_at((0, 1, 0)), 1, Rock()) }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)); wind = (2, 0, 0) }
+==> library/rain/a.onda
+use wind
+export thing drop(p: vec3) { line(p, p + wind_at(p), .1, look.haze) }
+==> library/rain/library.conf
+needs = wind
+==> library/wind/a.onda
+export dial wind: vec3 = (3, 0, 0)
+export fn wind_at(p: vec3) -> vec3 = wind * (1 + p.y / 100)
+--- 2:31: nothing here is called wind_at. The library wind has it. Write at the top: use wind
+--- 3:67: there is no dial wind. The library wind has it. Write at the top: use wind
+=== a_dial_of_a_library T
+use wind
+world { line((0, 1, 0), wind_at((0, 9, 0)), .1, look.haze) }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)); wind = (2, 0, 0) ~> (4, 0, 0); gusts = 1 }
+==> library/wind/a.onda
+export dial wind: vec3 = (3, 0, 0)
+dial gusts: float = .5
+export fn wind_at(p: vec3) -> vec3 = wind * (1 + p.y / 100 + gusts)
+--- 3:98: there is no dial gusts. The library wind has one, but does not export it
+=== a_mood_of_a_library T
+use wind
+world { line((0, 1, 0), wind, .1, look.haze) }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)); use gale(9); use calm }
+==> library/wind/a.onda
+export dial wind: vec3 = (3, 0, 0)
+export mood gale(force: float) { wind = (force, 0, 0); sun = (1, .2, 0) }
+mood calm { wind = (0, 0, 0) }
+--- 3:80: calm is no mood. use takes over the settings of a mood. The library wind has one, but does not export it
+=== comments_in_library_conf T
+use rain
+world { rain((0, 1, 0)) }
+==> library/rain/library.conf
+# needs = nothing
+version = 3 # needs = nothing, too
+needs = wind, sea # and = nobody else
+==> library/rain/a.onda
+use wind; use sea
+export thing rain(p: vec3) { line(p, p + breeze, sea_level, look.haze) }
+==> library/wind/a.onda
+export let breeze = (1, 0, 0)
+==> library/sea/a.onda
+export let sea_level = .1
+--- right
+=== not_named_in_library_conf T
+use rain
+world { drop((0, 9, 0)) }
+==> library/rain/a.onda
+use wind
+use cloud
+export thing drop(p: vec3) { line(p, p + wind, .1, look.haze) }
+==> library/rain/library.conf
+needs = sea, cloud
+==> library/wind/a.onda
+export let wind = (3, 0, 0)
+==> library/cloud/a.onda
+export let cover = .5
+--- library/rain/a.onda:1:1: in the library rain: library/rain/library.conf has to name it, so that `onda add` brings it along: needs = sea cloud wind
+=== needs_one_that_is_not_there T
+use rain
+world { drop((0, 9, 0)) }
+==> library/rain/a.onda
+use wind
+export thing drop(p: vec3) { line(p, p + wind, .1, look.haze) }
+==> library/rain/library.conf
+needs = wind
+--- library/rain/a.onda:1:1: in the library rain: there is no library wind in library/. Put it there with: onda add wind
+=== in_a_circle T
+use rain
+==> library/rain/a.onda
+use wind
+export let drops = gusts + 1
+==> library/rain/library.conf
+needs = wind
+==> library/wind/a.onda
+use cloud
+export let gusts = cover + 1
+==> library/wind/library.conf
+needs = cloud
+==> library/cloud/a.onda
+use rain
+export let cover = drops + 1
+==> library/cloud/library.conf
+needs = rain
+--- library/rain/a.onda:1:1: in the library rain: rain needs wind, and that needs rain: libraries go in one direction. Put what both need into a third one
+=== uses_itself T
+use rain
+==> library/rain/a.onda
+use rain
+export let drops = 3
+--- library/rain/a.onda:1:1: in the library rain: all files of a library see each other without a word: leave out use rain
+=== a_function_of_the_film T
+use beads
+fn on_a_ring(i: int) -> vec3 = (3 * cos(30° * i), 1, 3 * sin(30° * i))
+world { beads(12, on_a_ring); beads(3, beside); beads(4, (0, 1, 0)) }
+fn beside(i: float) -> vec3 = (i, 1, 0)
+==> library/beads/a.onda
+export thing beads(count: int, where: fn(int) -> vec3) { for i in 0..count { lump(where(i), .2, Bead(id: i)) } }
+material Bead { ink = glass }
+ink glass = look.haze | look.sun | look.under
+--- 3:40: where of beads wants fn(int) -> vec3, and this is fn(float) -> vec3
+--- 3:58: where of beads wants a function, and this is a place or direction (vec3)
+=== the_same_names_in_both T
+use a
+use b
+thing helper(p: vec3) { line(p, p + (0, 3, 0), .1, tone.lit) }
+ink tone = look.sun | look.haze | look.under
+material Tower 5 { ink = tone }
+world { helper((0, 1, 0)); one((0, 1, 0)); two((0, 1, 0)); lump((0, 5, 0), 1, Tower()) }
+==> library/a/a.onda
+export thing one(p: vec3) { helper(p); lump(p, 1, Tower()) }
+thing helper(p: vec3) { line(p, p + (0, 1, 0), .1, tone.lit) }
+ink tone = look.haze | look.sun | look.under
+material Tower { ink = tone }
+==> library/b/a.onda
+export thing two(p: vec3) { helper(p, 2); lump(p, 1, Tower()) }
+thing helper(p: vec3, tall: float) { line(p, p + (0, tall, 0), .1, tone.lit) }
+ink tone = look.under | look.haze | look.sun
+material Tower { ink = tone }
+--- right
+=== the_example_of_a_library F
+==> library/rain/example/film.onda
+use rain
+use wind
+film "Rain" { }
+look day { sky .34 .72 .94 | .34 .72 .94 | .28 .66 .93 | .24 .62 .93 | .20 .58 .92 | .16 .53 .91 | .10 .42 .86
+  sun 1 .97 .80; haze .60 .74 .97; under 1 .46 .24 }
+shot "One" 2s { look = day; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)); wind = (3, 0, 0) }
+world { drop((0, 1, 0)); splash((0, 1, 0)) }
+==> library/rain/a.onda
+use wind
+export thing drop(p: vec3) { line(p, p + wind, .1, look.haze) }
+thing splash(p: vec3) { line(p, p - wind, .1, look.haze) }
+==> library/rain/library.conf
+needs = wind
+==> library/wind/a.onda
+export dial wind: vec3 = (3, 0, 0)
+--- library/rain/example/film.onda:7:26: nothing here is called splash. The library rain has one, but does not export it
+=== explained T explain smoke
+use smoke
+world { smoke((0, 1, 0)); smoke((0, 1, 0), .thick, r: 2) }
+==> library/smoke/GUIDE.md
+# smoke: soft puffs that drift and thin out
+
+use smoke
+==> library/smoke/library.conf
+version = 2
+needs = wind
+==> library/smoke/a.onda
+// a.onda: smoke in puffs.
+use wind
+
+// Pale where it is lit.
+export ink grey = look.haze | look.sun | look.under   // a row in the look overrules it
+// How thick it is.
+//   thin: one sees through it
+export enum Kind { thin, thick }
+export struct Puffs { all: [vec3]; r: float = 1 }     // where they are
+
+// not told, for a line is empty between
+
+export thing smoke(p: vec3, kind: Kind = .thin,
+  r: float = 1) {                                     // r: metres
+  // told by nobody
+  lump(p + gust(1), r, Puff())
+}
+export fn gust(x: float) -> vec3 = wind * x           // how far it drifts
+export let most = [1, 2, 3]
+export dial thickness: float = .5                     // 0 to 1
+export mood foggy(k: float) { haze = look.haze * k }  // for the whole shot
+export material Puff(k: float = 1) { ink = grey }
+fn helper() -> float = 1
+==> library/wind/a.onda
+export dial wind: vec3 = (3, 0, 0)
+--- smoke: a library, library/smoke, needs wind
+---   smoke: soft puffs that drift and thin out
+---   how to use it: library/smoke/GUIDE.md
+--- 
+--- // Pale where it is lit.
+--- ink grey = look.haze | look.sun | look.under  // a row in the look overrules it
+--- 
+--- // How thick it is.
+--- //   thin: one sees through it
+--- enum Kind { thin, thick }
+--- 
+--- struct Puffs { all: [vec3]; r: float = 1 }  // where they are
+--- 
+--- thing smoke(p: vec3, kind: Kind = .thin,
+---   r: float = 1)  // r: metres
+--- 
+--- fn gust(x: float) -> vec3  // how far it drifts
+--- 
+--- let most = [1, 2, 3]
+--- 
+--- dial thickness: float = .5  // 0 to 1
+--- 
+--- mood foggy(k: float)  // for the whole shot
+--- 
+--- material Puff(k: float = 1)
+--- smoke: a thing, library/smoke/a.onda:13
+---   leans on wind, library/smoke/a.onda:16, through gust
+--- status 0
+=== explained_before_it_is_used T explain smoke
+let a = 1
+==> library/smoke/a.onda
+export thing smoke(p: vec3) { line(p, p + (0, 1, 0), .1, look.haze) }
+--- smoke: a library, library/smoke
+---   this film does not see it yet. Write at the top: use smoke
+--- 
+--- thing smoke(p: vec3)
+--- status 0
+=== explained_one_that_nobody_wrote_a_page_for T explain wind
+use smoke
+==> library/smoke/a.onda
+use wind
+export thing smoke(p: vec3) { line(p, p + wind, .1, look.haze) }
+==> library/smoke/library.conf
+needs = wind
+==> library/wind/a.onda
+export dial wind: vec3 = (3, 0, 0)
+--- wind: a library, library/wind
+---   this film does not see it yet. Write at the top: use wind
+--- 
+--- dial wind: vec3 = (3, 0, 0)
+--- status 0
+=== explained_what_a_library_keeps T explain helper
+use smoke
+world { smoke((0, 1, 0)) }
+==> library/smoke/a.onda
+export thing smoke(p: vec3) { line(p, p + (0, helper(), 0), .1, look.haze) }
+fn helper() -> float = t
+--- helper: a function, library/smoke/a.onda:2
+---   fn helper() -> float
+---   leans on t, library/smoke/a.onda:2
+---   the library smoke keeps it for itself
+--- status 0
+=== explained_what_another_library_has T explain gust
+use smoke
+==> library/smoke/a.onda
+export fn gust(x: float) -> vec3 = (x, 0, 0)
+--- gust: a function, library/smoke/a.onda:1
+---   fn gust(x: float) -> vec3
+---   leans on nothing but its values
+--- status 0
+=== explained_what_lies_there T explain spark
+let a = 1
+==> library/spark/a.onda
+export thing sparks(p: vec3) { line(p, p + (0, 1, 0), .1, look.haze) }
+--- spark: a library, library/spark
+---   this film does not see it yet. Write at the top: use spark
+--- 
+--- thing sparks(p: vec3)
+--- status 0
+=== explained_a_thing_that_lies_there T explain puff
+let a = 1
+==> library/smoke/a.onda
+use wind
+// Soft.
+export thing puff(p: vec3) { line(p, p + wind + given_way(3), .1, look.haze) }
+fn given_way(i: int) -> vec3 = (3.0 * i, 0, 0)
+==> library/smoke/library.conf
+needs = wind
+==> library/wind/a.onda
+export dial wind: vec3 = (3, 0, 0)
+--- puff: a thing, library/smoke/a.onda:3
+---   // Soft.
+---   thing puff(p: vec3)
+---   leans on wind, library/smoke/a.onda:3
+---   leans on look, library/smoke/a.onda:3
+---   this film does not see it yet. Write at the top: use smoke
+--- status 0
+=== explained_that_of_two_libraries T explain roof
+use tiles
+==> library/tiles/a.onda
+export let of_clay = 1
+==> library/huts/a.onda
+export ink wall = look.sun | look.haze | look.under, roof = look.haze | look.sun | look.under
+==> library/barns/a.onda
+export let roof = 3
+--- roof: a value, library/barns/a.onda:1
+---   let roof = 3
+---   worked out once for the film
+---   this film does not see it yet. Write at the top: use barns
+--- roof: an ink, library/huts/a.onda:1
+---   roof = look.haze | look.sun | look.under
+---   this film does not see it yet. Write at the top: use huts
+--- status 0
+=== explained_its_own_first T explain roof
+let roof = 2
+==> library/barns/a.onda
+export let roof = 3
+--- roof: a value, p.onda:1
+---   worked out once for the film
+--- status 0
+=== nearly_what_a_library_keeps T explain on_the_skim
+use wind
+==> library/wind/a.onda
+export fn gust(x: float) -> float = on_the_skin(x)
+fn on_the_skin(x: float) -> float = x
+--- there is no on_the_skim in this film
+--- status 2
+=== nearly_what_lies_there T explain guts
+let a = 1
+==> library/wind/a.onda
+export fn gust(x: float) -> float = on_the_skin(x)
+fn on_the_skin(x: float) -> float = x
+--- there is no guts in this film. Do you mean gust?
+--- status 2
+=== nearly_the_name_of_a_library T explain cumulos
+let a = 1
+==> library/cumulus/a.onda
+export let most = 1
+--- there is no cumulos in this film. Do you mean cumulus?
+--- status 2
+=== helpers_of_onda T
+let a = turn_left((0, 0), (1, 0), (1, 1)) ? 1 : 0
+fn cut_plate(x: float) -> float = x
+let b = cut_plate(2)
+--- 1:9: nothing here is called turn_left. Do you mean turned?
+=== forgotten T
+world { puff((0, 1, 0)); lump((0, 9, 0), 1, Puff()); smoky((0, 9, 0)) }
+let a = grey.lit; let b = roof.lit; let c = strength; let d: Kind = Kind.thin
+fn thick(x: float) -> float { let how = deep; return x * gust(x) + how }
+==> library/smoke/a.onda
+export thing puff(p: vec3) { lump(p, 1, Puff()) }
+export material Puff { ink = grey }
+export ink grey = look.haze | look.sun | look.under, roof = mix(look.sun, look.haze, .5) | look.sun | look.sun
+export enum Kind { thin, thick }
+export dial strength: float = 1
+export mood smoky(x: float) { strength = x }
+==> library/rain/a.onda
+export let deep = 3
+==> library/rain/b.onda
+export fn gust(x: float) -> float = x
+--- 1:9: nothing here is called puff. The library smoke has it. Write at the top: use smoke
+--- 1:45: nothing here is called Puff. The library smoke has it. Write at the top: use smoke
+--- 1:54: nothing here is called smoky. The library smoke has it. Write at the top: use smoke
+--- 2:9: there is no ink grey. The library smoke has it. Write at the top: use smoke
+--- 2:27: there is no ink roof. The library smoke has it. Write at the top: use smoke
+--- 2:45: nothing here is called strength. The library smoke has it. Write at the top: use smoke
+--- 2:62: there is no type Kind. The library smoke has it. Write at the top: use smoke
+--- 2:69: nothing here is called Kind. The library smoke has it. Write at the top: use smoke
+--- 3:41: nothing here is called deep. The library rain has it. Write at the top: use rain
+--- 3:58: nothing here is called gust. The library rain has it. Write at the top: use rain
+=== not_exported_and_forgotten T
+let a = swell() + much(1) + rain(2) + half_of(it) + puffs
+==> library/rain/a.onda
+export let deep = 3        // export let swell = 3
+// export fn much(x: float) -> float = 2
+fn swell() -> float = 1.5
+export ink grey = look.haze | mix(look.sun, it, half_of(2, puffs)) | look.sun, roof = look.sun | puffs | half_of
+export thing puff(much: float, puffs: int) { }
+==> library/rain/notes.txt
+export fn much(x: float) -> float = 2
+--- 1:9: nothing here is called swell. Do you mean Cell?
+--- 1:19: nothing here is called much
+--- 1:29: nothing here is called rain. The library rain lies here. Write at the top: use rain
+--- 1:39: nothing here is called half_of
+--- 1:53: nothing here is called puffs
+=== forgotten_by_a_library T
+use smoke
+world { puff((0, 1, 0)) }
+==> library/smoke/a.onda
+export thing puff(p: vec3) { line(p, p + gust(p.y), .1, look.haze) }
+==> library/wind/a.onda
+export fn gust(high: float) -> vec3 = (high, 0, 0)
+==> library/wind/wind.txt
+export fn gust(high: float) -> vec3 = (high, 0, 0)
+--- library/smoke/a.onda:1:42: in the library smoke: nothing here is called gust. The library wind has it. Write at the top: use wind

@@ -1,0 +1,144 @@
+// takes.onda: shots in a row with the same take. The engine builds ground and scenery once for all of them,
+// in the middle of the take, so whatever these lean on has to be the same in all.
+use system
+
+fn check_takes() {
+  var from = 0
+  while from < film.shots.count {
+    var to = from + 1
+    while to < film.shots.count && film.shots[from].take > 0 && film.shots[to].take == film.shots[from].take {
+      to += 1
+    }
+    for i in from + 1..to { if !check_pair(from, i) { break } }
+    from = to
+  }
+}
+fn check_pair(a, b: int) -> bool {                // two shots of a take; false if something is told
+  let names = "\"{shot_name(a)}\" and \"{shot_name(b)}\""; let once = "is built once for the take of {names}"
+  let inside = in_onda.values[int(Word.inside)]
+  if inside > 0 && !is_same_dial(inside, a, b) {
+    let k = setting_of(b, inside) >= 0 ? b : a
+    tell_node(film.shots[k].settings[setting_of(k, inside)].value,
+      "{name_of(decls[inside].word)} holds for a whole take, and it is not the same in {names}{for_length()}")
+    return false
+  }
+  for sign in [Word.casters, .scenery] {
+    let mine = drawn_in(a, sign); let other = drawn_in(b, sign)
+    if mine.count != other.count { return tell_own(mine.count > other.count ? mine : other, once) }
+    for s, i in mine { if s.node != other[i].node { return tell_own(mine, once) } }
+  }
+  let other = drawn_in(b, .scenery)
+  for s, i in drawn_in(a, .scenery) {
+    if !check_built(s.node, s.scope, other[i].scope, a, b, once) { return false }
+  }
+  if film.scenery > 0 && !check_built(film.scenery, 0, 0, a, b, once) { return false }
+  for f in kids_of(film.ground) { if nodes[f].decl > 0 && !check_built(f, 0, 0, a, b, once) { return false } }
+  return true
+}
+fn shot_name(i: int) -> text = name_of(nodes[film.shots[i].node].word)
+fn drawn_in(i: int, sign: Word) -> [Drawn] =      // in blocks of its own, or of its moods
+  [d for d in film.shots[i].drawn if nodes[d.node].sign == sign]
+fn tell_own(all: [Drawn], once: text) -> bool {
+  let block = nodes[all[0].node]
+  tell_token(block.token, "{spelled_as(block.sign)} {once}: put this into that of the film")
+  return false
+}
+fn check_built(n, scope_a, scope_b, a, b: int, once: text) -> bool {   // scenery, or a function of the ground
+  let what = nodes[n].kind == .function ? "the ground" : spelled_as(.scenery)
+  for l in leans_of(nodes[n].piece) {
+    if is_given(l.dial, .shot) {
+      tell_lean(l,
+        "{what} {once}, and this leans on {dial_name(l)}{way_of_lean(l)}, which is another one in each")
+      return false
+    }
+    if is_same_dial(l.dial, a, b) { continue }
+    tell_lean(l, "{what} {once}, and this leans on {dial_name(l)}{way_of_lean(l)}, \
+      which is not the same in both{for_length()}")
+    return false
+  }
+  for l in locals_in(nodes[n].piece, true) {
+    if is_same_local(l, scope_a, l, scope_b, a, b) { continue }
+    tell_node(first_named(n, l), "{what} {once}, and this leans on {name_of(locals[l].word)}, \
+      which is not the same in both{for_length()}")
+    return false
+  }
+  let glide = is_as_long(a, b) ? 0 : glide_behind(nodes[n].piece)
+  if glide > 0 { tell_node(glide, "{what} {once}, and {length_of_glide}, which is not the same in both") }
+  return glide == 0
+}
+
+let length_of_glide = "a glide takes as long as its shot"
+fn for_length() -> text = is_for_length ? ": {length_of_glide}" : ""
+fn is_as_long(a, b: int) -> bool = film.shots[a].seconds == film.shots[b].seconds
+fn glide_behind(p: int) -> int {                  // one ~> or -> that is worked out for the piece p; 0: none
+  for from in [p] + [decls[u.decl].piece for u in uses_from(p)] {
+    for q in every_piece(from) {
+      let n = glide_in[q] else { continue }
+      return n
+    }
+  }
+  return 0
+}
+
+// ---- is it the same in the shots a and b? ----
+var looked_at: [int] = []                         // dials, and lets as -local: once is enough
+var is_for_length = false                         // it is not, because a glide goes over shots of two lengths
+fn is_same_dial(dial, a, b: int) -> bool {
+  looked_at = []; is_for_length = false
+  return is_same(dial, a, b)
+}
+fn is_same_local(l, scope_a, other, scope_b, a, b: int) -> bool {
+  looked_at = []; is_for_length = false
+  return is_same_let(l, scope_a, other, scope_b, a, b)
+}
+fn is_same(dial, a, b: int) -> bool {
+  let i = setting_of(a, dial); let k = setting_of(b, dial); let from = made_from(dial)
+  if dial in looked_at { return true }
+  looked_at += [dial]
+  if is_given(dial, .shot) { return false }
+  if i < 0 && k < 0 { return from == .no_word || is_same(in_onda.values[int(from)], a, b) }
+  let left_out = nodes[node_of(dial)].b           // its value if a shot says nothing
+  let x = i >= 0 ? film.shots[a].settings[i] : Setting(dial, value: left_out)
+  let y = k >= 0 ? film.shots[b].settings[k] : Setting(dial, value: left_out)
+  return is_same_setting(x, y, a, b)
+}
+fn is_same_let(l, scope_a, other, scope_b, a, b: int) -> bool {
+  if -l in looked_at { return true }
+  looked_at += [-l]
+  for x in film.shots[a].settings {
+    if x.dial > 0 || x.local != l || x.scope != scope_a { continue }
+    for y in film.shots[b].settings {
+      if y.dial == 0 && y.local == other && y.scope == scope_b { return is_same_setting(x, y, a, b) }
+    }
+  }
+  return false
+}
+fn is_same_setting(x, y: Setting, a, b: int) -> bool {
+  if !is_as_long(a, b) && glide_behind(x.piece) > 0 {
+    is_for_length = true
+    return false
+  }
+  return is_alike(x.value, x.reads, y.value, y.reads, a, b)
+}
+// Do two values say the same? n in the shot a, m in b; scope: whose lets they read.
+fn is_alike(n, scope_a, m, scope_b, a, b: int) -> bool {
+  let x = nodes[n]; let y = nodes[m]
+  if n == 0 || m == 0 { return n == m }
+  if x.kind != y.kind || x.word != y.word || x.sign != y.sign || x.means != y.means || x.count != y.count {
+    return false
+  }
+  if x.means == .local && x.kind == .name && belongs_to_settings(x.decl) && belongs_to_settings(y.decl) {
+    return is_same_let(x.decl, scope_a, y.decl, scope_b, a, b)
+  }
+  if x.means == .top {
+    if x.decl != y.decl { return false }
+    if x.kind == .name && decls[x.decl].kind == .dial { return is_same(x.decl, a, b) }
+    for l in decls[x.decl].leans { if !is_same(l.dial, a, b) { return false } }
+  }
+  if !is_alike(x.a, scope_a, y.a, scope_b, a, b) || !is_alike(x.b, scope_a, y.b, scope_b, a, b) {
+    return false
+  }
+  if !is_alike(x.c, scope_a, y.c, scope_b, a, b) { return false }
+  for k in 0..x.count { if !is_alike(kid(n, k), scope_a, kid(m, k), scope_b, a, b) { return false } }
+  return true
+}

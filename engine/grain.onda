@@ -1,0 +1,109 @@
+// grain.onda: the three grain tables behind the marker look. Each repeats without a seam.
+use system
+
+let size = 4096                                   // GRAIN_SIZE: along one side
+
+var fine: [byte] = []                             // from -127 to 127, as C's int8_t has them
+var mid: [byte] = []
+var broad: [byte] = []
+
+fn knot(i, j, cells, seed: int) -> float {        // the corners of the cells: random, -1 to 1
+  let a = i % cells; let b = j % cells
+  return rnd(a, b, seed) + rnd(a, b, seed + 7) - 1
+}
+fn small(x: float) -> byte = signed_byte(clamp(x, -127, 127))
+
+// ---- soft spots ----
+// Every corner is a round spot, so wide and soft that nothing shows where the corners stand. Six along
+// each side reach a place. A Six holds how much it gets of each, or what the six are.
+struct Six { v: [float; 6] }
+
+fn share_of(place, cell: int) -> Six {
+  var s = Six([0, 0, 0, 0, 0, 0])
+  for k in 0..6 {
+    let d = float(place) / cell + 3 - 1 - k
+    s.v[k] = exp(-.8 * d * d)
+  }
+  return s
+}
+fn blur_cell(var row: [float], shares: [Six], c: Six) {
+  for x in 0..min(row.count, shares.count) {
+    var all = 0.0
+    for k in 0..6 { all += shares[x].v[k] * c.v[k] }
+    row[x] = all
+  }
+}
+fn blurred(j, cell: int, shares: [Six], seed: int) -> [float] { // row j of the corners, along x
+  let cells = div(size, cell); let c = [knot(i, j, cells, seed) for i in 0..cells + 6]
+  var row = [0.0 for x in 0..size]
+  for i in 0..cells {
+    let near = Six([c[i], c[i + 1], c[i + 2], c[i + 3], c[i + 4], c[i + 5]])
+    blur_cell(&row[i * cell..(i + 1) * cell], shares, near)
+  }
+  return row
+}
+fn add_row(var sum: [float], row: [float], share: float) {
+  for x in 0..min(sum.count, row.count) { sum[x] += share * row[x] }
+}
+fn put_row(var out: [byte], sum: [float]) {
+  for x in 0..min(out.count, sum.count) { out[x] = small(sum[x] * 51) } // as strong as the early ones
+}
+fn table(width, seed: int) -> [byte] {
+  let cell = div(width, 2); let shares = [share_of(x, cell) for x in 0..cell]
+  var out = [byte(0) for i in 0..size * size]
+  var rows = [blurred(j, cell, shares, seed) for j in 0..6] // of the corners near y; row j lies in j % 6
+  var made = 6
+  for y in 0..size {
+    let j = div(y, cell)
+    while made < j + 6 {
+      rows[made % 6] = blurred(made, cell, shares, seed)
+      made += 1
+    }
+    var sum = [0.0 for x in 0..size]
+    for k in 0..6 { add_row(&sum, rows[(j + k) % 6], shares[y % cell].v[k]) }
+    put_row(&out[y * size..(y + 1) * size], sum)
+  }
+  return out
+}
+
+// ---- an early film ----
+fn between(a, b, k: float) -> float = a + (b - a) * k
+fn ease_of(u: float) -> float = u * u * (3 - 2 * u)
+
+fn blend_cell(var row: [float], ease: [float], left, right: float) {
+  for x in 0..min(row.count, ease.count) { row[x] = between(left, right, ease[x]) }
+}
+fn blended(j, cell: int, ease: [float], seed: int) -> [float] { // between the corners of row j
+  let cells = div(size, cell); var row = [0.0 for x in 0..size]; var left = knot(0, j, cells, seed)
+  for i in 0..cells {
+    let right = knot(i + 1, j, cells, seed)
+    blend_cell(&row[i * cell..(i + 1) * cell], ease, left, right)
+    left = right
+  }
+  return row
+}
+fn put_between(var out: [byte], top, bottom: [float], v: float) {
+  for x in 0..min(out.count, top.count, bottom.count) { out[x] = small(between(top[x], bottom[x], v) * 95) }
+}
+// Blends the four nearest corners: soft squares, seen as such where a picture is calm.
+fn table_early(cell, seed: int) -> [byte] {
+  let ease = [ease_of(float(x) / cell) for x in 0..cell]
+  var out = [byte(0) for i in 0..size * size]
+  var top: [float] = []; var bottom = blended(0, cell, ease, seed)
+  for y in 0..size {
+    if y % cell == 0 {
+      top = bottom
+      bottom = blended(div(y, cell) + 1, cell, ease, seed)
+    }
+    put_between(&out[y * size..(y + 1) * size], top, bottom, ease[y % cell])
+  }
+  return out
+}
+
+export fn make_tables() {
+  let early = is_early()
+  fine = early ? table_early(8, 1) : table(8, 1)
+  mid = early ? table_early(32, 2) : table(32, 2)
+  broad = early ? table_early(256, 3) : table(256, 3)
+  show_grain(fine, mid, broad)
+}

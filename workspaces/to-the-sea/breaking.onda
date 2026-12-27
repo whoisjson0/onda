@@ -1,0 +1,432 @@
+// breaking.onda: what the storm does at the mill, 2:15 to 2:36, as causes and consequences. Mill, pond and garden ask it.
+// 2:16.0 the gust line; washing, dust, litter   2:16.6 tiles, row after row from the ridge   2:17.0 a shutter   2:19.6 lightning into the poplar
+// 2:20.2 chimney   2:22.6 the poplar falls, 2:24.0 it strikes the corner of the house   2:24.3 its tip smashes the channel and jams the wheel   2:25.8 it breaks through the wing   2:25.0 wheel   2:22 to 2:25 jetty
+// All of it is a function of t. What needs a sum over time (bending, falling, rolling, floating) is summed up once, in tables, at the start.
+
+// ---- the wind at the mill: 0 to 1.2 of 24 m/s, in blows. Farther down the valley (larger z) the line arrives earlier, by gust_speed
+fn storm(s: float) -> float = keys(s, [(135.9, 0), (136.35, 1), (137.0, .62), (137.9, 1.05), (138.6, .58), (139.3, 1.12), (140.1, .70), (141.0, 1.10), (142.0, .76), (143.0, 1.18),
+  (144.4, .80), (146.0, 1.10), (147.4, .85), (149.0, 1.05), (152, .85), (160, .75)])
+let storm_now = storm(t)
+let gale = (.40, 0, -.917)                         // the way it blows at the mill: down on us from the left behind, over pond and house
+let wind_mill: vec3 = wind_own * smooth(136.2, 135.6, t) + (gale * 24 + (3.0 * wander(t * .7, 400), 0, 0)) * storm_now
+let gale_axis = (gale.z, 0, -gale.x)               // what the wind throws over turns round this
+let wild_now = smooth(.12, .8, storm_now)
+fn flood(s: float) -> float = smooth(136, 152, s)
+// the water's surface at a second: above the weir, over the yard, below the weir
+fn level_at(x, z, s: float) -> float = level_flat(x, z, s) + (z < 1096 && s > 135.6 ? waves_at((x, 0, z), s) * wave_high(z, s) : 0)
+// waves on the pond: short, steep, 5.4 m long, they run before the wind; towards the weir the current pulls them flat
+fn wave_high(z, s: float) -> float = .30 * smooth(136, 139, s + (z - 1100) / gust_speed) * smooth(1095, 1084, z) * smooth(160, 150, s)
+fn waves_at(p: vec3, s: float) -> float {          // short backs, none longer than 5 m: they run with the gusts, cross and lose each other
+  let w = p.x * .40 - p.z * .917; let q = p.x * .917 + p.z * .40; let bend = noise(q / 5.5, w / 10 - .12 * s, 486); let w2 = .84 * w + .54 * q
+  let a = 360° * (w / 5.6 - s / 1.55 + 1.35 * bend); let b = 360° * (w2 / 4.1 - s / 1.25 + 1.1 * noise(q / 4 + 9, w / 6, 487)); let here_ = noise(q / 4.4, w / 7 - .45 * s, 488)
+  return pow(.5 + .5 * sin(a), 1.7) * (.10 + 1.55 * here_) + .52 * pow(.5 + .5 * sin(b), 1.5) * (1.25 - here_) - .42 }
+fn level_flat(x, z, s: float) -> float { let q = z > 1097.2 && z < 1118 && x > yard_edge(z) - .3 ? 1097.0 : z; return river_y(q) + river_more(q).z * flood(s) }
+fn surface_at(x, z, s: float) -> float = max(height(x, z), level_at(x, z, s))
+
+// ---- something light in the wind, from its place until it strikes ground or water
+struct Fly { p, v, wind: vec3; from, slow, long: float; end: vec3; wet: int; axis: vec3; rate: float }
+fn fly_free(f: Fly, a: float) -> vec3 {            // a seconds after it came loose
+  let e = 1 - exp(-a / f.slow); let h = 1.7; let g = 1 - exp(-a / h)
+  return (f.p.x + f.wind.x * a + (f.v.x - f.wind.x) * f.slow * e, f.p.y + (f.v.y + 9.8 * h) * h * g - 9.8 * h * a, f.p.z + f.wind.z * a + (f.v.z - f.wind.z) * f.slow * e)
+}
+fn fly_make(p, v, wind: vec3, from, slow, rate: float, seed: int) -> Fly {
+  var f = Fly(p, v, wind, from, slow, 9, p, 0, norm((rnd(seed, 1, 401) - .5, .4 * (rnd(seed, 2, 401) - .5), rnd(seed, 3, 401) - .5)), rate); var a = .06
+  for i in 0..110 { let q = fly_free(f, a); if q.y < surface_at(q.x, q.z, from + a) + .04 { break } a += .05 }
+  var low = a - .05; for i in 0..5 { let m = (low + a) / 2; let q = fly_free(f, m); if q.y < surface_at(q.x, q.z, from + m) + .04 { a = m } else { low = m } }
+  let q = fly_free(f, a); f.long = a; f.end = (q.x, surface_at(q.x, q.z, from + a), q.z); f.wet = level_at(q.x, q.z, from + a) > height(q.x, q.z) + .05 ? 1 : 0; return f
+}
+
+// ---- something that floats: the current takes it to the weir, over it and down the river. Paths of 60 steps of .3 s
+struct Float_ { from: float; first: int; yaw, rate: float; seed: int }
+fn flow_at(x, z, s: float) -> vec2 {
+  let r = flood(s); if z > 1097 { let v = (2.2 + 2.6 * r) * (z < 1103 ? 1.35 : 1); let bend = (river_x(z + 6) - river_x(z - 6)) / 12; return (v * bend + .12 * (river_x(z) - x) * smooth(9, 18, abs(river_x(z) - x)) * v * .5, v) }
+  let near = smooth(1062, 1095, z); return (-.10 * (x + 43) * near * (.4 + 2 * r) + (x > -30 ? -.5 * r : 0), (.10 + 3.4 * r) * (.12 + .88 * near) - .5 * storm(s) * (1 - near))
+}
+fn float_way(x, z, s: float, seed: int) -> [vec2] {
+  var all: [vec2] = []; var q = (x, z); var v = (0, 0)
+  for i in 0..60 { all += [q]; let a = s + .3 * i; v += (flow_at(q.x, q.y, a) * (.85 + .3 * rnd(seed, 4, 402)) - v) * .42; q += v * .3; if q.y > 1082 && q.y < 1117 { q = (min(q.x, yard_edge(max(q.y, 1090)) - 1.6), q.y) } }
+  return all
+}
+fn float_at(f: Float_, s: float) -> vec3 {
+  let a = clamp((s - f.from) / .3, 0, 58.9); let i = int(floor(a)); let q = mix(float_paths[60 * f.first + i], float_paths[60 * f.first + i + 1], a - i)
+  return (q.x, level_at(q.x, q.y, s) - .02 + .03 * sin(2.6 * s + f.seed), q.y)
+}
+fn float_yaw(f: Float_, s: float) -> float = f.yaw + f.rate * (s - f.from) * smooth(0, 2, s - f.from) + 14° * sin(.9 * (s - f.from) + f.seed) * smooth(0, 1.5, s - f.from)
+
+// ---- who floats: first the boards of the jetty, then planks of the channel, pieces of the wheel, arms, buckets, shutters, odds and ends
+let jetty_n = 35
+fn jetty_off(i: int) -> float = 142.05 + .075 * (jetty_n - i) + .6 * rnd(i, 1, 403)                       // the water lifts them, the outer ones first
+let sector_middles: [vec3] = [wheel_out((2.45 * cos(30° * i + 15°), 2.45 * sin(30° * i + 15°), 0), wheel_breaks) for i in 0..12]
+let arm_middles: [vec3] = [wheel_out((1.3 * cos(45° * div(i, 2) + 11°), 1.3 * sin(45° * div(i, 2) + 11°), i % 2 == 0 ? -.58 : .58), wheel_breaks) for i in 0..16]
+let shutter_fly = fly_make(of_house((4.45, 3.85, -4.75)), (1, 3, -6), (0, 0, -17), 137.05, .7, 620°, 3)
+let bucket_flies: [Fly] = [fly_make(hub_at + (0, 2.5, 0) - house_x * .6, house_x * -6 + (0, 4.5, -2), (0, 0, -10), 142.6, 1.6, 420°, 5), fly_make(hub_at + (0, 2.2, 0) - house_x * 1.4, house_x * -7 + (0, 3.6, -3), (0, 0, -10), 143.9, 1.6, 380°, 6)]
+let channel_starts: [vec3] = [flume_at(.9 + 1.6 * div(i, 3)) + ((0, 0, .5) * (i % 3 - 1)) for i in 0..9]
+let floats: [Float_] = [Float_(jetty_off(i), i, 90°, (rnd(i, 2, 403) - .5) * 1.1, i) for i in 0..jetty_n] + [Float_(channel_lands, 35 + i, house_turn, (rnd(i, 3, 403) - .5) * 1.2, 50 + i) for i in 0..9]
+  + [Float_(wheel_breaks, 44 + i, 0, (rnd(i, 4, 403) - .5) * 1.3, 70 + i) for i in 0..12] + [Float_(wheel_breaks, 56 + i, 0, (rnd(i, 5, 403) - .5) * 1.5, 90 + i) for i in 0..16]
+  + [Float_(shutter_fly.from + shutter_fly.long, 72, 30°, .4, 110), Float_(bucket_flies[0].from + bucket_flies[0].long, 73, 0, .8, 111), Float_(bucket_flies[1].from + bucket_flies[1].long, 74, 0, -.7, 112)] + [Float_(branch_flies[i].from + branch_flies[i].long, 75 + i, 90° * i, .5 * (rnd(i, 6, 493) - .5), 120 + i) for i in 0..10] + [Float_(146.3, 85, 0, .25, 140)]
+let float_starts: [vec2] = [(jetty_from - .27 * (i + .5), jetty_z) for i in 0..jetty_n] + [(p.x - .9, p.z) for p in channel_starts] + [(p.x, p.z) for p in sector_middles] + [(p.x, p.z) for p in arm_middles]
+  + [(shutter_fly.end.x, shutter_fly.end.z), (bucket_flies[0].end.x, bucket_flies[0].end.z), (bucket_flies[1].end.x, bucket_flies[1].end.z)] + [(f.end.x, f.end.z) for f in branch_flies] + [(tip_wedged.x, tip_wedged.z)]
+let float_paths: [vec2] = { var all: [vec2] = []; for f, i in floats { all += float_way(float_starts[i].x, float_starts[i].y, f.from, f.seed) } return all }
+thing afloat(f: Float_, half: vec3, id: int) { if t > 164 { return } let p = float_at(f, t); if !seen(p, 3) { return } place (p, turn: float_yaw(f, t)) { place (turn: 5° * sin(1.7 * t + f.seed), axis: (1, 0, 0)) { box((0, 0, 0), half, Board(grain: .x, id: id)) } } }
+
+// ---- the poplar. Bending is a spring that the blows push, harder each time; at 2:19.6 lightning splits it 7 m up. The crack gapes wider with each gust;
+// at poplar_falls the fibres tear and the upper tree falls as one stiff body about the break: on the corner of the house, 1.75 s later that gives way and it goes through the wing
+let tree_d = norm(house_x * .70 - house_z * .714); let tree_axis = (tree_d.z, 0, -tree_d.x); let tree_break = 7.0; let tree_top = poplar_tall - tree_break
+let tree_verge = 10.3; let tip_from = 12.9             // metres from the break: where it meets the edge of the main roof; where the eaves break its tip off
+let tree_meets = 1.545; let tree_holds = 1.75; let tree_rests = 1.68      // radians when it strikes, seconds that the corner holds it, radians at the end
+struct Lean_ { bend, turn, push: float }
+let tree_way: [Lean_] = {                          // 48 steps a second from 2:14 on, 24 s
+  var all: [Lean_] = []; var b = 0.0; var bv = 0.0; var a = 0.0; var w = 0.0; var stage = 0; var since = 0.0; let d = 1 / 48.0
+  for i in later..1152 { let s = 134 + i * d; all += [Lean_(b, a, w)]; let before = w; since += d
+    if s > poplar_struck {
+      if stage == 0 { let open = (.02 + .12 * pow(smooth(poplar_struck, poplar_falls, s), 1.5)) * storm(s); w += (60 * (open - a) - 5 * w) * d; if s >= poplar_falls { stage = 1; w = max(w, 0) } }        // fibres hold
+      else if stage == 1 { w += (2.7 * sin(a + .02) + .35 * storm(s) * cos(a)) * d; if a >= tree_meets { stage = 2; w *= .30; since = 0 } }        // it falls
+      else if stage == 2 { w += (150 * (1.60 - a) - 5.5 * w) * d; if since > tree_holds { stage = 3 } }        // the corner holds it, springs once
+      else { w += (a < tree_rests ? 1.0 : 260 * (tree_rests - a) - 9 * w) * d }                               // and gives way
+      a = max(a + w * d, 0) }
+    let k = s < poplar_falls ? 3.1 : 8.0; let blow = 1.05 * storm(s) * storm(s); let pushed = s < poplar_struck ? mix(3.6, 6.2, smooth(136.2, 139.4, s)) * blow : s < poplar_falls ? 3.2 * blow : 0
+    bv += (k * k * (pushed - b) - 2 * (s < poplar_falls ? .15 : stage == 1 ? .75 : .20) * k * bv) * d - (w - before) * 4.5; b += bv * d }
+  return all
+}
+fn tree_at(s: float) -> Lean_ { let u = clamp((s - 134) * 48, 0, 1150.9); let i = int(floor(u)); let a = tree_way[i]; let b = tree_way[i + 1]; let f = u - i; return Lean_(mix(a.bend, b.bend, f), mix(a.turn, b.turn, f), mix(a.push, b.push, f)) }
+fn tree_when(a: float) -> float { for l, i in tree_way { if l.turn >= a { return 134 + i / 48.0 } } return 1e9 }
+let tree_hits = tree_when(tree_meets); let tree_gives = tree_hits + tree_holds; let tree_settles = tree_gives + .45; let tree_now = tree_at(t)
+// the wing: its purlin cracks at the first blow and breaks under the trunk at the second; then the ridge goes down by its own weight
+let wing_falls = tree_gives + .14
+let ridge_low = { let u = (t - wing_falls) / .72; return t < tree_hits ? 0.0 : u <= 0 ? .16 * smooth(tree_hits + .08, tree_hits + .22, t) : u < 1 ? .16 + 2.04 * pow(u, 2.1) : 2.2 - .16 * abs(sin(7 * (u - 1))) * exp(-2.6 * (u - 1)) }
+fn wing_sinks(u, v: float) -> float = ridge_low * (.42 + .58 * exp(-pow((u + 9.9) / 2.7, 2))) * (1 - v)
+// the corner of the main roof: pressed in along the trunk
+fn off_trunk(u, v: float) -> float = abs((u + 7.45) * -.714 + (slope_run * v - 3.16) * .70)
+fn corner_sink(u, v: float) -> float {
+  if t < tree_hits { return 0 } let along = tree_verge + (u + 7.45) * .70 + (slope_run * v - 3.16) * .714; let low = ridge_y - pitch_ * slope_run * v - (tree_break - .45 + along * cos(tree_now.turn) - .16)
+  return clamp(low, 0, 1.4) * exp(-pow(off_trunk(u, v) / 1.0, 2)) * smooth(-3.75, -4.7, u) * smooth(.27, .44, v)
+}
+fn corner_now(u, v, up: float) -> vec3 = roof_at(u, v, -1, up) - (0, corner_sink(u, v), 0)
+
+// ---- the main roof: suction lifts its tiles, the ridge first; each rattles, opens, flies, strikes
+let chimney_from = 140.15; let chimney_hits = 141.25
+let hole_u = 4.05; let hole_v = .33
+fn in_hole(u, v, more: float) -> bool = hypot(u - hole_u, (v - hole_v) * slope_run * 1.37) < 1.02 + more
+fn tile_u(r, k: int) -> float = -roof_half + 2 * roof_half / tile_columns * (k + (r % 2 == 0 ? 0 : .5))
+fn tile_time(n: int) -> float {
+  let r = div(n, tile_columns); let k = n % tile_columns; if tile_missing(100 * r + k) { return 1e9 }
+  let u = tile_u(r, k) + .14; let v = r / float(tile_rows); if u < -4.7 && v > .27 && off_trunk(u, v) < 1.55 { return off_trunk(u, v) < .8 ? tree_hits + .01 + .14 * rnd(n, 1, 404) : rnd(n, 10, 404) < .5 ? tree_hits + .08 + .5 * rnd(n, 1, 404) : tree_gives + .1 + .4 * rnd(n, 1, 404) }
+  if in_hole(u, v + .03, 0) { return chimney_hits + .03 * rnd(n, 1, 404) }
+  if abs(u - .7) < 1.15 && v > .12 && v < .72 { return 1e9 }                 // under the hoist's own roof
+  let field_ = noise(u / 2.6, 3.1 * v, 405) + .55 * (1 - v) - .10 * smooth(-3, -7, u); if field_ + .16 * (rnd(n, 2, 404) - .5) < .44 { return 1e9 }
+  if field_ < .54 { return 141.5 + 80 * (.54 - field_) + 1.5 * rnd(n, 3, 404) }                        // the bare fields eat on at their edges
+  return 136.50 + .17 * r + 1.5 * noise(u / 3.1, 7 * v, 406) + .45 * rnd(n, 3, 404)
+}
+let tile_goes: [float] = [tile_time(n) for n in later..tile_rows * tile_columns]
+let tiles_off: [int] = [n for n in 0..tile_rows * tile_columns if tile_goes[n] < 1e8]
+fn tile_corners(r, k: int, open: float) -> [vec3; 4] {               // open: radians round its upper edge
+  let w = 2 * roof_half / tile_columns; let u = tile_u(r, k); let e = min(u + w * .95, roof_half); let v = r / float(tile_rows); let up = .035 * rnd(r, k, 237); let slip = rnd(r, k, 236) > .985 ? .02 : 0
+  let a = roof_at(u, v, -1, .02); let b = roof_at(e, v, -1, .02); let c = roof_at(e, v + 1.18 / tile_rows + slip, -1, .055 + up); let d = roof_at(u, v + 1.18 / tile_rows + slip, -1, .055 + up)
+  if open <= 0 { return [a, b, c, d] } let long = len(d - a); let way = norm(d - a); let n = norm(cross(way, b - a)); let g = n.y < 0 ? n * -1 : n; let q = (way * cos(open) + g * sin(open)) * long; return [a, b, b + q, a + q]
+}
+fn tile_leaves(n: int) -> Fly {
+  let r = div(n, tile_columns); let c = tile_corners(r, n % tile_columns, 1.2); let m = (c[0] + c[1] + c[2] + c[3]) / 4; let hit = tile_goes[n] > chimney_hits - .01 && in_hole(tile_u(r, n % tile_columns) + .14, r / float(tile_rows) + .03, 0)
+  let v = tile_goes[n] > tree_hits && r > 4 && tile_u(r, n % tile_columns) < -4.4 ? (6 * (rnd(n, 4, 404) - .5), 3 + 4.5 * rnd(n, 5, 404), -4 - 3 * rnd(n, 6, 404)) : hit ? (4 * (rnd(n, 4, 404) - .5), 1.5 + 2.5 * rnd(n, 5, 404), -3 - 3 * rnd(n, 6, 404)) : (3.0 * (rnd(n, 4, 404) - .5), 2.6 + 2.6 * rnd(n, 5, 404), -3.5 - 3 * rnd(n, 6, 404))
+  return fly_make(m, v, (6.5 + 4 * (rnd(n, 7, 404) - .5), 0, -15 - 7 * rnd(n, 8, 404)), tile_goes[n], 1.1, (420 + 620 * rnd(n, 9, 404)) * 1°, n)
+}
+let tile_flies: [Fly] = [tile_leaves(n) for n in tiles_off]
+thing roof_breaks() {
+  let up = norm(house_z * -.68 + (0, .73, 0))
+  for r in 0..tile_rows { for k in 0..tile_columns { if tile_missing(100 * r + k) { continue } let n = tile_columns * r + k; let s = t - tile_goes[n]; if s >= 0 { continue }
+    let shake = t > 135.8 && tile_goes[n] < 1e8 ? .16 * storm_now * abs(sin(37 * t + 1.7 * n)) * smooth(-2.2, -.3, s) : 0; let open = max(shake, s > -.30 ? 1.2 * pow((s + .30) / .30, 2) : 0)
+    let c = tile_corners(r, k, open); tile(c[0], c[1], c[2], c[3], up, 1000 + 97 * r + k) } }
+  if t < 136 { return }
+  for f, i in tile_flies { let a = t - f.from; if a < 0 { continue } let n = tiles_off[i]; let r = div(n, tile_columns); let k = n % tile_columns; let id = 1000 + 97 * r + k
+    if a < f.long { let c = tile_corners(r, k, 1.2); let m = (c[0] + c[1] + c[2] + c[3]) / 4; let e = f.rate * (a - .35 * (1 - exp(-a / .35)))
+      place (fly_free(f, a), turn: e, axis: f.axis) { tile(c[0] - m, c[1] - m, c[2] - m, c[3] - m, norm(cross(c[1] - c[0], c[3] - c[0])), id) } }
+    else if f.wet == 1 { small_splash(f.end, a - f.long, .7, i) }
+    else if t < 158 { for q in 0..2 { let b = 360° * rnd(n, q, 407); let away = (cos(b), 0, sin(b)) * (.35 + .5 * rnd(n, q + 2, 407)) * (1 - exp(-(a - f.long) * 5)) + (0, 0, -.5) * (1 - exp(-(a - f.long) * 3)); let hop = max(.30 * sin(180° * min((a - f.long) / .30, 1)), 0); let p = f.end + away; let g = height(p.x, p.z) + .035 + hop
+      let x = (cos(b), 0, sin(b)) * .10; let z = (-sin(b), 0, cos(b)) * .12; quad((p.x, g, p.z) - x - z, (p.x, g, p.z) + x - z * .7, (p.x, g, p.z) + x * .8 + z, (p.x, g, p.z) - x * 1.1 + z * .8, (0, 1, 0), Tile_(id: id)) } } }
+}
+thing small_splash(p: vec3, s, big: float, seed: int) {
+  if s < 0 || s > .75 { return } for i in 0..6 { let a = 360° * rnd(seed, i, 408); let v = big * (.8 + 1.2 * rnd(seed, i, 409)); let up = big * (2.4 + 2.2 * rnd(seed, i, 410)); let y = up * s - 4.9 * s * s; if y < 0 { continue } let q = p + (v * s * cos(a), y, v * s * sin(a) - 2.5 * s * s); line(q, q - (0, (up - 9.8 * s) * .05, 0), .05 * min(big, 1.4), foam.lit, Pen(min: 1.1, taper: true)) }
+}
+// dust, plaster, straw or spray that a blow raises: many dabs of the brush, each comes, swells, is blown flat down the wind and thins away
+thing dust(p, spread: vec3, from, long, big: float, count, wet: int, id: int) {
+  let s = t - from; if s <= 0 || s > long { return }
+  for i in 0..count * 14 { let late = .40 * long * pow(rnd(id, i, 412), 1.5); let life = (long - late) * (.45 + .55 * rnd(id, i, 442)); let a = s - late; if a <= 0 || a > life { continue } let k = a / life; let wide = big * (.09 + .17 * rnd(id, i, 413)) * smooth(0, .18, k) * smooth(1, .30, k)
+    let out = (rnd(id, i, 414) - .5, .8 * rnd(id, i, 415), rnd(id, i, 416) - .5); let c = p + (spread.x * out.x * 2, spread.y * out.y, spread.z * out.z * 2) + out * (big * 2.4 * (1 - exp(-3 * a))) + (0, .25 * big * a, 0) + wind_mill * (.42 * (a - .6 * (1 - exp(-a / .6))) * (.5 + .7 * rnd(id, i, 447)))
+    let e = c + (wind_mill * .012 + (.25 * (rnd(id, i, 448) - .5), .22 * (rnd(id, i, 449) - .3), 0)) * (1.5 + 2.4 * k) * big; let tone = rnd(id, i, 450) + .35 * out.y; line(c, e, wide * .8, wet > .5 ? (tone > .8 ? foam.lit : tone > .4 ? foam.half : mix(foam.half, foam.shade, .5)) : tone > .75 ? mix(wall.lit, crop.lit, .3) : tone > .35 ? mix(wall.half, crop.half, .35) : mix(wall.half, wood.half, .55), Pen(min: .8, taper: true, fade: .25 + .5 * k)) }
+}
+material Hole_ 179 { haze = .999; ink = wood; traits = [.lifts, .nocrease]; gap = 0; nib = 5; paint = mix(rgb(.10, .06, .12), wood.shade, .35 + .5 * spot.luck) }
+// ---- the weir in flood: the sill drowns, the water dives over it as one smooth back and rears up below in a white roll
+material Weir_foam 178 { haze = .999; ink = foam; traits = [.local, .lifts, .noedge, .nocrease]; gap = 0; nib = 8; length = 6; flow = Course(s: spot.local.y - 2.3 * t, t: spot.local.x + .9 * sin(spot.local.y * 1.3 + spot.local.x * .7)); paint = roll_colour() }
+fn roll_colour() -> colour {                      // torn heads, pale; bays between them where one sees the brown; the hollow under the crest lies in shade
+  let x = spot.local.x; let d = spot.local.y; let high = spot.local.z; let run = d - 2.3 * t; let bend = noise(x / 2.1, run / 2.6, 459) - .5
+  let head = noise(x / 1.25 + 1.6 * bend + .9 * d + .8 * high, run / 1.5, 460); let lace = noise(x / .36 + 2 * bend, run / .55, 458); let l = .62 * high + .75 * (head - .5) + .42 * (lace - .5) + .10 * spot.luck
+  let under_ = smooth(1.5, .5, d) * smooth(.95, .45, high)                  // the side towards us, below the crest
+  if head + .75 * (lace - .5) + .12 * spot.luck < .17 + .14 * smooth(3.0, 5.0, d) { return mix(mix(earth.half, crop.half, .16), water.shade, under_ > .4 ? .7 : .35) }
+  if under_ > .42 + 1.1 * (head - .5) + .8 * (lace - .5) { return l > .40 ? mix(foam.half, foam.shade, .6) : mix(foam.shade, mix(earth.half, water.half, .5), .45) }
+  return l > .60 ? foam.lit : l > .36 ? foam.half : l > .14 ? mix(foam.shade, foam.half, .35) : mix(foam.shade, water.half, .5)
+}
+fn roll_high(x, s: float) -> float = (1.15 + .75 * noise(x / 2.3 + 3, s * 1.3, 461) + .30 * noise(x / 1.6, s * 2.3, 462)) * smooth(.12, .5, flood(s)) * smooth(weir_from + 1, weir_from + 6, x) * smooth(-27.0, -32.0, x)
+thing weir_rolls() {
+  if t < 138 || t > 160 { return }
+  var ps: [vec3] = []; var ms: [vec3] = []; let shape = [-.15, .30, .78, 1.0, .80, .46, .12, -.15]
+  for i in 0..8 { for k in 0..=96 { let x = mix(weir_from, -26, k / 96.0); let h = roll_high(x, t); let torn = noise(x / 2.1 + .5 * i, .5 * i - 1.9 * t, 464) - .5; let z = 1101.5 + weir_bend(x) + .70 * i + (i < 3 ? 1.5 - .5 * i : 0) * (noise(x / 1.9 + 7, 1.1 * t, 457) - .7) * 1.6 + 1.1 * (noise(x / 3.1, .8 * t, 463) - .5) + .5 * torn; ps += [(x, level_at(x, 1104, t) + h * shape[i] * (1 + .95 * torn), z)]; ms += [(x, .7 * i, shape[i])] } }
+  mesh(96, ps, Weir_foam(id: 1), ms)
+  for i in 0..90 { let long = .7 + .5 * rnd(i, 1, 465); let u = t / long + rnd(i, 2, 465); let n = int(floor(u)); let a = (u - n) * long; let x = mix(weir_from + 2, -28.5, rnd(i, n, 466)); let h = roll_high(x, t - a); if h < .3 { continue } let v = (1.2 * (rnd(i, n, 467) - .5), 1.8 + 2.4 * rnd(i, n, 468), 1.5 - 7 * a * storm_now); let p = (x, level_at(x, 1104, t) + h * .9, 1103.4 + weir_bend(x)) + v * a - (0, 4.9 * a * a, 0); line(p, p - (v - (0, 9.8 * a, 0)) * .06, .06, foam.lit, Pen(min: 1.0, taper: true)) }
+  // over the sill: long pale threads that bend down with the water
+  for i in 0..70 { let x = mix(weir_from + 1, -25, (i + rnd(i, 1, 469)) / 70.0); let u = (t * (1.1 + .5 * rnd(i, 2, 469)) + rnd(i, 3, 469)) % 1; let z = 1093.5 + (5.0 + 4.0 * rnd(i, 4, 469)) * u * u + weir_bend(x) * u; let e = z + .5 + 1.6 * u * (.4 + rnd(i, 5, 469)); let q = (x, level_at(x, z, t) + .03, z); let o = (x, level_at(x, e, t) + .03, e); line(q, o, .05 + .05 * u, u > .55 ? foam.lit : foam.half, Pen(min: .9, taper: true)) }
+}
+// ---- the chimney: it leans, tips over the ridge, breaks through the front slope; its stones run down the roof and fall into the yard
+let chimney_foot = (3.6, 9.72, .52)               // the edge over which it turns
+let chimney_way: [float] = { var all: [float] = []; var a = 0.0; var w = 0.0; for i in 0..120 { all += [a]; w += (9.0 * sin(a + .035) + .25 * storm(chimney_from + i / 48.0)) / 48; a += w / 48 } return all }
+fn stone_at(i: int, s: float) -> vec3 {            // s seconds after the blow, places of the house
+  let u0 = 3.6 + 1.5 * (rnd(i, 1, 418) - .5); let v0 = .16 + .30 * rnd(i, 2, 418); let side = 1.3 * (rnd(i, 3, 418) - .5); let start = 2.2 + 2.0 * rnd(i, 4, 418); let run = slope_run * (1 - v0) + .1
+  let gone = (sqrt(start * start + 2 * 3.4 * run) - start) / 3.4; let hop = .42 * abs(sin(180° * s / .38)) * exp(-1.5 * s)
+  if s < gone { let z = -(slope_run * v0 + start * s + 1.7 * s * s); return (u0 + side * s, ridge_y + pitch_ * z + .22 + hop, z) }
+  let e = s - gone; let v = start + 3.4 * gone; let y0 = ridge_y - pitch_ * (slope_run + .1) + .2; let low = .14; let fall_ = (-v * .7 + sqrt(v * v * .49 + 19.6 * (y0 - low))) / 9.8; let z0 = -(slope_run + .1)
+  if e < fall_ { return (u0 + side * s, y0 - v * .7 * e - 4.9 * e * e, z0 - v * .62 * e) }
+  let r = e - fall_; let roll = .9 * (1 - exp(-2.4 * r)); return (u0 + side * (gone + fall_) + side * roll * .5, low + max(.30 * sin(180° * min(r / .34, 1)), 0), z0 - v * .62 * fall_ - roll)
+}
+thing chimney_breaks() {
+  let a = t - chimney_from; if a < 0 { place (of_house((3.6, 9.72, .9)), turn: house_turn) { chimney_top() } return }
+  let s = t - chimney_hits; let lean = mix(chimney_way, min(a * 48, 118.9))
+  if s < 0 { place (of_house(chimney_foot), turn: house_turn) { place (turn: -lean, axis: (1, 0, 0)) { place ((0, 0, .38)) { chimney_top() } } } }
+  else { for i in 0..22 { let p = of_house(stone_at(i, s)); let r = .13 + .10 * rnd(i, 5, 418); place (p, turn: 500° * (1 - exp(-.9 * s)) * (rnd(i, 6, 418) + .4), axis: norm((1, .3 * rnd(i, 7, 418), .5 * rnd(i, 8, 418)))) { box((0, 0, 0), (r * 1.25, r * .8, r), i % 7 == 0 ? Tile_(id: 24) : Quoin(id: 530 + i)) } }
+    // the hole: dark, broken laths round it
+    var ring: [vec3] = []; for i in 0..11 { let b = 360° * i / 11; let r = 1.1 * (.74 + .45 * rnd(i, 1, 419)); ring += [roof_at(hole_u + r * cos(b), hole_v + r * sin(b) / (slope_run * 1.37), -1, .11)] } let m = roof_at(hole_u, hole_v, -1, .11); let n = norm(house_z * -.68 + (0, .73, 0))
+    for i in 0..11 { tri(m, ring[i], ring[(i + 1) % 11], n, n, n, m, ring[i], ring[(i + 1) % 11], Hole_(id: 62)) }
+    for i in 0..9 { let b = 360° * i / 9 + 12°; let o = roof_at(hole_u + .95 * cos(b), hole_v + .95 * sin(b) / (slope_run * 1.37), -1, .05); let e = o + (m - o) * (.25 + .35 * rnd(i, 2, 419)) + n * (.45 * (rnd(i, 3, 419) - .55)); slab((o + e) / 2, (e - o) / 2, norm(cross(n, e - o)) * .035, n * .02, Board(id: 1520 + i)) } }
+}
+thing chimney_top() { box((0, .62, 0), (.46, .62, .40), Mason(id: 22)); box((0, 1.38, 0), (.56, .09, .50), Quoin(id: 23)); revolve((0, 1.43, 0), [(.20, 0), (.17, .42), (.20, .44), (.13, .44), (.12, .2)], Tile_(id: 24), sides: 12) }
+
+// the smoke of the kitchen: the wind tears it off flat at the chimney's edge; when the stones have fallen into the hearth it ends
+thing smoke_shreds() {
+  if t < 135.9 || t > chimney_hits + 3 { return }
+  for i in 0..110 { let life = 1.5 + .9 * rnd(i, 1, 505); let u = t / life + rnd(i, 2, 505); let n = int(floor(u)); let a = (u - n) * life; let born = t - a; if born < 135.9 || born > chimney_hits + .1 { continue } let k = a / life; let top = of_house((3.6, born > chimney_from ? 10.6 : 11.55, .9))
+    let go = 23 * storm(born) * (a - .10 * (1 - exp(-a / .10))); let p = top + gale * go + (.5 * a * sin(5 * a + i), (.25 - .9 * rnd(i, n, 506)) * a + .5 * a * sin(6 * a + 2 * i), .3 * a * cos(4 * a + i)); let e = p + gale * (.7 + 1.9 * k) + (0, .25 * sin(7 * a + 3 * i), 0); let half = (p + e) / 2 + (0, .16 * sin(9 * a + i), 0); let tone = mix(i % 3 == 0 ? foam.half : foam.shade, sky[3], .30 + .3 * k); let broad = (.12 + .34 * k) * pow(1 - k, .5); line(p, half, broad, tone, Pen(min: .7, fade: .45 + .4 * k)); line(half, e, broad * .8, tone, Pen(min: .7, taper: true, fade: .45 + .4 * k)) }
+  dust(top_dust, (.6, .3, .6), chimney_hits, 2.6, 1.3, 7, 0, 44)
+}
+let top_dust = roof_at(hole_u, hole_v, -1, .4)
+
+// ---- the wing under the tree: rafters, laths and tiles sink with the ridge; loose tiles run off into the water
+fn wing_now(u, v, side, up: float) -> vec3 = wing_roof_at(u, v, side, up) - (0, wing_sinks(u, v) + .5 * smooth(0, 1.4, ridge_low) * (noise(u / .8, 4 * v + side, 420) - .4) * (1 - v), 0)
+fn wing_front_now(row, column: int) -> vec3 = wing_now(-13.6 + 6.6 * column / 14.0, row / 6.0, -1, 0)
+fn wing_back_now(row, column: int) -> vec3 = wing_now(-13.6 + 6.6 * column / 14.0, row / 6.0, 1, .05)
+fn wing_tile_loose(r, k: int) -> float { let u = -13.6 + 6.7 / 24 * k; let near = exp(-pow((u + 9.9) / 3.0, 2)); return rnd(r, k, 421) < .35 + .55 * near ? (rnd(r, k, 423) < .16 ? tree_hits + .06 + .5 * rnd(r, k, 422) : wing_falls + .10 + 1.0 * rnd(r, k, 422) * (1.3 - near)) : 1e9 }
+let wing_loose: [int] = [n for n in 0..13 * 24 if !tile_missing(100 * div(n, 24) + n % 24 + 5000) && wing_tile_loose(div(n, 24), n % 24) < 1e8]
+let wing_flies: [Fly] = [fly_make(wing_roof_at(-13.46 + 6.7 / 24 * (n % 24), div(n, 24) / 13.0 + .03, -1, .1) - (0, 1.4 * (1 - div(n, 24) / 13.0), 0), house_z * (-2.2 - 2.5 * rnd(n, 1, 424)) + (1.5 * (rnd(n, 2, 424) - .5), 1.0 + 2.2 * rnd(n, 3, 424), 0), (0, 0, -7), wing_tile_loose(div(n, 24), n % 24), 1.3, (300 + 500 * rnd(n, 4, 424)) * 1°, n + 2000) for n in wing_loose]
+thing wing_roof_breaks() {
+  corner_roof()
+  skin(6, 14, wing_front_now, Batten(id: 48)); skin(6, 14, wing_back_now, Tile_(id: 49)); let n2 = norm(house_z * -.62 + (0, .78, 0)); let w = 6.7 / 24
+  for r in 0..13 { for k in 0..24 { if tile_missing(100 * r + k + 5000) { continue } let u = -13.6 + w * (k + (r % 2 == 0 ? 0 : .5)); let e = min(u + w * .95, -7.0); if u > -7.1 || t > wing_tile_loose(r, k) { continue } let v = r / 13.0; let j = .10 * smooth(0, 1.2, ridge_low) * rnd(r, k, 425)
+    tile(wing_now(u, v, -1, .02), wing_now(e, v, -1, .02 + j * .5), wing_now(e, v + 1.18 / 13, -1, .055 + j), wing_now(u, v + 1.18 / 13, -1, .055 + j * .3), n2, 3000 + 97 * r + k) } }
+  // the gable over the river side: its boards lean out when the ridge goes
+  let sink = wing_sinks(-13.4, 0); let a = of_house((-13.17, 3.2, -4.45)); let b = of_house((-13.17, 3.2, 1.95)); let c = of_house((-13.17 - .8 * sink, 5.75 - .8 * sink, -1.25)); let g = house_x * -1; tri(a, b, c, g, g, g, a, b, c, Beam_(grain: .y, id: 47))
+  if t < tree_hits { return }
+  for f, i in wing_flies { let s = t - f.from; if s < 0 { continue } if s < f.long { place (fly_free(f, s), turn: f.rate * s, axis: f.axis) { box((0, 0, 0), (.13, .016, .17), Tile_(id: 3000 + 5 * i & 4095)) } } else if f.wet == 1 { small_splash(f.end, s - f.long, .7, i + 700) } }
+  shards(of_house((-7.0, 6.3, -3.4)), (1.2, .5, 1.0), tree_hits, 26, 1, 0); shards(of_house((-10.0, 5.6, -1.3)), (2.4, .4, .8), wing_falls, 30, .9, 100); shards(of_house((-6.6, 5.6, -4.2)), (1.2, .4, .8), tree_gives + .2, 14, .7, 200)
+  dust(of_house((-6.9, 6.2, -3.6)), (1.5, .8, 1.2), tree_hits, 3.0, 1.5, 11, 0, 20); dust(of_house((-7.4, 6.6, -3.0)), (2.4, 1.0, 1.2), tree_hits, 1.5, 1.3, 6, 1, 22); dust(of_house((-10.2, 4.2, -2.0)), (2.8, .6, 1.8), wing_falls + .12, 3.2, 1.6, 12, 0, 21)
+  // boards of the gable, sprung off, fall into the river beside it
+  for f, i in gable_flies { let s = t - f.from; if s < 0 { continue } if s < f.long { place (fly_free(f, s), turn: f.rate * s, axis: f.axis) { box((0, 0, 0), (.02, .75 - .08 * i, .13), Beam_(grain: .y, id: 480 + i)) } } else { small_splash(f.end, s - f.long, 1.3, 760 + i) } }
+}
+let gable_flies: [Fly] = [fly_make(of_house((-13.4, 4.2 + .2 * (i % 3), -3.0 + .8 * i)), house_x * (-1.8 - 1.2 * rnd(i, 1, 510)) + (0, .8, 0), (1, 0, -4), wing_falls + .34 + .09 * i, 1.3, 260°, 2600 + i) for i in 0..5]
+// broken wood that a blow throws up: pale splinters and dark laths, turning, until they meet water or ground
+thing shards(p, spread: vec3, from: float, count: int, wild: float, id: int) {
+  let s0 = t - from; if s0 < 0 || s0 > 2.8 { return }
+  for i in 0..count { let n = id + i; let s = s0 - .16 * rnd(n, 1, 426); if s < 0 { continue } let v = (7.0 * (rnd(n, 3, 426) - .5), 3.5 + 6.0 * rnd(n, 4, 426), -2 - 6 * rnd(n, 5, 426)) * wild; let p0 = p + (spread.x * (rnd(n, 2, 426) - .5) * 2, spread.y * rnd(n, 9, 426), spread.z * (rnd(n, 10, 426) - .5) * 2)
+    let q = p0 + v * s - (0, 4.9 * s * s, 2.5 * s * s); if q.y < surface_at(q.x, q.z, t) { continue }
+    place (q, turn: (300° + 600° * rnd(n, 1, 426)) * s, axis: norm((rnd(n, 6, 426) - .5, .3, rnd(n, 7, 426) - .5))) { if n % 3 == 0 { box((0, 0, 0), (.30 + .65 * rnd(n, 8, 426), .025, .045), Board(id: 1540 + i)) } else { box((0, 0, 0), (.22 + .45 * rnd(n, 8, 426), .025, .05), Bright_(id: 300 + i)) } } }
+}
+
+// what the trunk has broken: rafters that stick out, splintered, the wing's ridge purlin in two pieces, the open corner of the main roof
+thing broken_beam(a, way: vec3, long, thick: float, id: int) {
+  let d = norm(way); let e = a + d * long; let u = norm(cross(d, house_x + (0, .1, 0))); let w = cross(d, u); slab((a + e) / 2, w * thick, (e - a) / 2, u * (thick * 1.25), Board(grain: .y, id: 1730 + id))
+  for m in 0..3 { let o = e + w * (thick * .7 * (m - 1)); let f = o + d * (.20 + .34 * rnd(id, m, 491)) + w * (.05 * (m - 1)); slab((o + f) / 2, w * (thick * .28), (f - o) / 2, u * (thick * .7), Bright_(id: 1750 + 3 * id + m)) }
+}
+thing corner_roof() {                             // this corner is not in the scenery: the poplar presses it in
+  skin(8, 9, corner_deck, Batten(id: 17)); let vs = [.25, .45, .60, .78, 1.0]
+  for i in 0..4 { let a = corner_now(-7.4, vs[i], -.02); let c = corner_now(-7.4, vs[i + 1], -.02); if t > tree_hits && i == 1 { broken_beam(a, c - a + (0, .25, 0), .8 * len(c - a), .06, 40); continue } slab((a + c) / 2, house_x * .03, (c - a) / 2, (0, .12, 0), Board(id: 19)) }
+  if t < tree_hits { return } let k = smooth(0, .2, t - tree_hits); let late = smooth(0, .4, t - tree_gives - .1)
+  let n = norm(house_z * -.68 + (0, .73, 0)); let r = .75 * k + .50 * late; var ring: [vec3] = []; for i in 0..=11 { let e = 360° * i / 11; let q = r * (.72 + .5 * rnd(i % 11, 1, 511)); ring += [corner_now(clamp(-6.75 + q * cos(e) * 1.25, -7.44, -4.6), clamp(.76 + q * sin(e) / slope_run * 1.2, .3, 1.0), .10)] } let m = corner_now(-6.75, .76, .10)
+  for i in 0..11 { tri(m, ring[i], ring[i + 1], n, n, n, m, ring[i], ring[i + 1], Hole_(id: 63)) }
+  for i in 0..9 { let e = 40° * i + 10°; let on = i % 2 == 0 ? k : late; if on <= 0 { continue } let a = corner_now(clamp(-6.75 + 1.25 * r * cos(e), -7.4, -4.8), clamp(.76 + r * sin(e) / slope_run * 1.2, .32, 1.0), .02); broken_beam(a, mix(house_z * (sin(e) > 0 ? -.7 : .7) + (0, sin(e) > 0 ? -.68 : .68, 0), house_x * (.7 * cos(e)) + house_z * (-.5 * sin(e)) + (0, .9, 0), on * (.35 + .4 * rnd(i, 2, 511))), .55 + .85 * rnd(i, 3, 511), .055, 42 + i) }
+}
+fn corner_deck(row, column: int) -> vec3 = corner_now(-roof_half + 3.725 * column / 9.0, .25 + .75 * row / 8.0, 0)
+thing rafters_out() {
+  if t < wing_falls { return } let k = smooth(0, .5, t - wing_falls)
+  for i in 0..9 { let u = -13.2 + .70 * i; let near = exp(-pow((u + 9.9) / 2.4, 2)); let v0 = .34 + .34 * rnd(i, 1, 490); let a = wing_now(u, v0, -1, -.05); let up = house_z * (-.30 + .9 * rnd(i, 2, 490)) + house_x * (.8 * (rnd(i, 3, 490) - .5)) + (0, 1.15, 0)
+    broken_beam(a, mix(house_z * .78 + (0, .62, 0), up, k * (.10 + .80 * rnd(i, 5, 490)) * (.5 + .5 * near)), (.8 + 2.1 * rnd(i, 4, 490)) * (.4 + .6 * k), .085, i) }
+  let n = norm(house_z * -.62 + (0, .78, 0)); var ring: [vec3] = []; for i in 0..=13 { let e = 360° * i / 13; let q = (.70 + .5 * rnd(i % 13, 1, 516)) * k; ring += [wing_now(-10.5 + 1.95 * q * cos(e), clamp(.36 + .30 * q * sin(e), 0, 1), -1, .12)] } let m = wing_now(-10.5, .36, -1, .12)
+  for i in 0..13 { tri(m, ring[i], ring[i + 1], n, n, n, m, ring[i], ring[i + 1], Hole_(id: 64)) }
+  for side in [-1, 1] { let a = wing_now(side < 0 ? -13.5 : -7.1, 0, -1, -.10); let e = wing_now(-9.9 + .5 * side, 0, -1, .15) + (0, .75 * k, 0); broken_beam(a, e - a, len(e - a), .09, 20 + side) }
+}
+material Bright_ 180 { haze = .999; ink = wood; traits = [.lifts, .casts]; gap = 0; nib = 4; paint = spot.light + .3 * spot.luck > -.1 ? mix(mix(wood.lit, crop.lit, .5), foam.lit, .42) : mix(mix(wood.lit, crop.half, .5), foam.half, .25) }      // wood just broken
+// the tiles that ride on the ridge go first; a few in the middle stay
+fn ridge_goes(i: int) -> float = i in [15, 16, 17, 23] ? 1e9 : 136.45 + .05 * abs(i - 18) + .9 * rnd(i, 1, 492)
+let ridge_flies: [Fly] = [fly_make(roof_at(-7.4 + 14.8 * (i + .5) / 36, 0, -1, 0) + (0, .1, 0), (2, 3.5 + 1.5 * rnd(i, 2, 492), -4), (7, 0, -17), min(ridge_goes(i), 1e6), 1.2, (300 + 500 * rnd(i, 3, 492)) * 1°, 3000 + i) for i in 0..36]
+thing ridge_tiles() {
+  for i in 0..36 { let a = t - ridge_goes(i); if a < 0 { let p = roof_at(-7.4 + 14.8 * (i + .5) / 36, 0, -1, 0); revolve(p - house_x * .21, [(.15, 0), (.17, .43)], Tile_(id: 380 + i), sides: 8, axis: house_x) } else if a < ridge_flies[i].long { let f = ridge_flies[i]; place (fly_free(f, a), turn: f.rate * a, axis: f.axis) { revolve(house_x * -.21, [(.15, 0), (.17, .43)], Tile_(id: 380 + i), sides: 8, axis: house_x) } } else if a < 8 { small_splash(ridge_flies[i].end, a - ridge_flies[i].long, .5, 1200 + i) } }
+}
+// ---- branches: off the apple trees on the other bank, through the air into the pond, and down with the water. The poplar's own slide off the roof
+let branch_flies: [Fly] = [fly_make([(-67.5, 51.4, 1088), (-70.5, 51.6, 1094), (-66, 52.5, 1099)][i % 3] + (rnd(i, 1, 493) - .5, rnd(i, 2, 493), 0) * 2, (3, 2 + 2 * rnd(i, 3, 493), -4), (8.5 + 4 * rnd(i, 4, 493), 0, -10 - 6 * rnd(i, 5, 493)), 137.0 + 1.35 * i, .9, 300°, 4000 + i) for i in 0..10]
+thing branch(id: int) {                           // a bough: a bent limb, side twigs, few leaves in flat sprays
+  let bow = .25 + .2 * rnd(id, 1, 494); for i in 0..5 { let a = (-1.3 + .56 * i, bow * sin(36° * i), 0); let b = (-1.3 + .56 * (i + 1), bow * sin(36° * (i + 1)), .06 * i); slab((a + b) / 2, (b - a) * .52, (0, .055 - .008 * i, 0), (0, 0, .055 - .008 * i), Bark_(id: 90)) }
+  for i in 0..7 { let u = -.7 + .36 * i; let s = i % 2 == 0 ? 1.0 : -1.0; let o = (u, bow * .8, 0); let e = o + (.45, .18 * rnd(id, i, 497), s * (.75 - .06 * i)); slab((o + e) / 2, (e - o) / 2, (0, .018, 0), norm(cross(e - o, (0, 1, 0))) * .018, Bark_(id: 90)); if rnd(id, i, 498) < .75 { lump(mix(o, e, .8), .25 + .08 * rnd(id, i, 499), Silver(id: 1800 + 8 * id + i), squash: .34, rough: .8, seed: id + i, around: 7, down: 4) } }
+}
+thing branches_now() {
+  for f, i in branch_flies { let a = t - f.from; if a < 0 || t > 164 { continue } if a < f.long { place (fly_free(f, a), turn: f.rate * a, axis: f.axis) { branch(i) } } else { small_splash(f.end, a - f.long, 1.1, 1300 + i); let g = floats[75 + i]; let p = float_at(g, t); if seen(p, 3) { place (p, turn: float_yaw(g, t)) { branch(i) } } } }
+}
+
+// ---- the tree itself. h: metres over the break, below it less than nothing. Until the lightning it bends as a whole, then the upper part turns on the break
+let tree_foot = poplar_foot + (0, tree_break, 0); let tree_loose = smooth(poplar_struck, poplar_struck + .12, t)
+fn tree_point(h: float) -> vec3 {
+  let y = h + tree_break; let k = y / poplar_tall; let whole = tree_now.bend * k * k + .30 * k * k * storm_now * sin(4.6 * t + 1.5 * k) * smooth(poplar_falls, poplar_struck, t)
+  if h <= 0 { let off = whole * (1 - tree_loose); return poplar_foot + (0, y - .6 * off * off / max(y, 1), 0) + tree_d * off }
+  let q = h / tree_top; let a = tree_now.turn; let way = (0, cos(a), 0) + tree_d * sin(a); let over = tree_d * cos(a) - (0, sin(a), 0); let off = mix(whole, tree_now.bend * q * q, tree_loose); return tree_foot + way * (h - .6 * off * off / y) + over * off
+}
+fn tree_over(p: vec3) -> float {                   // the roofs under it
+  let q = in_house(p); if q.x > -7.45 && q.x < -1 && abs(q.z) < 5.15 { return corner_now(q.x, abs(q.z) / slope_run, 0).y }
+  return q.x > -13.7 && q.x < -7 && q.z > -5.0 && q.z < 2.5 ? wing_now(q.x, clamp(abs(q.z + 1.25) / 3.75, 0, 1), q.z < -1.25 ? -1 : 1, 0).y : -1e3
+}
+fn trunk_half(h: float) -> float = .50 * pow(1 - (h + tree_break) / poplar_tall * .94, .8)
+thing torn_wood() {                               // bark blown off on our side over five metres; splinters round the stump, others at the end of the upper part; tough fibres between
+  let a = tree_now.turn; let to_us = norm(flat_(eye - poplar_foot)); let across = norm(cross(to_us, (0, 1, 0)))
+  for part in 0..2 { let long = part == 0 ? 2.6 : 12.0; let rows = part == 0 ? 8 : 16; let s = part == 0 ? -1.0 : 1.0; let w = part == 0 ? 0.0 : a; var ps: [vec3] = []
+    for i in 0..=rows { let h = s * long * i / rows; let r = trunk_half(h) * 1.09; let wide = 80° * (part == 0 ? pow(1 - i / 8.6, .55) : max(1 - i / 5.0, .42 - .012 * i)) * (.62 + .6 * rnd(i, part, 512)); for k in 0..=4 { let e = wide * (k - 2) / 2; ps += [tree_point(h) + turned_by((to_us * cos(e) + across * sin(e)) * r, w)] } } mesh(4, ps, Bright_(id: 260 + part)) }
+  for i in 0..13 { let e = 27.7° * i; let d = (cos(e), 0, sin(e)); let fore = dot(d, tree_d); let long = fore > .3 ? .35 + .3 * rnd(i, 1, 513) : .8 + 1.15 * rnd(i, 1, 513); let r = trunk_half(0); let o = tree_point(-.35) + d * r; let tip = o + d * (.10 + .30 * rnd(i, 2, 513)) + (0, long, 0); slab((o + tip) / 2, cross(d, (0, 1, 0)) * (.055 + .06 * rnd(i, 3, 513)), (tip - o) / 2, d * .035, Bright_(id: 270 + i)) }
+  if a > .25 { for i in 0..11 { let e = 32.7° * i; let d = (cos(e), 0, sin(e)); let long = .4 + 1.0 * rnd(i, 4, 513); let o = tree_point(.25) + turned_by(d * (.85 * trunk_half(0)), a); let tip = o + turned_by(d * -.08 - (0, min(long, .25 + a), 0), a); slab((o + tip) / 2, turned_by(cross(d, (0, 1, 0)), a) * .06, (tip - o) / 2, turned_by(d, a) * .03, Bright_(id: 285 + i)) } }
+  if a > .03 { for i in 0..5 { let c = across * (.16 * (i - 2)); let p = tree_point(-.7) + c - tree_d * .1; let q = tree_point(.6) + c; let mid = tree_foot + c + tree_d * (.25 * sin(a)) + (0, .25 * cos(a) + .1, 0); slab((p + mid) / 2, across * .045, (mid - p) / 2, tree_d * .03, Bright_(id: 297 + i)); slab((mid + q) / 2, across * .045, (q - mid) / 2, (0, .03, 0), Bright_(id: 303 + i)) } }
+}
+thing tree_scar() {                               // the lightning's track down to the ground glows and dies; bark and splinters fly; steam, then smoke in the rain
+  let s = t - poplar_struck; if s < 0 { return } let hot = exp(-s / .9); let to_us = norm(flat_(eye - poplar_foot))
+  if hot > .03 { for i in 0..15 { let h = 8.0 - i; let w = h > 0 ? tree_now.turn : 0.0; let o = to_us * 1.15 + cross(to_us, (0, 1, 0)) * (.5 * sin(1.1 * i)); line(tree_point(h) + turned_by(o * trunk_half(h), w), tree_point(h - 1) + turned_by((to_us * 1.15 + cross(to_us, (0, 1, 0)) * (.5 * sin(1.1 * (i + 1)))) * trunk_half(h - 1), h - 1 > 0 ? w : 0), .16, mix(rgb(1, .52, .16), rgb(1, .92, .62), hot), Pen(min: 1.2, fade: 1 - smooth(.03, .4, hot))) } }
+  shards(poplar_foot + (0, 4.6, 0), (.4, 5.5, .4), poplar_struck + .02, 46, 1.15, 400); leaf_burst(poplar_foot + (0, 5, 0), (1.6, 7, 1.6), poplar_struck, 170, 1)
+  dust(tree_foot - (0, 2.5, 0), (.6, 5, .6), poplar_struck + .03, 1.8, 1.5, 8, 1, 45)
+  for f, i in blast_flies { let a = t - f.from; if a < 0 || a > f.long { continue } place (fly_free(f, a), turn: f.rate * a, axis: f.axis) { branch(60 + i) } }
+  if s < 9 { for i in 0..60 { let life = 1.1 + .6 * rnd(i, 1, 474); let u = t / life + rnd(i, 2, 474); let n = int(floor(u)); let a = (u - n) * life; if t - a < poplar_struck || rnd(i, n, 477) < s / 9 { continue } let k = a / life; let p = tree_foot + (.4 * (rnd(i, n, 475) - .5), .8 * rnd(i, n, 476) + 1.5 * a, 0) + wind_mill * (.34 * a * a); line(p, p + (.1, .12, -.3 - .5 * k), (.08 + .30 * k) * smooth(1, .6, k), i % 3 == 0 ? foam.shade : mix(foam.shade, sky[3], .5), Pen(min: .8, taper: true)) } }
+}
+// the lower boughs that the lightning blasts off; the tip that breaks over the eaves goes on, through the channel, and stays in the yard
+let blast_flies: [Fly] = [fly_make(poplar_foot + (0, 5.0 + .8 * i, 0), (6 * (rnd(i, 1, 514) - .5), 4 + 3 * rnd(i, 2, 514), -5 - 3 * rnd(i, 3, 514)), (7, 0, -13), poplar_struck + .03, .9, (200 + 250 * rnd(i, 4, 514)) * 1°, 2700 + i) for i in later..7]
+let tip_start = { let a = tree_meets; return tree_foot + ((0, cos(a), 0) + tree_d * sin(a)) * tip_from }
+let tip_water = level_at(tip_start.x + later, tip_start.z, tree_hits + .4); let tip_lands = { let v = 17.0; return tree_hits + (sqrt(v * v + 19.6 * (tip_start.y - tip_water)) - v) / 9.8 }
+let tip_wedged = tip_start + tree_d * (1.5 * (tip_lands - tree_hits)) - house_x * 1.3        // against the wheel: its shaft breaks. When the wheel has gone it swims out after it
+fn tip_turn(s: float) -> float { let a = s - tip_lands; return tree_meets + .35 * clamp((s - tree_hits) / (tip_lands - tree_hits), 0, 1) - (a > 0 ? .32 * (1 - exp(-3 * a) * cos(6 * a)) : 0) }
+fn tip_at(s: float) -> vec3 {
+  let a = s - tree_hits; let b = s - tip_lands; if b < 0 { let q = tip_start + tree_d * (1.5 * a); return (q.x, tip_start.y - 17 * a - 4.9 * a * a, q.z) }
+  let q = float_at(floats[85], s); let from = tip_wedged + house_x * 1.3; let k = smooth(0, .7, b); return (mix(from.x, q.x, k), q.y - 1.5 * sin(180° * min(b / .8, 1)) * exp(-2 * b) + .10 * sin(5 * s), mix(from.z, q.z, k))
+}
+thing tip_now() {
+  if t > 163 { return } let o = tip_at(t); let w = tip_turn(t); var ps: [vec3] = []; var ms: [vec3] = []; let gone = smooth(0, .4, t - tip_lands)
+  for i in 0..=5 { let h = 3.0 * i / 5; let r = trunk_half(tip_from + h); for k in 0..=6 { let e = 60° * k; ps += [o + turned_by((cos(e) * r, h, sin(e) * r), w)]; ms += [(e * .4, h, 0)] } } mesh(6, ps, Bark_(id: 3), ms)
+  for i in 0..4 { let d = (cos(90° * i), 0, sin(90° * i)); broken_beam(o + turned_by(d * .07, w), turned_by(d * .15 - (0, 1, 0), w), .12, .02, 60 + i) }
+  for q, i in poplar_tufts { let h = q.k * poplar_tall - tree_break - tip_from; if h <= 0 { continue } let d = (cos(q.round), 0, sin(q.round)); var c = o + turned_by((0, h, 0) + d * (q.out * .9), w); let g = level_at(c.x, c.z, t) - .1; c = (c.x, max(c.y, g), c.z)
+    place (c, turn: w, axis: tree_axis) { place (turn: .30 * wild_now * sin(8 * t + i) * .3 + .25, axis: d) { lump((0, 0, 0), q.r * (1 - .32 * gone), Silver(id: 1400 + i), squash: q.long * .85, rough: .7, seed: i, around: 8, down: 6) } } }
+  let fell = (tip_wedged.x, tip_water, tip_wedged.z) + tree_d * 1.5; for i in 0..4 { small_splash(fell + tree_d * (.8 * i - 1.4), t - tip_lands - .03 * i, 2.4, 1420 + i) } leaf_burst(fell, (1.6, .8, 1.6), tip_lands, 80, .7); dust(fell, (1.5, 1.2, 1.3), tip_lands, 1.7, 1.2, 8, 1, 46)
+}
+// leaves and twigs that a blow shakes off all at once: they burst, the wind takes them
+thing leaf_burst(p, spread: vec3, from: float, count: int, wild: float) {
+  let s0 = t - from; if s0 <= 0 || s0 > 2.6 { return }
+  for i in 0..count { let s = s0 - .22 * rnd(i, 1, 515); let life = 1.0 + 1.3 * rnd(i, 2, 515); if s <= 0 || s > life { continue } let o = (rnd(i, 3, 515) - .5, rnd(i, 4, 515), rnd(i, 5, 515) - .5); let v = (9 * o.x, 5.5 * rnd(i, 6, 515) - 1.0, 9 * o.z) * wild; let blows = .5 + .6 * rnd(i, 7, 515)
+    let q = p + (spread.x * o.x * 2, spread.y * o.y, spread.z * o.z * 2) + v * (.35 * (1 - exp(-s / .35))) + wind_mill * (blows * (s - .4 * (1 - exp(-s / .4)))) + (.5 * sin(6 * s + i), -1.1 * s * s + .4 * sin(7 * s + 2 * i), 0); if q.y < surface_at(q.x, q.z, t) { continue }
+    let e = q + ((.4 * sin(9 * s + i), .4 * cos(11 * s + i), -.7)) * (.20 + .22 * rnd(i, 8, 515)); line(q, e, .08 + .10 * rnd(i, 9, 515), i % 7 == 0 ? wood.shade : i % 5 == 0 ? mix(foam.half, leaf.lit, .5) : i % 2 == 0 ? leaf.half : leaf.lit, Pen(min: 1.0, taper: true)) }
+}
+thing torn_leaves() {                             // leaves in the wind off the poplar; a burst when it strikes
+  for i in 0..150 { let life = 1.3 + .7 * rnd(i, 1, 428); let u = t / life + rnd(i, 2, 428); let n = int(floor(u)); let a = (u - n) * life; let born = t - a; if born < 136.2 || born > 153 || rnd(i, n, 429) > .45 * storm(born) + (abs(born - tree_hits - .3) < .5 || abs(born - tree_settles) < .4 ? .5 : 0) { continue }
+    let at_ = tree_at(born); let h = tree_top * (.2 + .8 * rnd(i, n, 430)); let way = (0, cos(at_.turn), 0) + tree_d * sin(at_.turn); let p0 = tree_foot + way * h + (1.4 * (rnd(i, n, 431) - .5), rnd(i, n, 432), 1.4 * (rnd(i, n, 433) - .5)); let v = 24 * storm(born); let p = p0 + (.43 * v * (a - .3 * (1 - exp(-a / .3))) + 1.8 * sin(4 * a + i) * a, (1.5 * sin(5 * a + 2 * i) - 1.2) * a, -v * (a - .3 * (1 - exp(-a / .3))))
+    if p.y < level_at(p.x, p.z, t) { continue } let q = (.43 + .5 * sin(9 * a + i), .4 * cos(11 * a + i), -1) * .22; line(p, p + q, .12, i % 3 == 0 ? foam.half : i % 3 == 1 ? leaf.half : leaf.lit, Pen(min: 1.2, taper: true)) }
+}
+
+// ---- the wheel off its shaft: it drops, bites, rolls out to the river's side, strikes a block, leans and falls apart in the current
+let wheel_bed = 40.75 + 2.7; let block_far = 7.2
+struct Roll_ { x, y, turn, lean: float }
+let wheel_way: [Roll_] = {
+  var all: [Roll_] = []; var x = 0.0; var v = 0.0; var y = hub_at.y; var f = 0.0; var a = 0.0; var w = (7 / 60.0 + 2 * .019 * (shaft_breaks - 137)) * 6.2832; var lean = .0; var lv = 0.0; let d = 1 / 48.0; var stuck = false
+  for i in 0..300 { all += [Roll_(x, y, a, lean)]; f += 5.5 * d; y -= f * d; let down = y <= wheel_bed; if down { y = wheel_bed; f = f > .8 ? -f * .25 : 0 }
+    if down && !stuck { let slip = w * 2.7 - v; v += slip * 9 * d; w -= slip * .8 * d } v -= .30 * v * d; w -= .12 * w * d; x += v * d; a += w * d
+    if x >= block_far && !stuck { stuck = true; v = -.18 * v; lv = .9 } if stuck { v -= 1.8 * v * d; w -= 1.5 * w * d; lv += (4.5 * sin(lean + .05) - .25 * lv) * d; lean += lv * d } }
+  return all
+}
+fn wheel_roll(s: float) -> Roll_ { let u = clamp((s - shaft_breaks) * 48, 0, 298.9); let i = int(floor(u)); let a = wheel_way[i]; let b = wheel_way[i + 1]; let f = u - i; return Roll_(mix(a.x, b.x, f), mix(a.y, b.y, f), mix(a.turn, b.turn, f), mix(a.lean, b.lean, f)) }
+let wheel_breaks = { var s = 1e9; for r, i in wheel_way { if r.lean > .85 && s > 1e8 { s = shaft_breaks + i / 48.0 } } return s > 1e8 ? shaft_breaks + 5.5 : s }
+let wheel_turn_then = 360° * (shaft_breaks * 7 / 60 + (shaft_breaks - 137) * (shaft_breaks - 137) * .019)
+fn wheel_out(q: vec3, s: float) -> vec3 {          // a place of the wheel in the world after the shaft broke
+  let r = wheel_roll(s); let a = wheel_turn_then + r.turn; let x = q.x * cos(a) - q.y * sin(a); let y = q.x * sin(a) + q.y * cos(a); let y2 = y * cos(r.lean) + q.z * sin(r.lean); let z2 = q.z * cos(r.lean) - y * sin(r.lean)
+  return (hub_at.x, r.y - 2.7 + 2.7 * cos(r.lean), hub_at.z) - house_x * r.x - house_z * (2.7 * sin(r.lean)) + house_x * x + (0, y2, 0) + house_z * z2
+}
+thing wheel_sector(i: int) { place (turn: 30° * i, axis: (0, 0, 1)) { skin(1, 4, rim_front, Wheel_(id: 10 + i)); skin(1, 4, rim_back, Wheel_(id: 10 + i)); skin(1, 4, rim_top, Wheel_(id: 24 + i)); skin(1, 4, rim_low, Wheel_(id: 24 + i)) }
+  for k in 0..2 { place (turn: 15° * (2 * i + k), axis: (0, 0, 1)) { slab((2.42, -.12, 0), (.27, -.11, 0), (.010, .022, 0), (0, 0, .57), Wheel_(id: 60 + 2 * i + k)); box((2.17, .14, 0), (.018, .30, .57), Wheel_(id: 90 + 2 * i + k)) } } }
+thing wheel_runs_out() {
+  let r = wheel_roll(t); let a = wheel_turn_then + r.turn
+  if t < wheel_breaks { place ((hub_at.x, r.y - 2.7, hub_at.z) - house_x * r.x, turn: house_turn) { place (turn: -r.lean, axis: (1, 0, 0)) { place ((0, 2.7, 0), turn: a, axis: (0, 0, 1)) { wheel_parts() } } }
+    let foot = (hub_at.x, level_at(-34, 1108, t), hub_at.z) - house_x * r.x; for i in 0..26 { let u = t * 1.9 + rnd(i, 1, 434); let n = int(floor(u)); let s = (u - n) * .55; if t - s < shaft_breaks + .15 { continue } let v = house_x * (4.5 * (rnd(i, n, 435) - .35)) + (0, 2 + 3.2 * rnd(i, n, 436), 0) + house_z * (3 * (rnd(i, n, 437) - .5)); let p = foot + house_x * (2.6 * (rnd(i, n, 438) - .5)) + v * s - (0, 4.9 * s * s, 0); line(p, p - (v - (0, 9.8 * s, 0)) * .05, .07, foam.lit, Pen(min: 1.2, taper: true)) } return }
+  if t > 164 { return }
+  let last = wheel_roll(wheel_breaks); let k = smooth(0, 1.6, t - wheel_breaks); let ls = last.lean + (1.52 - last.lean) * k
+  for i in 0..12 { let f = floats[44 + i]; let m = sector_middles[i]; let p = float_at(f, t); let y = mix(m.y - .9 * (t - wheel_breaks) * (1 - k), p.y - .10, smooth(0, 1.1, t - wheel_breaks)); let e = 30° * i + 15°; place ((p.x, y, p.z), turn: house_turn + float_yaw(f, t)) { place (turn: -ls, axis: (1, 0, 0)) { place (turn: wheel_turn_then + last.turn, axis: (0, 0, 1)) { place ((-2.45 * cos(e), -2.45 * sin(e), 0)) { wheel_sector(i) } } } } }
+  for i in 0..16 { let f = floats[56 + i]; let m = arm_middles[i]; let p = float_at(f, t); let y = mix(m.y, p.y, smooth(0, .9, t - wheel_breaks)); place ((p.x, y, p.z), turn: house_turn + float_yaw(f, t)) { place (turn: -ls, axis: (1, 0, 0)) { place (turn: wheel_turn_then + last.turn + 45° * div(i, 2) + 11°, axis: (0, 0, 1)) { box((0, 0, 0), (1.15, .075, .055), Wheel_(id: 40 + div(i, 2))) } } } }
+}
+// ---- the channel: the poplar's tip, broken off at the eaves, smashes its mouth, the water does the rest: one trestle after the other tips over
+let channel_hit = tree_hits + .26; let channel_lands = channel_hit + .75; let bays_go = 13
+fn bay_goes(i: int) -> float = i == 0 ? channel_hit : i <= 2 ? channel_hit + .18 * i : i in [3, 4] ? 1e9 : i < bays_go ? channel_hit + .55 + .17 * (i - 5) : 1e9
+let bay_lean: [float] = { var all: [float] = []; var a = .0; var w = .10; for i in 0..240 { all += [a]; w += 5.2 * sin(a + .06) / 48; a += w / 48; if a > 1.22 { a = 1.22; w = w > .25 ? -.24 * w : 0 } } return all }
+thing bay_now(i: int) {
+  let s = t - bay_goes(i); if s <= 0 { flume_bay(i); return }
+  if i == 0 { for k in 0..9 { let p0 = channel_starts[k]; if s < channel_lands - channel_hit { let p = p0 - (.9 * s / .75, 4.9 * s * s * .92, 0); if p.y > level_at(p.x, p.z, t) - .1 { place (p, turn: house_turn) { place (turn: 130° * s * (rnd(k, 1, 439) - .3), axis: (.6, 0, 1)) { box((0, 0, 0), (.80, .035, .22), Board(grain: .x, id: 700 + k)) } } } } } return }
+  let s0 = flume_long + 3.1 * (i - .5); let m = flume_at(s0); let g = height(m.x, m.z); let foot = (m.x, g, m.z) - (-flume_way.z, 0, flume_way.x) * .9
+  place (foot, turn: mix(bay_lean, min(s * 48, 238.9)), axis: flume_way * -1) { place (foot * -1) { flume_bay(i) } }
+  dust((m.x, max(g, level_at(m.x, m.z, t)) + .2, m.z), (1.2, .2, 1.2), bay_goes(i) + .85, 1.3, .55, 3, 1, 40 + i)
+}
+// ---- the jetty: boards that rise with the water and swim off, one by one
+thing jetty_board(i: int, x: float) {
+  let s = t - jetty_off(i); let f = floats[i]; let p = float_at(f, t); let k = smooth(0, .7, s); let y = mix(jetty_y, p.y, k); if t > 164 { return }
+  place ((p.x, y, p.z), turn: float_yaw(f, t) - 90°) { place (turn: 7° * sin(3 * s) * exp(-.4 * s) + 4° * sin(1.6 * t + i), axis: (0, 0, 1)) { box((0, 0, 0), (.123, .022, .92 + .10 * (rnd(i, 1, 266) - .3)), Board(grain: .y, id: 1200 + i)) } }
+}
+
+// ---- cloth that has torn off: it flies as a crumpled, beating thing. The garden's towel stays in the willow, one sheet in an apple tree
+fn cloth_flies(a: float, p0: vec3, i: int) -> vec3 = p0 + (8.5 * (a - .35 * (1 - exp(-a / .35))) + 3.2 * sin(1.9 * a + i) * a * .5 + (i % 3 - 1) * 1.1 * a, (1.6 * sin(2.6 * a + 2 * i) + 1.7 * exp(-a) - .4) * a, -20 * (a - .35 * (1 - exp(-a / .35))))
+fn bent_(a, u: float) -> vec2 = abs(a) < .01 ? (u, .5 * a * u * u) : (sin(a * u) / a, (1 - cos(a * u)) / a)          // u metres along a strip that bends by a for each metre: so far on, so far off. It keeps its length, also where the bend changes sides
+thing loose_cloth(p: vec3, wide, tall, wild: float, part: Part, i: int) {
+  var ps: [vec3] = []; var ms: [vec3] = []
+  for r in 0..=9 { for c in 0..=9 { let u = c / 9.0 - .5; let v = r / 9.0 - .5; ps += [p + cloth_shape(u, v, wide, tall, wild, i)]; ms += [(u * wide, v * tall, float(i))] } } mesh(9, ps, part, ms)
+}
+fn cloth_shape(u, v, wide, tall, wild: float, i: int) -> vec3 {          // u, v: from -.5 to .5 over the cloth; what comes out is metres from its middle
+  let a = 1.4 * t * (1 + .1 * i) + 2 * i; let x = norm((cos(a), .5 * sin(1.3 * a), .6)); let y0 = norm(cross(x, (.3 * sin(.7 * a), 1, .2 * cos(.9 * a)))); let n0 = cross(x, y0); let e = 90° + 62° * sin(.7 * a); let y = y0 * cos(e) + n0 * sin(e); let n = cross(x, y); let w = .14 * sin(15 * u + 9 * v + 13 * t) * wide * .4 + .30 * sin(6 * u + 9 * t + i) * wide * .4 + .24 * sin(7 * v - 11 * t + 2 * i) * tall * .4; let cu = 1.9 * sin(5.3 * t + i) + .5; let cv = 1.5 * sin(4.1 * t + 2.1 * i); let a_ = bent_(cu, u); let b_ = bent_(cv, v); let c1 = cos(.8 * u); let s1 = sin(.8 * u)
+  return mix(x * (u * wide), (x * a_.x + n * a_.y) * wide, wild) + mix(y * (v * tall), (y * (b_.x * c1 - b_.y * s1) + n * (b_.x * s1 + b_.y * c1)) * tall, wild * .8) + n * (.6 * w * wild)
+}
+
+// ---- on the pond: spray that the wind tears off the crests in long streaks, rings of the rain
+thing pond_wild() {
+  if t < 136 || t > 158 { return }
+  for i in 0..230 { let long = .55 + .4 * rnd(i, 1, 495); let u = t / long + rnd(i, 2, 495); let n = int(floor(u)); let a = (u - n) * long; let x = -68 + 78 * rnd(i, n, 496); let z = eye.z + 14 + (1092 - eye.z - 14) * pow(rnd(i, n, 497), .8); if pond_off(x, z) > -.8 && flood(t) < .5 { continue }
+    let h = waves_at((x, 0, z), t - a) * wave_high(z, t - a) / .30; if h < .42 { continue } let p = (x, level_at(x, z, t - a) + .05 + .45 * a, z) + gale * (15 * storm_now * a); let e = p + gale * (.7 + 1.5 * a) + (0, .10, 0); line(p, e, .055 * (1 - a / long) + .012, i % 3 == 0 ? foam.lit : mix(foam.half, sky[3], .3), Pen(min: .8, taper: true)) }
+  let wet = smooth(5, 50, rain_now); for i in 0..int(300 * wet) { let u = t * 2.6 + rnd(i, 1, 498); let n = int(floor(u)); let a = (u - n); let x = -66 + 74 * rnd(i, n, 499); let z = eye.z + 5 + 34 * pow(rnd(i, n, 500), 1.4); if pond_off(x, z) > -.6 { continue } let y = level_at(x, z, t) + .02; let r = .06 + .20 * a
+    line((x - r, y, z), (x + r, y, z), .022, mix(foam.half, sky[3], .4), Pen(min: .7, taper: true)) }
+}
+// ---- the gust's line: a low roll of dust and chaff that runs up the valley at gust_speed, and what flies behind it all the time
+thing gust_line() {
+  let z = 1100 - (t - gust_at_mill) * gust_speed; if z > 1640 || z < 990 { return } let on = smooth(1640, 1560, z)
+  for i in 0..1700 { let x = eye.x + (340 + .7 * max(z - eye.z, 0)) * (rnd(i, 1, 440) - .42); let k = rnd(i, 2, 440); let back = 30 * k * k; let zz = z + back + 12 * sin(x / 47) + 9 * (noise(x / 22, 1, 440) - .5); let y = height(x, clamp(zz, 990, 1640)); if y > 70 || !seen((x, y, zz), 4) { continue }
+    let up = (.4 + 5.5 * rnd(i, 3, 440) * noise(x / 9, 3, 440)) * smooth(0, .12, k) * (1 - .6 * k); let c = (x, max(y, level_at(x, zz, t)) + up, zz); let far = len(c - eye); if far < 20 { continue } let tone = rnd(i, 4, 440) + .1 * up
+    line(c, c + (.7 * (rnd(i, 5, 440) - .5), .3 * (rnd(i, 6, 440) - .4), -.6 - 1.2 * rnd(i, 7, 440)), (.03 + .09 * rnd(i, 8, 440) + .0012 * max(far - 60, 0)) * on * (1 - .6 * k), tone > .75 ? mix(crop.half, foam.half, .5) : tone > .35 ? mix(crop.half, foam.shade, .5) : mix(earth.half, wall.half, .4), Pen(min: .8, taper: true, fade: 1 - .75 * smooth(20, 70, far))) }
+}
+thing litter() {                                  // leaves, straw, twigs; in a box that goes along with the eye, so none begins near us
+  if storm_now < .05 || t > 157.5 { return } let deep = 120.0; let settles = smooth(154.5, 157.5, t)
+  for i in 0..260 { let q = (rnd(i, 1, 441) * deep + 25 * (t - 136) * (.8 + .4 * rnd(i, 2, 441))) % deep; let z = eye.z + deep - 8 - q; if t < 140.5 && z < 1100 - (t - gust_at_mill) * gust_speed { continue } let side = (rnd(i, 3, 441) - .5) * (30 + 90 * (z - eye.z) / deep); let x = eye.x + (z - eye.z) * .30 + side; let g = surface_at(x, z, t); let y = g + .3 + 9 * pow(rnd(i, 4, 441), 1.7) + .8 * sin(5 * t + i)
+    let p = (x + .7 * sin(3 * t + 2 * i) + .43 * (q - 60), y, z); if len(p - eye) < 13 { continue } let c = i % 4 == 0 ? crop.half : i % 4 == 1 ? leaf.half : i % 4 == 2 ? wood.shade : leaf.lit; line(p, p + (.24 + .15 * sin(7 * t + i), .22 * cos(6 * t + 3 * i), -.55 - .35 * storm_now), i % 4 == 2 ? .05 : .07, c, Pen(min: .8, taper: true, fade: settles)) }
+}
+
+// ---- where the camera meets some of it again: in the flood below (2:36 to 2:44) and in the gorge (2:47 to 3:02)
+struct Again { when, side: float; kind: int }          // the second at which the eye passes it, metres to the right of the middle, what. It goes with the water (drift.onda)
+let again: [Again] = [Again(157.8, -6, 0), Again(158.6, 5, 1), Again(159.6, -3, 5), Again(158.2, 9, 6), Again(159.2, -9, 7), Again(160.3, 4, 6), Again(161.2, 8, 0), Again(162.2, -5, 6), Again(165.6, 6, 6), Again(167.2, -5, 7), Again(163, -9, 2), Again(164.4, 4, 3), Again(168.8, 3.2, 0), Again(170.9, -3.4, 9), Again(172.2, 3.6, 2), Again(175.2, -3.5, 3), Again(177.4, -2.8, 9), Again(178.6, 3.4, 0), Again(180.3, 2.4, 4), Again(182.0, -3.4, 5)]
+thing again_now() {
+  if t < 153 || t > 184 { return }
+  for d, i in again { let z0 = eye_at(d.when).z + 5; let z = z0 + (z0 > 1585 ? gorge_runs : bed_runs) * (t - d.when); if z < 1150 || z < eye.z - 3 { continue } let side = d.side * (1 + .25 * sin(.8 * t + i)); let x = river_x(z) + side; let p = (x, water_at(x, z), z); if !seen(p, 4) { continue }
+    let slope = atan((water_at(x, z - 1.2) - water_at(x, z + 1.2)) / 2.4); let yaw = d.kind > 7 ? 90° + 24° * wander(.13 * t + i, 1085) + 180° * (i % 2) : 40° * wander(.35 * t + 2 * i, 1086) + 12° * t * (i % 2 == 0 ? 1 : -1)          // long ones lie along the stream
+    place (p, turn: slope, axis: (1, 0, 0)) { place (turn: yaw) { place (turn: 9° * sin(2.1 * t + i), axis: (0, 0, 1)) {
+      if d.kind == 0 { box((0, .02, 0), (1.55, .035, .28), Board(grain: .x, id: 1600 + i)); box((-.6, .12, .28), (.05, .16, .04), Beam_(id: 1620 + i)) }
+      else if d.kind == 1 { place (turn: 80°, axis: (1, 0, 0)) { place ((-2.3, -.6, 0)) { wheel_sector(0); wheel_sector(1); box((1.30, 0, -.58), (1.15, .075, .055), Wheel_(id: 40)) } } }
+      else if d.kind == 2 { revolve((0, -.05, -.46), [(.30, 0), (.37, .28), (.38, .48), (.31, .92), (0, .92)], Board(id: 1640 + i), axis: (0, 0, 1), sides: 12) }
+      else if d.kind == 3 { box((0, .02, 0), (.46, .02, .62), Paint_(9, id: 1650 + i)); box((0, .05, .35), (.44, .015, .045), Paint_(10, id: 1660 + i)) }
+      else if d.kind == 6 { lump((0, .10, 0), 1.25, Hay(id: 1320 + i), squash: .55, rough: .55, seed: i, around: 11, down: 7); lump((1.3, .02, .5), .6, Hay(id: 1340 + i), squash: .5, rough: .6, seed: i + 3, around: 8, down: 5) }
+      else if d.kind == 7 { place ((0, .04, 0), turn: 84°, axis: (0, 0, 1)) { cartwheel((0, 0, 0), .85, 0, 846) } }
+      else if d.kind == 9 { bare_trunk(i) }
+      else if d.kind == 4 { lump((0, -.10, 0), 1.0, Foliage(id: 1670 + i), squash: .6, rough: .5, seed: 3, around: 9, down: 6); lump((1.5, -.15, .3), .8, Foliage(id: 1680 + i), squash: .6, rough: .5, seed: 4, around: 9, down: 6); revolve((-2.2, .05, 0), [(.22, 0), (.18, 2), (.10, 4)], Bark_(id: 80), axis: (1, 0, .1), sides: 7) }
+      else { box((0, .02, 0), (.92, .022, .123), Board(grain: .x, id: 1690 + i)); box((.2, .06, .25), (.90, .022, .12), Board(grain: .x, id: 1700 + i)) } } } } }
+}

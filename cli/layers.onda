@@ -1,0 +1,456 @@
+// layers.onda: onda layers: a picture taken apart, from far to near, and what lies wrong in it. The film program
+// finds it out (engine/layers.c); here it becomes a table, sentences, and one picture of many. onda sheet says the
+// same sentences of a whole film.
+use system
+
+// ---- faults
+struct Thing { name, line, library: text }
+struct Fault {
+  is_still: bool
+  first, last, most: int                          // pictures of the film
+  material: text; veil: Thing; body: Thing = Thing("", "", "")
+  before: float; behind: float = 0                // shares of the picture; of one that stands still: what it covers
+  is_changing: bool = false                       // other strokes of it are there at other times
+  veil_near, veil_far, body_near, body_far: float = 0
+  is_fixed: bool = false                          // all that time its corners stay where they are
+  has_flow: bool = false
+  x0, y0, x1, y1: float = 0                       // where the veil lies before the body, in shares of the picture
+}
+fn real(s: text) -> float {                       // such as 12.50; what the film program writes is never less than 0
+  let parts = split(s, dot); let whole = float(whole_number(parts[0], int_most))
+  if parts.count < 2 { return whole }
+  return whole + whole_number(parts[1], int_most) / pow(10, parts[1].count)
+}
+fn is_same_thing(a, b: Thing) -> bool = a.name == b.name && a.line == b.line && a.library == b.library
+fn thing_at(v: [text], i: int) -> Thing = Thing(v[i], v[i + 1], v[i + 2])
+fn faults_in(facts: [Fact]) -> [Fault] {
+  var all: [Fault] = []
+  for f in facts {
+    let v = f.words
+    if !(f.name in ["through", "still"]) { continue }
+    var a = Fault(f.name == "still", whole_number(v[0], int_most), whole_number(v[1], int_most),
+      whole_number(v[2], int_most), v[3], thing_at(v, 4), before: real(v[f.name == "still" ? 7 : 10]))
+    if a.is_still { a.is_changing = v[8] == "1"; a.has_flow = v[9] == "1" } else {
+      a.body = thing_at(v, 7); a.behind = real(v[11])
+      a.veil_near = real(v[12]); a.veil_far = real(v[13]); a.body_near = real(v[14]); a.body_far = real(v[15])
+      a.x0 = real(v[16]); a.y0 = real(v[17]); a.x1 = real(v[18]); a.y1 = real(v[19]); a.is_fixed = v[20] == "1"
+    }
+    all += [a]
+  }
+  return all
+}
+
+// ---- in words
+fn tenths(x: float) -> text { let n = round(x * 10); return "{div(n, 10)}.{n % 10}" }
+fn hundredths_of(share: float) -> text =          // of the picture: "13 %", "1.3 %"
+  share <= 0 ? "0 %" : share < .0005 ? "under .1 %"
+    : share < .0995 ? "{tenths(share * 100)} %" : "{round(share * 100)} %"
+fn far_number(metres: float, in_km: bool) -> text {
+  let x = in_km ? metres / 1000 : metres
+  return x < 9.95 ? tenths(x) : "{round(x)}"
+}
+fn from_to(near, far: float) -> text {            // "2.7 to 5.7 km"; "3.3 km"
+  let in_km = far >= 995; let a = far_number(near, in_km); let b = far_number(far, in_km)
+  let unit = in_km ? "km" : "m"
+  if far < near * 1.06 { return "{far_number((near + far) / 2, in_km)} {unit}" }
+  if in_km && near < 995 { return "{far_number(near, false)} m to {b} km" }
+  return a == b ? "{b} {unit}" : "{a} to {b} {unit}"
+}
+fn reaches(near, far: float) -> text = far < near * 1.06 ? "at {from_to(near, far)}" : "from {from_to(near, far)}"
+fn called(a: Thing, material: text) -> text {     // "curtains (sea.onda:55)"
+  let name = a.name == "" ? material : a.name
+  let of_library = a.library == "" ? "" : ", library {a.library}"
+  return a.line == "" ? "{name}{(a.library == "" ? "" : " (library {a.library})")}" : "{name} ({a.line}{of_library})"
+}
+fn trait_line(material: text) -> text = is_in_onda() ? "traits = [.through] in material {material}"
+  : "the flag THROUGH in the material {material}"
+fn lifted(name: text) -> text = is_in_onda() ? "`layer 1 \{ ... }` round {name}" : "`f->layer = 1` for {name}"
+fn told_through(a: Fault, bodies: text) -> text {
+  let name = a.body.name
+  return "{called(a.veil, a.material)} goes through {bodies}: {hundredths_of(a.before)} of the picture lie before it, \
+    {hundredths_of(a.behind)} behind. It is {reaches(a.veil_near, a.veil_far)}, {name} \
+    {reaches(a.body_near, a.body_far)}. Move it, end it at the edge of the other, or lift the \
+    other before it, {lifted(name)}: onda guide layers. If it is meant, as mist among trees: {trait_line(a.material)}"
+}
+fn told_still(a: Fault) -> text {
+  let rest = a.is_changing ? "only some of them come and go" : "none comes or goes"
+  let how = a.has_flow ? "a `flow` that goes with the time" : "`flow`"
+  return "the strokes of {a.material}, {called(a.veil, a.material)}, stay where they are, {rest}: \
+    {hundredths_of(a.before)} of the picture. Rain, mist and smoke move: {how}, onda guide motion"
+}
+struct Sentence { words: text; first, last, most: int; size: float }
+// Of a veil that goes through several things at a time one is told of, and how many others there are.
+fn told(all: [Fault]) -> [Sentence] {
+  var lines: [Sentence] = []; var done = [false for a in all]
+  for a, i in all {
+    if done[i] { continue }
+    if a.is_still { lines += [Sentence(told_still(a), a.first, a.last, a.most, a.before)]; continue }
+    var worst = a; var others = -1; var first = a.first; var last = a.last
+    for b, k in all {
+      let is_veil = !b.is_still && is_same_thing(a.veil, b.veil) && b.material == a.material
+      let is_same = is_veil && b.first <= last && b.last >= first
+      if k < i || done[k] || !is_same { continue }
+      done[k] = true; others += 1; first = min(first, b.first); last = max(last, b.last)
+      if min(b.before, b.behind) > min(worst.before, worst.behind) { worst = b }
+    }
+    let more = others > 0 ? " and {others} more" : ""
+    lines += [Sentence(told_through(worst, "{called(worst.body, worst.body.name)}{more}"), first, last, worst.most,
+      min(worst.before, worst.behind) * 4)]       // a hundredth that is cut looks worse than one that stands
+  }
+  var sorted: [Sentence] = []
+  for a in lines {
+    var place = sorted.count
+    while place > 0 && sorted[place - 1].size < a.size { place -= 1 }
+    sorted = sorted[0..place] + [a] + sorted[place..sorted.count]
+  }
+  return sorted
+}
+
+// ---- for onda sheet
+// What is small, and passes, no one sees: onda layers says it all the same.
+let least_seen = .003                             // of the picture before the body; or it stays at its place...
+let least_long = 3                                // ...for more seconds than these
+fn is_plain(a: Fault, fps: int) -> bool =
+  a.is_still || a.before >= least_seen || a.is_fixed && a.last - a.first > least_long * fps
+let small_layers = 426                            // of the pictures that are looked at, the longer side
+fn faults_from(f: Film, r: Request, how: [text]) -> [Fact] {
+  let k = float(small_layers) / max(r.set.w, r.set.h)
+  let w = max(64, 2 * round(r.set.w * k / 2)); let h = max(64, 2 * round(r.set.h * k / 2))
+  let answer = output_from([f.program, "{w}", "{h}", "4"] + how) else why {
+    give_up("the film gave no answer: it {why}"); return []
+  }
+  return facts_of(answer)
+}
+fn is_early(facts: [Fact]) -> bool {
+  for f in facts { if f.name == "early" { return true } }
+  return false
+}
+fn tell_faults(f: Film, r: Request, from, end: int) {                  // pictures of the film
+  let fps = r.set.fps; let facts = faults_from(f, r, ["-faults", "{from}", "{end}", "{fps}"])
+  let looked = values_of(facts, "looked")
+  if looked.count < 2 { give_up("the film ended by itself before it was looked through. Does its code call exit()?") }
+  if is_early(facts) { say("this film cannot have see-through things (early = 1)"); return }
+  if looked[0] == "0" {
+    say("nothing in it is see-through (a material with `fade`), so there is no veil to go \
+      through a thing or stand still")
+    return
+  }
+  let veils = looked[0] == "1" ? "1 see-through thing" : "{looked[0]} see-through things"
+  let found = faults_in(facts); let plain_ones = r.all_jumps ? found : [a for a in found if is_plain(a, fps)]
+  let all = told(plain_ones); let what = "{veils} looked at in {looked[1]} pictures"
+  if all.count == 0 {
+    say(found.count == 0 ? "{what}: none goes through a thing or stands still"
+      : "{what}: none stands still, or covers more than {tenths(least_seen * 100)} % of the picture \
+        where it goes through a thing")
+    return
+  }
+  say("{what}. Something lies wrong, the worst first:")
+  for a, i in all {
+    if i == most_lines && !r.all_jumps { say("  and {all.count - i} more. --all says all of it"); break }
+    let most = a.first == a.last ? "" : ", most at {start_of(a.most, fps)}"
+    let when = a.first == a.last ? start_of(a.first, fps) : "{start_of(a.first, fps)} to {start_of(a.last, fps)}"
+    say("  {when}{most}: {a.words}")
+  }
+}
+
+// ---- the groups of one picture
+struct Layer {
+  name, line, material, pick: text                // pick: how the film program knows it again
+  seen, all: float                                // shares of the picture; all: also where others hide it
+  near, far, middle: float
+  moves, stirs: float                             // metres a second: all of it as one, -1: its shapes come and go;
+                                                  // and its shapes against that
+  flows: bool; number: int
+  x, y: float                                     // where most of it is seen, in shares of the picture
+  through: text = ""                              // the name and line of what it goes through
+}
+fn layers_in(facts: [Fact]) -> [Layer] {
+  var all: [Layer] = []
+  for f in facts {
+    if f.name != "layer" { continue }
+    let v = f.words
+    all += [Layer(v[0], v[1], v[2], v[3], real(v[4]), real(v[5]), real(v[6]), real(v[7]), real(v[8]),
+      v[9][0] == dash ? -1 : real(v[9]), real(v[10]), v[11] == "1",
+      whole_number(v[12], int_most), real(v[13]), real(v[14]))]
+  }
+  return all
+}
+fn name_of(a: Layer) -> text = a.line == "" ? a.name : "{a.name}, {a.line}"
+fn speed_of(x: float) -> text = x < 9.95 ? "{tenths(x)} m/s" : "{round(x)} m/s"
+fn moves_in_words(a: Layer) -> text =
+  a.moves < 0 ? "changes" : max(a.moves, a.stirs) < .05 ? (a.flows ? "strokes" : "still")
+    : a.stirs <= .5 * a.moves ? speed_of(a.moves) : a.moves < .3 * a.stirs ? "in place" : "changes"
+fn names_of(rest: [Layer]) -> text {              // "2 more of the same: Jetty"; "3 more: Jetty, rope"
+  var names: [text] = []
+  for l in rest { if !(l.name in names) { names += [l.name] } }
+  let same = rest.count > 1 && names.count == 1 ? " of the same" : ""
+  return "{rest.count} more{same}: {join(names, ", ")}"
+}
+fn hidden(a: Layer) -> text = a.all <= 0 ? "0 %" : "{round(100 * (1 - a.seen / a.all))} %"
+
+let most_layers = 12
+struct Sorted { shown: [Layer]; rest: [Layer] }   // from far to near; rest: the smallest, if there are too many
+fn sorted_layers(all: [Layer], is_wrong: [bool]) -> Sorted {
+  var shown: [Layer] = []; var rest: [Layer] = []; var is_shown = [is_wrong[i] for a, i in all]; var n = 0
+  for w in is_shown { n += int(w) }
+  while n < min(most_layers, all.count) {         // the largest of those that are left
+    var most = -1
+    for a, i in all {
+      if !is_shown[i] && a.seen >= .001 && (most < 0 || a.seen > all[most].seen) { most = i }
+    }
+    if most < 0 { break }
+    is_shown[most] = true; n += 1
+  }
+  for a, i in all {
+    if !is_shown[i] { rest += [a]; continue }
+    var place = shown.count
+    while place > 0 && shown[place - 1].middle < a.middle { place -= 1 }
+    shown = shown[0..place] + [a] + shown[place..shown.count]
+  }
+  return Sorted(shown, rest)
+}
+fn told_layer(distance, seen, hidden_, moves, what: text) -> text {
+  let near = "{wide(seen, 11)}{wide(hidden_, 9)}   {padded(moves, 10)}"
+  return "{padded(distance, 17)}{near}{what}"
+}
+
+// ---- the picture
+let tile_wide = 530; let rim = 20                 // points
+let plain = [byte(196), byte(120), byte(160)]     // no film paints much in it, and white and dark both show on it
+let paper = [byte(24), byte(24), byte(28)]
+let alarm = [byte(255), byte(64), byte(32)]
+let label_dot = 3
+
+fn fill_area(var on: Picture, x, y, w, h: int, c: [byte]) {
+  for row in max(0, y)..min(on.h, y + h) {
+    for column in max(0, x)..min(on.w, x + w) {
+      let to = (row * on.w + column) * 3
+      for i in 0..3 { on.points[to + i] = c[i] }
+    }
+  }
+}
+fn frame(var on: Picture, x, y, w, h, thick: int, c: [byte]) {
+  fill_area(&on, x, y, w, thick, c); fill_area(&on, x, y + h - thick, w, thick, c)
+  fill_area(&on, x, y, thick, h, c); fill_area(&on, x + w - thick, y, thick, h, c)
+}
+fn mark(var on: Picture, a: Fault, x, y, w, h: int) {                  // round the place where it goes through
+  let left = x + max(0, int(a.x0 * w) - 6); let right = x + min(w, int(a.x1 * w) + 6)
+  let top = y + max(0, int(a.y0 * h) - 6); let bottom = y + min(h, int(a.y1 * h) + 6)
+  frame(&on, left, top, right - left, bottom - top, 7, paper)
+  frame(&on, left + 1, top + 1, right - left - 2, bottom - top - 2, 5, alarm)
+}
+// What is as in the picture with nothing in it is not of this group.
+fn on_plain(points, nothing: [byte]) -> [byte] {
+  var all = points
+  for i in 0..div(points.count, 3) {
+    let k = 3 * i
+    if points[k] == nothing[k] && points[k + 1] == nothing[k + 1] && points[k + 2] == nothing[k + 2] {
+      for c in 0..3 { all[k + c] = plain[c] }
+    }
+  }
+  return all
+}
+fn cut_to(s: text, wide, dot: int) -> text {      // so many letters as there is room for
+  let most = div(wide + dot, 6 * dot)
+  return s.count <= most ? s : "{part(s, 0, max(0, most - 2))}.."
+}
+
+// All pictures from one program: the film is set up once.
+fn pictures_apart(r: Request, f: Film, frame: int, size: Size, picks: [text]) -> [[byte]] {
+  var command = [f.program]
+  if on_chip(r) { command += ["-chip"] }
+  command += ["{size.w}", "{size.h}", "4", "-apart", "{frame}", "{r.set.fps}"]
+  for i in 0..=most_again {
+    var all: [[byte]] = []
+    let number = start_film(command + picks, size.w * size.h * 3)
+    while true {
+      let next = next_picture()
+      if next != number { continue }
+      let points = picture_of(number)
+      if points.count == 0 { break }
+      all += [points]
+    }
+    if all.count < picks.count && film_may_again(number) && i < most_again {
+      let _ = log_of(number); tell_stop("after a rest"); let from = seconds()
+      while seconds() < from + 2 { let _ = next_picture() }
+      continue
+    }
+    check_end(number, all.count == picks.count, on_chip(r))
+    return all
+  }
+  return []
+}
+
+fn draw_side(var on: Picture, y: int, layers: [Layer], ways: [[int]]) {
+  let left = 330; let right = on.w - rim - 10; let row = 34
+  var near = 1e9; var far = 0.0
+  for a in layers { if a.far > 0 { near = min(near, a.near); far = max(far, a.far) } }
+  if far <= 0 { return }
+  near = max(near * .8, .1); far *= 1.25
+  let bottom = y + row * layers.count
+  var tick = pow(10, float(ceil(log(near) / log(10))))
+  while tick <= far {
+    let x = left + int((right - left) * log(tick / near) / log(far / near))
+    fill_area(&on, x, y - 4, 2, bottom - y + 8, [byte(80), byte(80), byte(88)])
+    let name = tick >= 1000 ? "{round(tick / 1000)} km" : tick < 1 ? ".1 m" : "{round(tick)} m"
+    let wide = width_of(name, label_dot)
+    write_signs(&on, name, clamp(x - div(wide, 2), left - 40, on.w - rim - wide), bottom + 10, label_dot, 200)
+    tick *= 10
+  }
+  for a, i in layers {
+    let top = y + row * i
+    write_signs(&on, cut_to("{i + 1} {a.name}", left - 2 * rim, label_dot), rim, top + 5, label_dot, 236)
+    if a.far <= 0 { continue }
+    let from = left + int((right - left) * log(max(a.near, near) / near) / log(far / near))
+    let to = left + int((right - left) * log(a.far / near) / log(far / near))
+    let c = a.through == "" ? [byte(190), byte(190), byte(198)] : alarm
+    fill_area(&on, from, top + 3, max(6, to - from), row - 9, c)
+  }
+  for w in ways {                                 // from the veil's bar to the one that it goes through
+    let a = layers[w[0]]; let b = layers[w[1]]
+    if a.far <= 0 || b.far <= 0 { continue }
+    let there = (max(a.near, b.near) + min(a.far, b.far)) / 2          // in the middle of what both have
+    let x = left + int((right - left) * log(there / near) / log(far / near))
+    let first = y + row * min(w[0], w[1]) + 3; let last = y + row * max(w[0], w[1]) + row - 6
+    fill_area(&on, x - 3, first, 6, last - first, alarm)
+  }
+}
+
+fn write_number(var on: Picture, n, x, y: int) {
+  let words = "{n}"; let w = width_of(words, label_dot)
+  fill_area(&on, x - div(w, 2) - 6, y - 16, w + 12, 7 * label_dot + 11, paper)
+  write_signs(&on, words, x - div(w, 2), y - 10, label_dot, 255)
+}
+// What is wrong, for those who see only the picture.
+let most_red = 6                                  // sentences
+fn in_red(layers: [Layer], faults: [Fault], veils, bodies: [int], is_none: text, letters_: int) -> [text] {
+  var all: [text] = []
+  for f, n in faults {
+    let veil = numbered(layers, veils[n], f.veil.name == "" ? f.material : f.veil.name)
+    let one = f.is_still
+      ? "{veil} stands still: its strokes do not move ({(f.has_flow ? "its flow stays the same" : "no flow")})"
+      : "{veil} goes through {numbered(layers, bodies[n], f.body.name)}: {hundredths_of(f.before)} of the picture lies \
+        before it, {hundredths_of(f.behind)} behind"
+    if !(one in all) { all += [one] }               // two sheets of one thing: once
+  }
+  if all.count == 0 { all = [is_none] }
+  if all.count > most_red { all = all[0..most_red] + ["and {all.count - most_red} more"] }
+  var lines: [text] = []
+  for one in all { lines += split(wrapped(one, 0, letters_), line_break) }
+  return lines
+}
+fn numbered(layers: [Layer], number: int, name: text) -> text {        // "3 curtains"
+  for l, i in layers { if l.number == number { return "{i + 1} {l.name}" } }
+  return name
+}
+
+struct Asked { r: Request; f: Film; frame: int; moment, name: text }
+fn draw_layers(a: Asked, layers: [Layer], rest: [Layer], faults: [Fault], veils, bodies: [int], is_none: text) {
+  let k = 2.0 * tile_wide / a.r.set.w
+  let size = Size(2 * tile_wide, 4 * max(8, round(a.r.set.h * k / 4))); let tile = Size(tile_wide, div(size.h, 2))
+  var picks = ["", "only\t@"]
+  for l in layers { picks += ["only\t{l.pick}"] }
+  if rest.count > 0 { picks += ["only\t{join([l.pick for l in rest], "\t")}"] }
+  let all = pictures_apart(a.r, a.f, a.frame, size, picks)
+  let count = all.count - 1                       // the tiles: the sky is one
+  let caption = 2 * 8 * label_dot + 16; let rows = div(count + 1, 2)
+  let lines = in_red(layers, faults, veils, bodies, is_none, div(2 * tile_wide + rim, 6 * label_dot))
+  let high = 10 * label_dot
+  let under_it = 2 * rim + size.h; let title = under_it + lines.count * high + rim
+  let top = title + 9 * label_dot + rim
+  let side = top + rows * (tile.h + caption + rim) + 9 * label_dot + rim
+  var on = Picture(2 * tile_wide + 3 * rim, side + 34 * layers.count + 60, [])
+  let row_of_paper = [paper[i % 3] for i in 0..on.w * 3]
+  for y in 0..on.h { on.points += row_of_paper }
+  put(&on, Picture(size.w, size.h, all[0]), rim + div(rim, 2), rim)
+  for f in faults { if !f.is_still { mark(&on, f, rim + div(rim, 2), rim, size.w, size.h) } }
+  for l, i in layers {
+    if l.seen <= 0 { continue }
+    write_number(&on, i + 1, rim + div(rim, 2) + int(l.x * size.w), rim + int(l.y * size.h))
+  }
+  let told_in = faults.count > 0 ? alarm : [byte(150), byte(220), byte(150)]
+  for line, i in lines { write_in(&on, line, rim, under_it + i * high, label_dot, told_in) }
+  write_signs(&on, cut_to("{a.moment}. taken apart, from far to near:", on.w - 2 * rim, label_dot), rim,
+    title, label_dot, 236)
+  for i in 0..count {
+    let x = rim + i % 2 * (tile_wide + rim); let y = top + div(i, 2) * (tile.h + caption + rim)
+    let points = i == 0 ? all[1] : on_plain(all[i + 1], all[1])
+    put(&on, halved(Picture(size.w, size.h, points)), x, y)
+    let is_rest = i > layers.count
+    for f, n in faults {
+      if !f.is_still && i > 0 && !is_rest && layers[i - 1].number in [veils[n], bodies[n]] {
+        mark(&on, f, x, y, tile.w, tile.h)
+      }
+    }
+    var name = "the sky"; var under = ""
+    if is_rest { let all_names = names_of(rest); let colon = place_in(all_names, ": ")
+      name = part(all_names, 0, colon); under = part(all_names, colon + 2, all_names.count) }
+      else if i > 0 {
+        let l = layers[i - 1]; name = "{i} {name_of(l)}"
+        under = l.far > 0 ? "{from_to(l.near, l.far)}, {moves_in_words(l)}" : "nothing of it is seen"
+      }
+    write_signs(&on, cut_to(name, tile_wide, label_dot), x, y + tile.h + 8, label_dot, 236)
+    write_signs(&on, cut_to(under, tile_wide, label_dot), x, y + tile.h + 8 + 9 * label_dot, label_dot, 170)
+  }
+  write_signs(&on, "from the side: near on the left, far on the right", rim, side - 9 * label_dot - 10, label_dot, 236)
+  var ways: [[int]] = []
+  for f, n in faults {
+    var v = -1; var b = -1
+    for l, i in layers { if l.number == veils[n] { v = i }; if l.number == bodies[n] { b = i } }
+    if !f.is_still && v >= 0 && b >= 0 { ways += [[v, b]] }
+  }
+  draw_side(&on, side + 6, layers, ways)
+  write_png(a.name, on.w, on.h, on.points)
+  say("done: {shown("{a.name}.png")} ({on.w}x{on.h})")
+}
+
+export fn tell_layers(microseconds: long) {
+  var r = asked(); let name = "out/{folder_of_film()}-layers-{time_in_name(microseconds)}"
+  will_make("{name}.png")
+  let _ = ffmpeg_version()
+  let f = open_film(&r, true); let fps = r.set.fps; let end = f.shots[f.shots.count - 1].end
+  let wanted = div(microseconds * fps, 1000000)
+  if wanted >= end { past_the_end(end, fps) }
+  let frame = int(wanted); let moment = start_of(frame, fps); prepare()
+  let facts = faults_from(f, r, ["-layers", "{frame}", "{fps}"])
+  let sky = values_of(facts, "sky"); let faults = faults_in(facts); var all = layers_in(facts)
+  if sky.count == 0 || values_of(facts, "looked").count == 0 {
+    give_up("the film ended by itself before the answer. Does its code call exit()?")
+  }
+  var veils: [int] = []; var bodies: [int] = []   // of each fault: the numbers of the groups, or -1
+  for x in facts {
+    if x.name != "fault" { continue }
+    veils += [whole_number(x.words[0], int_most)]; bodies += [whole_number(x.words[1], int_most)]
+  }
+  var is_wrong = [l.number in veils || l.number in bodies for l in all]
+  for x, n in faults {
+    for i in 0..all.count {
+      if all[i].number != veils[n] || x.is_still { continue }
+      for b in all { if b.number == bodies[n] { all[i].through = name_of(b) } }
+    }
+  }
+  let s = sorted_layers(all, is_wrong)
+  say("{moment}, from far to near")
+  say(told_layer("distance", "seen", "hidden", "moves", "thing"))
+  say(told_layer("", hundredths_of(real(sky[0])), "", "", "the sky"))
+  for l, i in s.shown {
+    let veil = l.material != "" && l.material != l.name ? " (material {l.material})" : ""
+    let through = l.through == "" ? "" : ", goes through {l.through}"
+    say(told_layer(l.far > 0 ? from_to(l.near, l.far) : "-", hundredths_of(l.seen), hidden(l), moves_in_words(l),
+      "{i + 1} {name_of(l)}{veil}{through}"))
+  }
+  if s.rest.count > 0 {
+    var seen = 0.0
+    for l in s.rest { seen += l.seen }
+    say(told_layer("", hundredths_of(seen), "", "", names_of(s.rest)))
+  }
+  say("seen: of the picture. hidden: of the thing itself, by what is before it. The distances leave out the \
+    outermost 2 % of what is seen. moves: all of it; in place: it turns or sways; strokes: only they move; \
+    changes: its shapes come and go, or each goes its own way")
+  for a in told(faults) { say(a.words) }
+  let is_none = is_early(facts) ? "this film cannot have see-through things (early = 1)"
+    : values_of(facts, "looked")[0] == "0" ? "nothing in it is see-through, so there was nothing to look at"
+    : "nothing goes through anything, nothing stands still that should move"
+  if faults.count == 0 { say(is_none) }
+  draw_layers(Asked(r, f, frame, moment, name), s.shown, s.rest, faults, veils, bodies, is_none)
+}

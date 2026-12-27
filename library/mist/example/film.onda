@@ -1,0 +1,56 @@
+film "Valley" { powder_ink = grass; haze_range = Haze(near: 200, far: 4200, most: .75) }
+use mist
+
+ink grass, earth, fir, wall, roof
+look day {
+  grass  .60 .70 .36 | .32 .52 .40 | .16 .30 .44
+  earth  .70 .58 .44 | .46 .40 .44 | .26 .24 .42
+  fir    .26 .46 .34 | .12 .30 .34 | .07 .16 .32
+  wall   .96 .90 .80 | .70 .64 .74 | .40 .38 .58
+  roof   .76 .36 .26 | .52 .24 .32 | .28 .16 .36
+  sky    1 .92 .76 | .98 .88 .76 | .84 .86 .84 | .62 .78 .88 | .42 .66 .86 | .28 .54 .80 | .20 .44 .74
+  sun    1 .93 .76; haze .78 .84 .92; under .34 .28 .50
+}
+fn ridge(z, middle, wide: float) -> float = exp(-(z - middle) * (z - middle) / (wide * wide))
+ground {
+  size = 24576
+  fn height(x, z: float) -> float {                   // a valley, and one ridge behind the other
+    let bend = 40 * (noise(x / 190 + 60, 2, 3) - .5) + 200 * (noise(x / 900 + 60, 5, 4) - .5)
+    let bumps = .55 + .9 * noise(x / 160 + 60, z / 400 + 60, 5) + .25 * noise(x / 50 + 60, z / 60 + 60, 6)
+    let near = 52 * smooth(-10, -120, z) + 26 * ridge(z, 70 + .3 * bend, 34) * smooth(-30, 90, x)
+    let hills = 48 * ridge(z, 330 + bend, 75) + 85 * ridge(z, 720 - bend, 130) + 150 * ridge(z, 1300 + bend, 220)
+      + 260 * ridge(z, 2200 - bend, 360) + 430 * ridge(z, 3700 + bend, 600)
+    return near + hills * bumps + 4 * noise(x / 40 + 60, z / 40 + 60, 1)
+  }
+  fn kind(p, n: vec3) -> Ink = n.y < .72 ? earth : grass
+}
+material Ground 1 { ink = grass; traits = [.soft]; gap = 0 }
+material Fir 2 { ink = fir; traits = [.soft, .casts] }
+material Wall 3 { ink = wall; traits = [.casts] }
+material Roof 4 { ink = roof; traits = [.casts] }
+
+scenery {
+  for c in cells(11, reach: 420, seed: 10) {
+    if c.z < -40 || c.near < 12 || noise(c.x / 70 + 60, c.z / 70 + 60, 3) < .50 { continue }
+    let tall = 11 + 9 * rnd(c.a, c.b, 4)
+    revolve((c.x, height(c.x, c.z), c.z), [(.35, 0), (.3, .12 * tall), (.21 * tall, .14 * tall), (.09 * tall, .5 * tall),
+      (.13 * tall, .52 * tall), (0, tall)], Fir(id: c.a * 13 + c.b & 1023), sides: 9)
+  }
+  for c in cells(34, reach: 1700, seed: 11) {
+    if c.near < 420 || noise(c.x / 200 + 60, c.z / 200 + 60, 3) < .5 { continue }
+    let tall = 20 + 9 * rnd(c.a, c.b, 4)
+    revolve((c.x, height(c.x, c.z), c.z), [(.25 * tall, 0), (0, tall)], Fir(id: c.a * 13 + c.b & 1023), sides: 6)
+  }
+  let p = (-34, height(-34, 120), 120)                // the chapel
+  box(p + (0, 6, 0), (5, 7, 8), Wall(id: 1)); box(p + (0, 12, -10), (2.6, 13, 2.6), Wall(id: 2))
+  for side in [-1, 1] {
+    slab(p + (2.8 * side, 15.5, 1), (0, 0, 8.6), norm((.8 * side, 1, 0)) * .2, norm((side, -.8, 0)) * 4,
+      Roof(id: 4 + side))
+  }
+  revolve(p + (0, 25, -10), [(3.9, 0), (0, 13)], Roof(id: 6), sides: 4)
+}
+
+shot "Morning" 6s {
+  use misty(30, deep: 16)
+  camera = Camera(from: (-14 ~> 6, 66, -110), to: (-20, 34, 200), angle: 46°); sun = (-.8, .42, .25)
+}

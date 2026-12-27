@@ -1,0 +1,204 @@
+// help.onda: onda help, onda COMMAND --help and onda guide. The table below is all that is written of it:
+// tests/cli.sh asks every command for every option that stands here.
+use system
+
+struct Command {
+  name, given, what: text                         // given: what may stand behind the name
+  example, makes: text                            // makes: what it leaves, or ""
+}
+let of_shots = "[SHOT | FROM-TO | TIME-TIME]"
+let commands = [
+  Command("new", "workspace -n NAME | library -n NAME", "make a folder for a new film, here; or the frame of a \
+    library, in the film's library/ or here", "onda new workspace -n \"The hut\"",
+    "a folder the-hut/ with the film, onda.conf and CLAUDE.md"),
+  Command("add", "[NAME | FOLDER]...", "list the libraries there are, or put some into the film with those \
+    they need",
+    "onda add cumulus", "library/NAME/ in the film, a copy"),
+  Command("render", of_shots, "make the video, or a video of a part", "onda render 1:21-1:31",
+    "out/FOLDER-720p.mp4, for a part with -shot05 or -0121.00-0131.00 before .mp4"),
+  Command("still", "TIME", "make one picture, and say what it costs to draw", "onda still 1:18.5",
+    "out/still-0118.50.png: minutes, seconds, hundredths"),
+  Command("what", "TIME X,Y...", "say what a picture shows at some places: material, distance, light, who \
+    throws the shadow there. X,Y as in the still, or 80%,40%", "onda what 1:18.5 640,360 80%,40%", ""),
+  Command("why", "NAME TIME", "say whether a thing or a material is in the picture and, if one does not see it, \
+    what hides it or where it is", "onda why cloud 1:18.5", ""),
+  Command("layers", "TIME", "take a picture apart, from far to near: how far each thing is, how much of it one \
+    sees, how it moves, and what goes through something else or stands still",
+    "onda layers 1:18.5", "out/FOLDER-layers-0118.50.png: each thing alone, and all from the side"),
+  Command("sheet", of_shots, "make one picture that shows many moments side by side, and say where \
+    something jumps from one picture to the next, goes through something else or stands still", "onda sheet 1:21-1:23 --every 3", "out/FOLDER-sheet.png"),
+  Command("compare", "[TIME | SHOT | FROM-TO | TIME-TIME]", "show the film before its last change beside \
+    the film now, and say where they differ and that all else is the same", "onda compare 0:42",
+    "out/FOLDER-compare.png; for a moment -compare-0042.00.png: before, now, difference"),
+  Command("play", "[TIME]", "show the film live in a window; save its code and it goes on with the new \
+    pictures (Mac)", "onda play 1:18.5", ""),
+  Command("live", "[TIME | stop | go | picture [NAME] | changes]", "say what the window of onda play \
+    shows now, for an agent that works beside it; or take it to a moment, stop it, let it run, save its \
+    picture, list what was changed (Mac)", "onda live 0:42",
+    "with picture: out/live-0042.00.png, or out/NAME.png; never over a file that is there"),
+  Command("gif", of_shots, "make a GIF that repeats for ever; says if one sees the seam",
+    "onda gif 5 --fit 10MB", "out/FOLDER.gif"),
+  Command("sound", of_shots, "make the sound alone, as a wav, and measure it", "onda sound", "out/FOLDER.wav"),
+  Command("check", "", "say what is wrong in the film, or that all is right", "onda check", ""),
+  Command("explain", "NAME...", "tell what each NAME leans on: the time, the camera ... (Onda)",
+    "onda explain wind", ""),
+  Command("ask", "VALUE TIME | TIME-TIME", "say what a value of the film is at a moment, or a table of a \
+    stretch: a let, a function, sums of them, or several with commas; the film stays as it is (Onda)",
+    "onda ask \"height(0, 4), t\" 0:12", ""),
+  Command("shots", "", "list the shots of the film: number, start, seconds, name", "onda shots", ""),
+  Command("guide", "[PAGE]", "list the pages on how to make a film, or print one", "onda guide camera", ""),
+  Command("help", "[COMMAND]", "show this, or what one command takes; so does onda COMMAND --help",
+    "onda help render", "")]
+
+struct Choice { name, value, what: text; of: text }                    // of: the commands, with a space between
+let choices_of = [
+  Choice("--language", "L", "onda (as usual), the language made for films; or c", "new"),
+  Choice("--replace", "", "also if somebody has changed the film's copy: the changes are lost", "add"),
+  Choice("--size", "S", "480p 720p 1080p 4k or WIDTHxHEIGHT; gif and sheet: of each picture, 480 wide or \
+    high as usual", "render still play gif sheet compare"),
+  Choice("--pass", "N", "1 model; 2 colour, light and shadow; 3 marks on the ground, lines and powder, too; \
+    4 finished (as usual)",
+    "render still play sheet compare"),
+  Choice("--without", "NAME", "leave out a thing or a material and its shadow, also lines or powder; as often \
+    as one likes", "render still play sheet"),
+  Choice("--only", "NAME", "draw this thing or material alone; as often as one likes", "render still play sheet"),
+  Choice("--quality", "Q", "draft normal high", "render still"),
+  Choice("--fit", "L", "such as 10MB: a file of at most that size. render makes it beside the video; both take \
+    a smaller picture where that looks better", "render gif"),
+  Choice("--fps", "N", "pictures a second, 5 to 50 (25 as usual)", "gif"),
+  Choice("--count", "N", "so many moments, 1 to 200 (12 of one shot as usual)", "sheet"),
+  Choice("--every", "N", "every Nth picture, not some moments", "sheet ask"),
+  Choice("--crop", "X,Y,W,H", "only this part of the picture, in its points: corner, width, height",
+    "sheet compare"),
+  Choice("--with", "FOLDER", "another film's folder, such as a copy, takes the place of before", "compare"),
+  Choice("--keep", "", "the film as it is now is before, until the next --keep: type it before a longer change",
+    "compare"),
+  Choice("--all", "", "say every place where something jumps or lies wrong, not only the 8 worst", "sheet"),
+  Choice("--jobs", "N", "draw so many pieces at a time", "render gif sheet compare"),
+  Choice("--engine", "E", "metal: the graphics chip, as usual on a Mac; or c: the processor, as usual \
+    elsewhere", "render still gif sheet layers compare sound"),
+  Choice("--encoder", "E", "x264 (as usual) or hevc: H.265 by the Mac", "render")]
+
+let of_ranges = "SHOT is a number. FROM-TO are shots, such as 5-9. TIME is 78.5 or 1:18.5, TIME-TIME a stretch \
+  such as 1:21-1:31."
+let of_window = "Keys in the window: space play or stop; left, right one picture (with shift one second); up, \
+  down shot; L repeat the shot; 1 to 4 pass; S save the picture; F full screen; Q end. \
+  C the camera in the hand, or give it back; K copy its line. In a film in Onda: N a number in the hand, \
+  or lay it down; up, down and the wheel turn it, Z brings the old one back, Tab takes the next; U take back \
+  the last change of a number."
+let of_conf = "Size, quality, engine and encoder come from onda.conf; an option changes them for one run."
+let last_lines = [of_ranges, of_window,
+  "All but new, guide and help work anywhere inside a workspace. What \
+  they make goes to its folder out/. {of_conf}",
+  "A render that was stopped goes on where it was when you start it \
+  again. Status: 0 done, 1 failed, 2 wrong use, \
+  3 no window shows the film (onda live)."]
+
+fn wrapped(s: text, indent, wide: int) -> text {  // the first line stands behind something already
+  var all = ""; var place = indent
+  for word in split(s, space) {
+    if place + word.count > wide && place > indent { all += "\n{blanks(indent)}"; place = indent }
+      else if place > indent { all += " "; place += 1 }
+    all += word; place += word.count
+  }
+  return all
+}
+fn blanks(n: int) -> text = join(["" for i in 0..=n], " ")
+fn padded(s: text, n: int) -> text = "{s}{blanks(max(1, n - s.count))}"
+let line_width = 96
+fn line_of(c: Command) -> text = trimmed("onda {c.name} {c.given}")
+fn row(name, what: text, column: int) {
+  if name.count >= column { say(name); say("{blanks(column)}{wrapped(what, column, line_width)}") }
+    else { say("{padded(name, column)}{wrapped(what, column, line_width)}") }
+}
+fn row_of(c: Choice, more: text) { row("  {trimmed("{c.name} {c.value}")}", "{c.what}{more}", 17) }
+
+export fn tell_help() {
+  for c in commands { row(line_of(c), c.what, 32) }
+  say("")
+  for c in choices_of { row_of(c, ". For {replaced(c.of, " ", ", ")}") }
+  for line in last_lines { say("\n{wrapped(line, 0, line_width)}") }
+}
+export fn tell_command() {
+  let name = asked_text(); let i = number_in([c.name for c in commands], name)
+  if i < 0 {
+    wrong_use("there is no command \"{name}\". There are: {join([c.name for c in commands], ", ")}"); return
+  }
+  let c = commands[i]
+  say(line_of(c)); say(wrapped(c.what, 0, line_width))
+  for o in choices_of { if name in split(o.of, space) { row_of(o, "") } }
+  let has_times = of_shots == c.given
+    || name in ["still", "play", "live", "compare", "what", "why", "layers", "ask"]
+  if has_times { say(wrapped(of_ranges, 0, line_width)) }
+  if name == "play" { say(wrapped(of_window, 0, line_width)) }
+  if c.makes != "" { say("makes:   {c.makes}") }
+  say("example: {c.example}")
+}
+
+// ---- onda guide: pages for those who make films, as they stand
+struct Page { name, what, path: text }
+fn page_at(path: text) -> Page? {
+  let all = read_whole(path) else why { return none(why) }
+  let first = split(all, line_break)[0]; let end = place_in(first, ": ")
+  if place_in(first, "# ") != 0 || end < 3 { return none("its first line is not # NAME: one sentence") }
+  return Page(part(first, 2, end), trimmed(part(first, end + 2, first.count)), path)
+}
+fn pages() -> [Page] {                            // those of Onda, then of the film's libraries, which win
+  let film = folder_above("."); var libraries: [text] = []
+  if film != "" {
+    libraries = [name for name in names_in("{film}/library") if is_file("{film}/library/{name}/GUIDE.md")]
+  }
+  let own = [name for name in names_in("{root}/guide") if ends_with(name, ".md")]
+  var paths = ["{root}/guide/{name}" for name in own if !(part(name, 0, name.count - 3) in libraries)]
+  for name in libraries { paths += ["{film}/library/{name}/GUIDE.md"] }
+  var all: [Page] = []
+  for path in paths {
+    let page = page_at(path) else why { warn("{path}: {why}"); continue }
+    all += [page]
+  }
+  return all
+}
+fn likeness(a, b: text) -> float {                // the share of pairs of letters that both have
+  var n = 0
+  for i in 0..a.count - 1 { if place_in(b, part(a, i, i + 2)) >= 0 { n += 1 } }
+  return 2.0 * n / max(1, a.count + b.count - 2)
+}
+fn by_likeness(names: [text], wanted: text) -> [text] {                // the nearest first
+  var rest = names; var sorted: [text] = []
+  while rest.count > 0 {
+    var best = 0; var most = -1.0
+    for name, i in rest {
+      let k = likeness(in_small(name), in_small(wanted))
+      if k > most { best = i; most = k }
+    }
+    sorted += [rest[best]]; rest = rest[0..best] + rest[best + 1..rest.count]
+  }
+  return sorted
+}
+export fn tell_guide() {
+  let wanted = in_small(asked_text()); var all = pages()
+  if all.count == 0 && wanted == "" { give_up("there are no pages in {root}/guide"); return }
+  if wanted == "" {
+    var column = 0
+    for p in all { column = max(column, p.name.count + 2) }
+    for p in all { row(p.name, p.what, column) }
+    say("onda guide NAME prints a page")
+    let has_all = "has all that a film may use"
+    say("in Onda: {root}/docs/LANGUAGE.md is the manual, {root}/language/own/film.onda {has_all}")
+    say("in C: {root}/docs/ENGINE.md is the manual, {root}/engine/onda.h {has_all}")
+    return
+  }
+  if is_file("{root}/library/{wanted}/GUIDE.md") {                     // perhaps not added yet
+    let is_there = all.count > 0 && "{folder_above(".")}/library/{wanted}/GUIDE.md" in [p.path for p in all]
+    if !is_there { all = [Page(wanted, "", "{root}/library/{wanted}/GUIDE.md")] + all }
+  }
+  for p in all {
+    if in_small(p.name) == wanted {
+      let content = read_whole(p.path) else why { give_up("cannot read {p.path}: {why}"); return }
+      say(ends_with(content, "\n") ? part(content, 0, content.count - 1) : content)
+      return
+    }
+  }
+  let names = by_likeness([p.name for p in all], wanted)
+  wrong_use("there is no page \"{asked_text()}\". There are: {join(names, ", ")}")
+}

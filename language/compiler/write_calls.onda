@@ -1,0 +1,264 @@
+// write_calls.onda: calls: of functions, of structs, and of the functions that are always there.
+use system
+
+fn c_call(n: int, keep: bool) -> CValue =
+  c_in_use[n].count > 0 ? c_call_in_use(n, keep) : c_call_itself(n, keep)
+fn c_call_itself(n: int, keep: bool) -> CValue {
+  if c_says_sure { c_note_written(n) }
+  if nodes[n].means == .always { return c_always(n) }
+  if nodes[n].means == .local { return c_value_call(n) }
+  let kind = decls[nodes[n].decl].kind
+  if kind == .struct_ { return c_struct_value(n, keep) }
+  if kind == .function { return c_function_call(n) }
+  return c_film_call(n, keep)
+}
+
+struct CGiven { which, node: int }                     // which parameter or field, and the node of its value
+// in the order in which they are worked out: as written, then what is left out
+fn c_given(n: int) -> [CGiven] {
+  let decl = nodes[n].decl; let count = params_of(decl)
+  var is_given = [false for i in 0..count]
+  var all: [CGiven] = []
+  for k in kids_of(n) { all += [CGiven(nodes[k].which, nodes[k].b)]; is_given[nodes[k].which] = true }
+  for i in 0..count {
+    let p = param(decl, i)
+    if !is_given[i] && nodes[p].kind == .param { all += [CGiven(i, nodes[p].b)] }
+  }
+  return all
+}
+
+// For tests (--sure): in a function each call stands once in the C, or what it does would happen twice.
+var c_written: [int] = []         // nodes
+fn c_note_written(n: int) {
+  let around = decls[c_function_around(n)].node; let token = nodes[n].token
+  if around != c_return.owner || nodes[around].b == 0 || !c_shows(n) { return }
+  if token < nodes[nodes[around].b].token { return }   // what stands for an argument that is left out
+  if n in c_written { stop("{where_is(n)}: a fault of the compiler: this call would be written twice") }
+  c_written += [n]
+}
+
+// ---- functions ----
+fn c_function_call(n: int) -> CValue {
+  let decl = nodes[n].decl; let given = c_given(n)
+  let row = c_row([g.node for g in given], [c_taken_as(n, g) for g in given])
+  let is_of_engine = decls[decl].own && nodes[decls[decl].node].b == 0
+  if c_on_chip && is_of_engine && as_word(decls[decl].word) in c_not_on_chip_yet {
+    c_say_no_chip(n, "the graphics chip has no {words[decls[decl].word]} for a stroke yet")
+  }
+  if c_on_chip && decls[decl].own && !c_is_in_own_file(n) { c_stroke_calls += [CStrokeCall(n, decl)] }
+  var args = ["" for i in 0..params_of(decl)]
+  for g, i in given {
+    let is_part = c_parts_carry && is_of_engine && c_is_own_struct(nodes[g.node].wanted, .part_type)
+    let is_lent = c_taken_as(n, g) == .lent
+    args[g.which] = is_part ? "entered_({row[i].text})" : is_lent ? row[i].text : c_handed(row[i], g.node)
+  }
+  if c_takes_spot(decl) { args = ["spot"] + args }
+  if nodes[decls[decl].node].sign == .pass || is_of_engine && as_word(decls[decl].word) == .cells {
+    args += [c_where(n)]
+  }
+  let is_own = c_owns(nodes[n].type)                   // of a pass: the list of all its points
+  let call = "{c_use_function(decl)}({c_listed(args)})"
+  if !is_own || !c_comes_from_c(n) { return CValue(call, own: is_own) }
+  return CValue("from_c_{c_type(nodes[n].type)}_({call})", own: true, lent: true)
+}
+fn c_comes_from_c(n: int) -> bool {                    // a call that gives a list, a text or a table of C's
+  if nodes[n].kind != .call || nodes[n].means != .top { return false }
+  let t = nodes[n].type; let of = types[t].form == .maybe ? types[t].of : t
+  return nodes[decls[nodes[n].decl].node].mark == .extern_ && types[of].form in [.list, .text, .table]
+}
+fn c_taken_as(n: int, g: CGiven) -> CHow {             // how a parameter or a field takes its value
+  if nodes[param(nodes[n].decl, g.which)].mark == .var_ { return .lent }
+  return .seen
+}
+fn c_listed(all: [text]) -> text = join([a for a in all if a != ""], ", ")
+fn c_value_call(n: int) -> CValue {                    // of a function that was handed over
+  let all = kids_of(n); let row = c_seen_row([nodes[k].b for k in all])
+  var args = ["" for k in all]
+  for k, i in all { args[nodes[k].which] = c_handed(row[i], nodes[k].b) }
+  let of = types[locals[nodes[n].decl].type].of
+  return CValue("{c_local_name(nodes[n].decl)}({join(args, ", ")})", own: c_owns(of))
+}
+
+// The call of a function that never comes back, as statements of C. A function of ours surely does not. For
+// one of C's, and for one that was handed over, a second line says so if it does.
+fn c_ending(n: int) -> [text] {
+  let node = nodes[n]; let does = c_made(n, true).text; let first = does == "" ? [] : [does]
+  if node.means == .always || node.means == .top && !belongs_to_c(node.decl) { return first }
+  let name = node.means == .top ? decls[node.decl].word : locals[node.decl].word
+  return first + ["came_back_({c_where(n)}, \"{words[name]}\")"]
+}
+
+// A function as a value. Where a thing is wanted, one that gives a value needs another round it that drops
+// it.
+var c_dropping: [int] = []        // decls
+fn c_function_as(n, to: int) -> text {
+  let name = c_made(n, false).text; let of = types[nodes[n].type].of
+  let is_same = types[to].of != nothing_type || of in [nothing_type, never_type]
+  if is_same || nodes[n].kind != .name { return name }
+  let decl = nodes[n].decl
+  if !(decl in c_dropping) { c_dropping += [decl] }
+  return "drop_{name}_"
+}
+
+// ---- structs ----
+fn c_struct_value(n: int, keep: bool) -> CValue {
+  let t = nodes[n].type; let decl = nodes[n].decl; let given = c_given(n); let outer = c_angle
+  if c_is_own_struct(t, .camera_type) {
+    for g in given { if as_word(nodes[param(decl, g.which)].word) == .angle { c_angle = g.node } }
+  }
+  let row = c_row([g.node for g in given], [(keep ? CHow.kept : c_taken_as(n, g)) for g in given])
+  c_angle = outer
+  var fields = ["" for i in 0..params_of(decl)]
+  if is_of_c(t) && c_made_of_c[decl] == 0 { c_made_of_c[decl] = n }
+  for g, i in given {
+    if !c_is_zero(g.node) {
+      let p = param(decl, g.which)
+      let value = is_of_c(t) ? c_made_field(row[i], g.node, nodes[p].type) : row[i].text
+      fields[g.which] = ".{c_field_name(decl, nodes[p].word)} = {value}"
+    }
+  }
+  let all = c_listed(fields)
+  return CValue("({c_type(t)})\{{all}}", own: keep && c_owns(t))
+}
+fn c_is_zero(n: int) -> bool {    // C fills with zeros what is left out
+  let node = nodes[n]
+  if c_is_tabled(n) { return false }
+  if node.kind == .number {
+    return node.sign == .no_word && node.wanted in [int_type, float_type, long_type]
+      && c_float(number_value(n)).text == "0.f"
+  }
+  if node.kind in [.name, .dot] && node.means in [.yes_no, .member] { return node.which == 0 }
+  if node.kind == .text { return node.count == 1 && words[nodes[kid(n, 0)].word] == "" }
+  if node.kind == .vector {
+    for k in kids_of(n) { if !c_is_zero(k) { return false } }
+    return true
+  }
+  return (node.kind == .list || node.kind == .empty_table) && node.count == 0 && c_owns(node.wanted)
+}
+
+// ---- the functions that are always there ----
+// Those of mathematics: how onda-run.h calls them. They all take and give a float.
+struct CMath { word: Word; name: text }
+let c_mathematics = [
+  CMath(.sin, "sin_"), CMath(.cos, "cos_"), CMath(.tan, "tan_"), CMath(.asin, "asin_"), CMath(.acos, "acos_"),
+  CMath(.atan, "atan_"), CMath(.atan2, "atan2_"), CMath(.exp, "exp_"), CMath(.exp2, "exp2_"),
+  CMath(.log, "log_"), CMath(.log2, "log2_"), CMath(.pow, "pow_"), CMath(.sqrt, "sqrt_"),
+  CMath(.hypot, "hypot_"), CMath(.smooth, "smooth_"),
+  CMath(.floor, "floor_"), CMath(.ceil, "ceil_"), CMath(.round, "round_"), CMath(.is_number, "is_number_"),
+  CMath(.bits, "bits_"), CMath(.from_bits, "from_bits_"), CMath(.fma, "fma_")
+]
+fn c_suffix(t: int) -> text {     // of the names in onda-run.h that there are for several kinds of numbers
+  let form = types[t].form
+  if form == .fraction { return "float_" }
+  return form == .long ? "long_" : form == .byte ? "byte_" : form == .short ? "short_" : ""
+}
+fn c_always(n: int) -> CValue {
+  let sign = nodes[n].sign; let t = nodes[n].type; let all = [nodes[k].b for k in kids_of(n)]
+  if sign == .print { return CValue("print_({c_form(all[0])})") }
+  if sign == .stop { return CValue("stop_({c_where(n)}, {c_form(all[0])})") }
+  if sign == .none { return CValue("({c_type(t)})\{.why = {c_kept(all[0])}}", own: true) }
+  if sign in [.min, .max, .sum] && all.count == 1 { return c_of_list(n, sign, all[0]) }
+  if sign in [.sum, .largest, .smallest] {             // of what the points of a pass share
+    let row = c_row(all, [.lent, .seen])
+    let name = sign == .sum ? "sum_" : sign == .largest ? "largest_" : "smallest_"
+    return CValue("{name}{c_suffix(nodes[all[0]].type)}({c_args(row)})")
+  }
+  if sign == .mix && all.count == 2 { return c_along(n, all) }
+  if sign == .mix && types[t].form == .look { return c_film_mix(all) }
+  if sign == .pick { return c_pick(n, all) }
+  let row = c_seen_row(all)
+  if sign in [.floor, .ceil, .int] && !c_is_film && c_is_within_ints(all[0]) {
+    return CValue("{(sign == .floor ? "floor" : sign == .ceil ? "ceil" : "int")}_within_({row[0].text})")
+  }
+  for m in c_mathematics { if m.word == sign { return CValue("{m.name}({c_args(row)})") } }
+  if sign == .join {
+    let list = c_simple(row[0], nodes[all[0]].wanted, "list")
+    return CValue("join_({c_dotted(list, "p").text}, {c_dotted(list, "n").text}, {row[1].text})", own: true)
+  }
+  if sign in [.number, .whole] {
+    let name = sign == .number ? "number_" : "whole_"
+    c_want_of_list("READS_({c_type(t)}, {name}, {(sign == .number ? "read_float_" : "read_int_")})")
+    return CValue("{name}({row[0].text})", own: true)
+  }
+  if sign in [.min, .max] { return c_least(sign == .min ? "min_" : "max_", t, row) }
+  if sign == .clamp { return CValue("clamp_{c_suffix(t)}({c_args(row)})") }
+  if sign == .abs {
+    let is_same = types[t].form == .whole && c_bounds(all[0]).low >= 0 && nodes[all[0]].kind != .number
+    if is_same { return row[0] }
+    return CValue("abs_{c_suffix(t)}({row[0].text})")
+  }
+  if sign == .mix {
+    return CValue("{(types[t].form == .fraction ? "lerp_" : "mix_{c_type(t)}_")}({c_args(row)})")
+  }
+  if sign in [.dot_product, .cross, .len, .norm] {
+    let what = sign == .dot_product ? "dot" : sign == .cross ? "cross" : sign == .len ? "len" : "norm"
+    return CValue("{what}_{c_type(nodes[all[0]].type)}_({c_args(row)})")
+  }
+  if sign == .div {
+    if types[t].form == .long { return c_long_worked_out(.div, row[0], row[1], all[1], n) }
+    return c_divided(.div, row[0], row[1], c_bounds(all[0]), c_bounds(all[1]), n)
+  }
+  if sign == .rgb { return CValue("(V)\{{c_args(row)}}") }
+  if sign == .byte && nodes[all[0]].mark == .text { return row[0] }                    // byte("#"): '#'
+  if sign in [.int, .float, .long, .byte, .short] { return c_converted(n, sign, all[0], row[0]) }
+  stop("{where_is(n)}: there is no C for {spelled_as(sign)}")
+}
+// A number with a point that lies between the least and the largest int, if it is a number at all: made by
+// clamp(x, low, high) with ends that are written out, here or in a function or a let that is just that.
+fn c_is_within_ints(n: int) -> bool {
+  let node = nodes[n]
+  if types[node.type].form != .fraction { return false }
+  if node.kind == .name && node.means == .local {
+    let made = nodes[locals[node.decl].node]
+    return made.kind == .let_ && made.c == 0 && c_is_within_ints(made.b)
+  }
+  if node.kind != .call { return false }
+  if node.means == .top && decls[node.decl].kind == .function && !c_calls_itself[node.decl] {
+    let body = nodes[decls[node.decl].node].b
+    if nodes[body].count != 1 { return false }
+    let only = nodes[kid(body, 0)]
+    return only.kind == .return_ && c_is_within_ints(only.b)
+  }
+  if node.means != .always || node.sign != .clamp { return false }
+  let low = c_written(nodes[kid(n, 1)].b); let high = c_written(nodes[kid(n, 2)].b)
+  return low >= -2147483648 && high >= low && high <= 2147483520         // the last float before 2 ^ 31
+}
+fn c_written(n: int) -> float {   // a number that is written out; else one that no int can hold
+  let node = nodes[n]
+  if c_is_tabled(n) { return 1e30 }
+  if node.kind == .minus { return -c_written(node.a) }
+  return node.kind == .number ? number_value(n) : 1e30
+}
+fn c_args(row: [CValue]) -> text = join(c_texts(row), ", ")
+fn c_least(name: text, t: int, row: [CValue]) -> CValue {              // min(a, b, c) is min(min(a, b), c)
+  var out = row[0].text
+  for i in 1..row.count { out = "{name}{c_suffix(t)}({out}, {row[i].text})" }
+  return CValue(out)
+}
+fn c_of_list(n: int, sign: Word, list: int) -> CValue {                // min(xs) max(xs) sum(xs)
+  let of = types[nodes[list].type].of
+  if c_on_chip { return c_stroke_of_list(n, sign, list) }
+  let things = c_things(list); let name = c_type(nodes[list].type)
+  let first = c_is_bare(list) || c_is_run(list) ? c_things_in_c(things.first, nodes[list].type) : things.first
+  let one = c_type(of); let form = types[of].form
+  let whole = form == .long ? "int64_t" : form == .fraction ? "float" : "int"
+  let plus = form == .long ? "add_long_" : form == .fraction ? "add_float_" : "add_"
+  c_want_of_list("NUMBERS_({one}, {name}, {whole}, {plus})")
+  let what = sign == .min ? "min" : sign == .max ? "max" : "sum"
+  return CValue("{what}_{name}_({first}, {things.count}{(sign == .sum ? "" : ", {c_where(n)}")})")
+}
+fn c_converted(n: int, sign: Word, a: int, v: CValue) -> CValue {  // int(x) float(x) long(x) byte(x) short(x)
+  let from = types[nodes[a].type].form
+  if sign == .int {
+    if from == .yes_no { return CValue("(int){c_in(v, c_unary)}", c_unary) }   // gcc wonders at flag < 5
+    return from == .fraction ? CValue("int_({v.text})") : from == .long ? CValue("near_int_({v.text})") : v
+  }
+  if sign == .float { return from == .fraction ? v : CValue("(float){c_in(v, c_unary)}", c_unary) }
+  if sign == .long { return from == .long ? v : CValue("(int64_t){c_in(v, c_unary)}", c_unary) }
+  let most = sign == .byte ? 255 : 65535
+  let bounds = from == .long ? CBounds(-1, 0) : c_bounds(a)
+  if bounds.low >= 0 && bounds.high <= most {
+    return CValue("({c_type(nodes[n].type)}){c_in(v, c_unary)}", c_unary)
+  }
+  return CValue("{(sign == .byte ? "byte_" : "short_")}({v.text}, {c_where(n)})")
+}

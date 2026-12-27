@@ -1,0 +1,464 @@
+// jumps.onda: where something appears, vanishes or leaps from one drawing to the next.
+//
+// Every drawing of the shots is made small. In each field of a grid the change since the last drawing is
+// what stays when the field may move as things near it moved shortly before and after. Such a change is
+// a jump if the field, just before and just after, changes far less, and if nothing near it does the same
+// again and again. What the numbers rest on: ENGINE.md section 7, "The sheet".
+use system
+
+let small_side = 320                              // of the drawings, the longer one; a point is 2 x 2 of theirs
+let step = 4                                      // points from one field to the next
+let field = 3 * step                              // points along one side of a field
+let area = 3.0 * field * field                    // numbers in a field
+let reach = 6                                     // points that a thing is looked for to each side
+let border = 2 * reach                            // of a kept picture, all round: its edge once more
+let side = 2 * reach + 1
+let ways = side * side
+let least_change = 5.0                            // of 255, the mean of a field
+let kinds = 2                                     // of change: 0 point by point, 1 of the mean colour of the field,
+                                                  // which stays when strokes only shimmer
+let around = 3                                    // drawings before and after that have to be calmer...
+let wider = 14                                    // ...and those among which it may not be usual
+let calmer: [float; 2] = [2, 4]                   // so many times as much as just before and after...
+let unusual: [float; 2] = [1.3, 2.6]              // ...and as is usual there: by kind
+let least_fields = 3; let least_score = 1.5       // of a jump that is told...
+let least_moved = 1.0                             // ...and of one that only moves what was there before
+let moved_colour = .25                            // then the second kind is less than so much of the first
+let piece = 96                                    // drawings that one program makes, at most twice as many
+
+var shots: [Shot] = []
+
+// ---- the small pictures of a piece
+struct Stretch {
+  shot, from, first, end: int                     // drawings: it draws them from `from` on, judges first..end
+  pictures: [[byte]] = []                         // with their border
+}
+var pieces: [Stretch] = []
+var small = Size(0, 0)                            // as drawn
+var wide = 0; var high = 0                        // points, with the border
+var across = 0; var down = 0; var fields = 0
+
+fn set_up(w, h: int) {
+  let k = float(small_side) / max(w, h)
+  small = Size(max(64, 2 * round(w * k / 2)), max(64, 2 * round(h * k / 2)))
+  wide = div(small.w, 2) + 2 * border; high = div(small.h, 2) + 2 * border
+  across = div(div(small.w, 2) - field, step) + 1; down = div(div(small.h, 2) - field, step) + 1
+  fields = across * down
+}
+fn cut_pieces() {
+  for s, i in shots {
+    let n = drawings(s); let many = max(1, div(n, piece))
+    for k in 0..many {
+      let first = div(k * n, many); let end = div((k + 1) * n, many)
+      pieces += [Stretch(i, max(0, first - around - 1), first, end)]
+    }
+  }
+}
+fn last_drawn(p: Stretch) -> int = min(drawings(shots[p.shot]), p.end + around + 1)        // not included
+
+fn take_small(task, picture: int, points: [byte]) {
+  let shot = pieces[task].shot
+  stories[shot].in_three[pieces[task].from + picture] = share_in_three(points)
+  let p = halved(Picture(small.w, small.h, points))
+  var all = [byte(0) for i in 0..wide * high * 3]
+  for y in 0..high {
+    let from = clamp(y - border, 0, p.h - 1) * p.w
+    for x in 0..wide {
+      let here = (from + clamp(x - border, 0, p.w - 1)) * 3; let to = (y * wide + x) * 3
+      for c in 0..3 { all[to + c] = p.points[here + c] }
+    }
+  }
+  pieces[task].pictures += [all]
+}
+
+// A flash (f->flash) paints the whole picture in three colours; the paper makes them a little uneven.
+fn share_in_three(points: [byte]) -> float {
+  var many = [0 for i in 0..4096]; let all = div(points.count, 3); var most_common = 0
+  for i in 0..all {
+    many[int(points[3 * i] >> 4) << 8 | int(points[3 * i + 1] >> 4) << 4 | int(points[3 * i + 2] >> 4)] += 1
+  }
+  for k in 0..3 {
+    var most = 0
+    for n, i in many { if n > many[most] { most = i } }
+    for i in 0..27 {                              // it and those beside it
+      let r = (most >> 8) + i % 3 - 1; let g = (most >> 4 & 15) + div(i, 3) % 3 - 1
+      let b = (most & 15) + div(i, 9) - 1
+      if !(r in 0..16 && g in 0..16 && b in 0..16) { continue }
+      let place = r << 8 | g << 4 | b
+      most_common += many[place]; many[place] = 0
+    }
+  }
+  return float(most_common) / all
+}
+
+// ---- how a field moves from one picture to the next
+// A way is a shift, counted row by row. Direction 0: where the fields of the later picture come from;
+// 1: where those of the earlier one go. The first shows what appears, the second what vanishes.
+fn place_of(f: int) -> int = ((div(f, across) * step + border) * wide + f % across * step + border) * 3
+fn shift_of(way: int) -> int = ((div(way, side) - reach) * wide + way % side - reach) * 3
+
+var costs: [int] = []                             // of a pair, for each way, direction, kind and field
+var kept_costs: [[int]] = []                      // of the last pairs, by number % 4
+var best_ways: [[int]] = []                       // for each pair of the piece: for each direction and field
+fn cost_at(way, direction, kind, f: int) -> int = ((way * 2 + direction) * kinds + kind) * fields + f
+
+pass try_ways[some](before, now: [byte], var part: costs by side * 2 * kinds * fields) on cores {
+  for i in 0..side {
+    let here = i * 2 * kinds * fields; let long = kinds * fields; let way = some * side + i
+    try_way(now, before, way, &part[here..here + long])
+    try_way(before, now, way, &part[here + long..here + 2 * long])
+  }
+}
+fn try_way(from, to: [byte], way: int, var part: [int]) {
+  let shift = shift_of(way); let w = across + 2
+  var squares = [Sums(0, 0, 0, 0) for i in 0..w * (down + 2)]          // of step x step points
+  for y in 0..(down + 2) * step {
+    let here = ((y + border) * wide + border) * 3; let long = 3 * step * w; let row = div(y, step) * w
+    add_row(from[here..here + long], to[here + shift..here + shift + long], &squares[row..row + w])
+  }
+  for f in 0..fields {                            // a field is 3 x 3 of them
+    let a = div(f, across) * w + f % across; var sum = Sums(0, 0, 0, 0)
+    for i in 0..9 {
+      let q = squares[a + div(i, 3) * w + i % 3]
+      sum.apart += q.apart; sum.r += q.r; sum.g += q.g; sum.b += q.b
+    }
+    part[f] = sum.apart; part[fields + f] = in_colour(sum)
+  }
+}
+struct Sums { apart, r, g, b: int }               // of the differences: without their signs, and with them
+fn in_colour(s: Sums) -> int = abs(s.r) + abs(s.g) + abs(s.b)
+fn add_row(a, b: [byte], var squares: [Sums]) {
+  for i in 0..squares.count {
+    var s = squares[i]
+    for k in i * step..(i + 1) * step {
+      let red = a[3 * k] - b[3 * k]; let green = a[3 * k + 1] - b[3 * k + 1]
+      let blue = a[3 * k + 2] - b[3 * k + 2]
+      s.apart += abs(red) + abs(green) + abs(blue); s.r += red; s.g += green; s.b += blue
+    }
+    squares[i] = s
+  }
+}
+
+fn find_ways() -> [int] {                         // the best of each; of equal ones the shortest
+  var best = [ways >> 1 for i in 0..2 * fields]
+  var least = [costs[cost_at(ways >> 1, div(i, fields), 0, i % fields)] for i in 0..2 * fields]
+  for way in 0..ways {
+    let far = abs(way % side - reach) + abs(div(way, side) - reach); let extra = far * int(area * .02)
+    for direction in 0..2 {
+      for f in 0..fields {
+        let cost = costs[cost_at(way, direction, 0, f)] + extra; let i = direction * fields + f
+        if cost < least[i] { least[i] = cost; best[i] = way }
+      }
+    }
+  }
+  return best
+}
+
+// ---- the change that such moves do not explain
+var changes: [float] = []                         // of a pair, by field and kind: 0 to 255
+var over: [float] = []                            // the same from the picture before to the one after: only
+                                                  // where the change is least_change or more
+
+// pair_costs is lent. A name for kept_costs[...] in judge() would be a copy, for every field.
+pass judge_row[y](pair, n: int, pair_costs: [int], before, after: [byte], var one: changes by across * kinds,
+  var two: over by across * kinds) on cores {
+  for x in 0..across {
+    let i = x * kinds
+    judge(y * across + x, pair, n, pair_costs, before, after, &one[i..i + kinds], &two[i..i + kinds])
+  }
+}
+fn judge(f, pair, n: int, pair_costs: [int], before, after: [byte], var one, two: [float]) {
+  var worst: [int; 2] = [0, 0]; var worst_over: [int; 2] = [0, 0]
+  for direction in 0..2 {
+    let middle = ways >> 1
+    if pair_costs[cost_at(middle, direction, 0, f)] < least_change * area { continue }
+    var least: [int; 2] = [pair_costs[cost_at(middle, direction, kind, f)] for kind in 0..2]
+    var tried: [bool; ways] = [false for i in 0..ways]
+    for j in max(1, pair - around)..min(n, pair + around + 1) {
+      if j == pair { continue }
+      for y in max(0, div(f, across) - 2)..min(down, div(f, across) + 3) {
+        for x in max(0, f % across - 2)..min(across, f % across + 3) {
+          let way = best_ways[j][direction * fields + y * across + x]
+          for near in 0..9 {
+            let to_x = way % side + near % 3 - 1; let to_y = div(way, side) + div(near, 3) - 1
+            if !(to_x in 0..side) || !(to_y in 0..side) { continue }
+            let other = to_y * side + to_x
+            if tried[other] { continue }
+            tried[other] = true
+            for kind in 0..2 {
+              least[kind] = min(least[kind], pair_costs[cost_at(other, direction, kind, f)])
+            }
+          }
+        }
+      }
+    }
+    for kind in 0..2 { worst[kind] = max(worst[kind], least[kind]) }
+    if max(least[0], least[1]) < least_change * area { continue }
+    tried[middle] = true; var least_over: [int; 2] = [2147483647, 2147483647]
+    for way in 0..ways {
+      if !tried[way] { continue }
+      let far = direction == 0 ? cost_over(f, way, after, before) : cost_over(f, way, before, after)
+      for kind in 0..2 { least_over[kind] = min(least_over[kind], far[kind]) }
+    }
+    for kind in 0..2 { worst_over[kind] = max(worst_over[kind], least_over[kind]) }
+  }
+  for kind in 0..2 {
+    one[kind] = worst[kind] / area
+    two[kind] = after.count > 0 ? worst_over[kind] / area : 255.0
+  }
+}
+fn cost_over(f, way: int, from, to: [byte]) -> [int; 2] {              // twice as far, over two pictures
+  if from.count != to.count { return [0, 0] }     // there is none after the last
+  let here = place_of(f); let shift = 2 * shift_of(way); var all: [Sums] = [Sums(0, 0, 0, 0) for i in 0..3]
+  for y in 0..field {
+    let row = here + y * wide * 3
+    add_row(from[row..row + 3 * field], to[row + shift..row + shift + 3 * field], &all)
+  }
+  let sum = Sums(all[0].apart + all[1].apart + all[2].apart, all[0].r + all[1].r + all[2].r,
+    all[0].g + all[1].g + all[2].g, all[0].b + all[1].b + all[2].b)
+  return [sum.apart, in_colour(sum)]
+}
+fn apart(a, b: [byte]) -> int {
+  var sum = 0
+  for i in 0..min(a.count, b.count) { sum += abs(a[i] - b[i]) }
+  return sum
+}
+
+struct Story {                                    // of a shot, for each of its drawings
+  changes, over: [[float]] = []                   // by field and kind; of the first: nothing
+  in_three: [float] = []                          // the share of it that three colours have
+}
+var stories: [Story] = []
+
+fn look_through(task: int) {                      // when all pictures of a piece are there
+  let p = pieces[task]; let n = p.pictures.count; let none: [byte] = []
+  best_ways = [[]]
+  if kept_costs.count == 0 { kept_costs = [[], [], [], []] }    // up there it would slow every start
+  for i in 1..n + around {
+    if i < n {
+      try_ways[side](p.pictures[i - 1], p.pictures[i])
+      best_ways += [find_ways()]
+      kept_costs[i % 4] = costs
+    }
+    let pair = i - around; let drawing = p.from + pair
+    if pair < 1 || pair >= n || !(drawing in p.first..p.end) { continue }
+    judge_row[down](pair, n, kept_costs[pair % 4], p.pictures[pair - 1],
+      pair + 1 < n ? p.pictures[pair + 1] : none)
+    stories[p.shot].changes[drawing] = changes; stories[p.shot].over[drawing] = over
+  }
+  pieces[task].pictures = []
+}
+
+// ---- jumps
+struct Jump {
+  shot, drawing: int
+  places: [int] = []                              // its fields
+  size, score: float = 0
+  is_short: bool = false                          // the next drawing is again as the one before
+  has_moved: bool = false                         // the colours are the same: it leapt, or has other strokes
+}
+fn change_near(s: Story, drawing, f, kind, far: int) -> float {        // the largest within so many fields
+  var most = 0.0; let x = f % across; let y = div(f, across)
+  for j in max(0, y - far)..min(down, y + far + 1) {
+    for i in max(0, x - far)..min(across, x + far + 1) {
+      most = max(most, s.changes[drawing][(j * across + i) * kinds + kind])
+    }
+  }
+  return most
+}
+// How much changes just before and after.
+fn calm_around(s: Story, drawing, f, kind: int, and_next: bool) -> float {
+  var most = least_change / 2
+  for j in max(1, drawing - around)..min(s.changes.count, drawing + around + 1 + int(and_next)) {
+    if j != drawing && !(and_next && j == drawing + 1) { most = max(most, change_near(s, j, f, kind, 1)) }
+  }
+  return most
+}
+// The third largest change nearby, some time before and after.
+fn usual_near(s: Story, drawing, f, kind: int) -> float {
+  var most: [float; 3] = [least_change / 2, 0, 0]
+  for j in max(1, drawing - wider)..min(s.changes.count, drawing + wider + 2) {
+    if abs(j - drawing) < 2 { continue }
+    let x = change_near(s, j, f, kind, 5)
+    if x > most[0] { most = [x, most[0], most[1]] } else if x > most[1] { most = [most[0], x, most[1]] }
+      else if x > most[2] { most[2] = x }
+  }
+  return max(most[2], least_change / 2)
+}
+fn around_it(best: int, scores: [float]) -> [int] {                    // it, and all that touch
+  var all = [best]; var is_in = [false for f in scores]; var next = 0
+  is_in[best] = true
+  while next < all.count {
+    let x = all[next] % across; let y = div(all[next], across); next += 1
+    for j in max(0, y - 1)..min(down, y + 2) {
+      for i in max(0, x - 1)..min(across, x + 2) {
+        let f = j * across + i
+        if scores[f] > 0 && !is_in[f] { is_in[f] = true; all += [f] }
+      }
+    }
+  }
+  return all
+}
+fn jump_at(s: Story, shot, drawing: int) -> Jump {
+  var jump = Jump(shot, drawing); var scores = [0.0 for f in 0..fields]; var best = -1
+  for f in 0..fields {
+    let x = f % across; let y = div(f, across)
+    if x == 0 || y == 0 || x == across - 1 || y == down - 1 { continue }
+    for kind in 0..kinds {
+      let i = f * kinds + kind; var change = s.changes[drawing][i]
+      if change < least_change { continue }
+      var calm = calm_around(s, drawing, f, kind, false); var is_short = false
+      if change > calmer[kind] * calm { change = min(change, s.over[drawing][i]) } else {
+        let next = s.changes[drawing + 1][i]      // there for one drawing only?
+        calm = max(calm_around(s, drawing, f, kind, true), s.over[drawing][i])
+        change = min(change, next); is_short = true
+      }
+      if change < least_change || change < calmer[kind] * calm { continue }
+      let times = change / usual_near(s, drawing, f, kind)
+      if times < unusual[kind] { continue }
+      let score = min(change / calm / calmer[kind], times / unusual[kind])
+      scores[f] = max(scores[f], score)
+      if score > jump.score { jump.score = score; jump.size = change; jump.is_short = is_short; best = f }
+    }
+  }
+  if best < 0 { return jump }
+  jump.places = around_it(best, scores)
+  var change = 0.0; var colour = 0.0
+  for f in jump.places {
+    change += s.changes[drawing][f * kinds]; colour += s.changes[drawing][f * kinds + 1]
+  }
+  jump.has_moved = colour < moved_colour * change
+  return jump
+}
+let flash_share = .95; let usual_share = .75
+// A flash begins or ends here. A film of few colours is not one: much has to change.
+fn is_flash_edge(s: Story, drawing: int) -> bool {
+  let a = s.in_three[drawing - 1]; let b = s.in_three[drawing]
+  if max(a, b) < flash_share || min(a, b) > usual_share { return false }
+  var many = 0
+  for f in 0..fields { many += int(s.changes[drawing][f * kinds] > 2 * least_change) }
+  return many > .3 * fields
+}
+fn jumps_in(s: Story, shot: int) -> [Jump] {      // two drawings beside a cut are too few to see one
+  var all: [Jump] = []
+  for drawing in around..s.changes.count - 2 {
+    if is_flash_edge(s, drawing) { continue }
+    let j = jump_at(s, shot, drawing)
+    if j.places.count < least_fields || j.score < (j.has_moved ? least_moved : least_score) { continue }
+    let last = all.count - 1                      // of some in a row the worst stands for all
+    if last < 0 || j.drawing - all[last].drawing > around { all += [j] }
+      else if j.score > all[last].score { all[last] = j }
+  }
+  return all
+}
+
+// ---- what the film draws last
+// Speed lines (f->focus) and all that `over` draws are only in pass 4. A jump is theirs if pass 3 changes
+// there by less than half as much.
+var with_all: [[byte]] = []                       // two pictures of each jump: before and at it
+var with_strokes: [[byte]] = []
+
+var begins: [int] = []                            // the place of a task's first picture among them
+
+fn take_with_all(task, picture: int, points: [byte]) { with_all[begins[task] + picture] = points }
+fn take_with_strokes(task, picture: int, points: [byte]) { with_strokes[begins[task] + picture] = points }
+fn change_in(j: Jump, a, b: [byte]) -> int {
+  var sum = 0
+  for f in j.places {
+    let from = (div(f, across) * small.w + f % across) * step * 2
+    for y in 0..2 * field {
+      let row = (from + y * small.w) * 3
+      sum += apart(a[row..row + 6 * field], b[row..row + 6 * field])
+    }
+  }
+  return sum
+}
+fn mark_drawn_last(all: [Jump], request: Request) -> [bool] {
+  var moments: [Moment] = []
+  for j in all { moments += [moment_of(shots, j.shot, j.drawing - 1), moment_of(shots, j.shot, j.drawing)] }
+  let tasks = cut(moments, min(all.count, 4 * most_lines)); var place = 0; begins = []
+  for t in tasks { begins += [place]; place += t.count }
+  with_all = [[] for i in 0..2 * all.count]; with_strokes = with_all
+  var r = request; r.stage = 4; draw_moments(shots, tasks, r, small, take_with_all, nothing_more)
+  r.stage = 3; draw_moments(shots, tasks, r, small, take_with_strokes, nothing_more)
+  return [2 * change_in(j, with_strokes[2 * i], with_strokes[2 * i + 1])
+    < change_in(j, with_all[2 * i], with_all[2 * i + 1]) for j, i in all]
+}
+
+// ---- all of it
+// Around a stretch some more is drawn, so that it says of it what a sheet of the whole film says.
+let more = 24                                     // drawings
+fn find_jumps(all: [Shot], r: Request, from, end: int) {               // pictures of the film
+  var longest = 1
+  for s in all { longest = max(longest, s.hold) }
+  shots = stretch(all, from - more * longest, end + more * longest)
+  set_up(r.set.w, r.set.h)
+  cut_pieces()
+  stories = [empty_story(drawings(s)) for s in shots]
+  costs = [0 for i in 0..2 * ways * kinds * fields]
+  changes = [0.0 for i in 0..kinds * fields]; over = changes
+  let tasks = [[moment_of(shots, p.shot, i) for i in p.from..last_drawn(p)] for p in pieces]
+  is_search = true
+  draw_moments(shots, tasks, r, small, take_small, look_through)
+  var jumps: [Jump] = []
+  for s, i in stories { jumps += [j for j in jumps_in(s, i) if frame_of(i, j.drawing) in from..end] }
+  jumps = by_score(jumps)
+  let worst = r.all_jumps ? jumps : jumps[0..min(jumps.count, 4 * most_lines)]
+  let drawn_last = r.stage == 4 ? mark_drawn_last(worst, r) : [false for j in worst]
+  tell(worst, drawn_last, jumps.count - worst.count, r, from, end)
+}
+fn frame_of(shot, drawing: int) -> int = shots[shot].first + drawing * shots[shot].hold
+fn empty_story(n: int) -> Story {
+  let none: [[float]] = [[] for i in 0..n]
+  return Story(none, none, [0.0 for i in 0..n])
+}
+fn by_score(all: [Jump]) -> [Jump] {              // the worst first
+  var sorted: [Jump] = []
+  for j in all {
+    var place = sorted.count
+    while place > 0 && sorted[place - 1].score < j.score { place -= 1 }
+    sorted = sorted[0..place] + [j] + sorted[place..sorted.count]
+  }
+  return sorted
+}
+
+let most_lines = 8                                // unless all are asked for
+fn tell(all: [Jump], drawn_last: [bool], others: int, r: Request, from, end: int) {
+  let rate = r.set.fps
+  var flashes: [text] = []; var lines: [text] = []
+  for s, shot in stories {
+    for i in 1..s.in_three.count {
+      if frame_of(shot, i) in from..end && s.in_three[i] > flash_share && is_flash_edge(s, i) { flashes += [time_of(shot, i, rate)] }
+    }
+  }
+  var told = 0; var left = others
+  for j, i in all {
+    if drawn_last[i] {
+      lines += [time_of(j.shot, j.drawing, rate)]
+      continue
+    }
+    if told == most_lines && !r.all_jumps { left += 1; continue }
+    if told == 0 { say("something jumps, the worst first:") }
+    told += 1
+    let how = j.is_short ? ", in this picture only" : j.has_moved ? ", it leaps or gets other strokes" : ""
+    say("  {time_of(j.shot, j.drawing, rate)}, {where(j)}: {round(j.size)} of 255{how}")
+  }
+  if left > 0 { say("  and {left} more. --all says where") }
+  if told == 0 {
+    var can_tell = false
+    for s in stories { if s.changes.count > around + 2 { can_tell = true } }
+    say(can_tell ? "nothing jumps" : "too few pictures in a row to say whether something jumps")
+  }
+  if flashes.count > 0 { say("flashes, surely meant: {join(flashes, ", ")}") }
+  if lines.count > 0 { say("speed lines, or what `over` draws, begin or end: {join(lines, ", ")}") }
+}
+fn time_of(shot, drawing, rate: int) -> text =
+  "{clock(shots, moment_of(shots, shot, drawing), rate)} (shot {shots[shot].number})"
+fn where(j: Jump) -> text {
+  if j.places.count > fields * .4 { return "nearly the whole picture" }
+  var x = 0.0; var y = 0.0; let n = j.places.count                     // the middle of them, in percent
+  for f in j.places { x += f % across; y += div(f, across) }
+  x = (x / n * step + field / 2.0) / (small.w / 2.0) * 100
+  y = (y / n * step + field / 2.0) / (small.h / 2.0) * 100
+  return "{round(x)}% across and {round(y)}% down"
+}

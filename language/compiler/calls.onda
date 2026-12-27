@@ -1,0 +1,625 @@
+// calls.onda: name(...): functions, things, passes, structs, parts and the functions that are always there.
+use system
+
+struct Slot {                     // one thing that a call takes
+  which: int = 0                  // of all in the head, from 0
+  word, type: int = 0
+  value: int = 0                  // node: its value if it is left out; 0: it has to be given
+  piece: int = 0                  // what that value reads
+  lent: bool = false              // the caller's own place, handed over with &
+  open: bool = false              // of several types: whoever calls match() looks at it then
+}
+struct Matched {
+  views, changed: [Touch] = []    // the places that stay in use while the function runs,
+  seen, places: [int] = []        // and the values that show them: seen only, or handed over with &
+  functions: [int] = []           // that are handed over, as in called
+}
+
+fn slots_of(d: int) -> [Slot] {                   // of a function, a struct, a material or a mood
+  know_head(d)
+  let n = decls[d].node; var all: [Slot] = []
+  for p, i in kids_of(n) {                        // the parts of a pass are not handed over
+    if nodes[p].kind == .param {
+      all += [Slot(i, nodes[p].word, nodes[p].type, nodes[p].b, nodes[p].piece, nodes[p].mark == .var_)]
+    }
+  }
+  return all
+}
+
+// The arguments of n, each to its slot, and each checked in the order in which they stand there.
+fn match(n: int, name: text, slots: [Slot]) -> Matched {
+  var free = [true for s in slots]; var named = false; var all = Matched()
+  var missing: [text] = []; var fits_in = true
+  let calls = called.count; let outer = now.piece; let apart = now.apart
+  now.apart = false                               // not for the calls inside
+  if has_too_many(n, name, slots) || misses_sign(n, slots) { return all }
+  for i in 0..nodes[n].count {
+    let e = kid(n, i); let k = slot_for(e, name, slots, free, named)
+    named = named || nodes[e].word > 0
+    if k < 0 { fits_in = false; continue }
+    free[k] = false; nodes[e].which = slots[k].which
+    if apart { nodes[e].piece = new_piece(); now.piece = nodes[e].piece }
+    let from = touched.count
+    let place = slots[k].lent ? lend(n, nodes[e].b, slots[k], name) : []
+    if !slots[k].lent { take(nodes[e].b, slots[k], name) }
+    clash(n, all.views, from, touched.count, "call")
+    clash(n, all.changed, from, touched.count, "call")
+    if place.count > 0 { all.changed += place; all.places += [nodes[nodes[e].b].a] }
+    if !slots[k].lent && is_only_seen(slots[k].type) {
+      all.views += lent(nodes[e].b); all.seen += [nodes[e].b]
+    }
+    all.functions += functions_in(nodes[e].b)
+    now.piece = outer
+  }
+  for v in all.views { for c in all.changed {
+    if v.node != c.node && may_be_same(v, c) && !is_copied(v) { tell_clash(n, v.node, c.node, "call") }
+  } }
+  watch(n, all.seen, [], since(calls))
+  watch(n, all.places, [], since(calls), true)
+  for s, k in slots {
+    if free[k] && s.value == 0 && s.type != wrong_type { missing += ["{slot_name(s)}: {shown_type(s.type)}"] }
+    if free[k] && s.piece > 0 && !(s.piece in pieces[now.piece].inner) {
+      pieces[now.piece].inner += [s.piece]
+    }
+    if free[k] { all.functions += functions_in(s.value) }
+    if free[k] && s.value > 0 && is_only_seen(s.type) { all.seen += [s.value] }
+  }
+  if missing.count > 0 && fits_in { tell_node(n, "{name} needs {join(missing, ", ")}") }
+  return all
+}
+fn fill(n: int, name: text, slots: [Slot]) { let _ = match(n, name, slots) }
+fn run_with(n, f: int, all: Matched) {            // f runs, as in called, and what it is handed may, too
+  let runs = [f] + all.functions
+  for r in runs { if r < 0 && !(-r in pieces[now.piece].handed) { pieces[now.piece].handed += [-r] } }
+  called += runs
+  watch(n, all.seen, all.places, runs)
+}
+fn slot_for(e: int, name: text, slots: [Slot], free: [bool], named: bool) -> int {  // -1: there is none
+  let word = nodes[e].word
+  for s, k in slots {
+    if word == 0 && free[k] && !named { return k }
+    if word > 0 && s.word == word {
+      if free[k] { return k }
+      tell_node(e, "{name_of(word)} is given twice")
+      return -1
+    }
+  }
+  let takes = [name_of(s.word) for s in slots]
+  if word > 0 {
+    let more = "It takes {(slots.count == 0 ? spelled_as(.nothing) : join(takes, ", "))}"
+    tell_node(e, "{name} has no {name_of(word)}{hint_and(nearest(name_of(word), takes), more)}")
+  } else if named { tell_node(e, "the values without a name come first: {name}(a, b, name: c)") }
+  return -1
+}
+fn has_too_many(n: int, name: text, slots: [Slot]) -> bool {           // values without a name
+  var count = 0
+  for e in kids_of(n) { if nodes[e].word == 0 { count += 1 } }
+  if count <= slots.count { return false }
+  let all = join(["{slot_name(s)}: {shown_type(s.type)}" for s in slots], ", ")
+  tell_node(kid(n, slots.count),
+    "{name} does not take so many values. It takes {(all == "" ? spelled_as(.nothing) : all)}")
+  for e in kids_of(n) { visit(nodes[nodes[e].b].kind == .lend ? nodes[nodes[e].b].a : nodes[e].b) }
+  return true
+}
+fn misses_sign(n: int, slots: [Slot]) -> bool {   // Rock(grain .y), or line((0, 0, 0) (1, 1, 1))
+  for e in kids_of(n) {
+    let v = nodes[e].b; let of = nodes[v].a; let word = nodes[of].word
+    if nodes[v].kind == .call && (!(nodes[of].kind in [.name, .field]) || is_value_here(word)) {
+      visit(v)
+      return true
+    }
+    if nodes[e].word > 0 || !(nodes[v].kind in [.field, .call]) || nodes[of].kind != .name { continue }
+    if local_of(word) > 0 || find(word, false) > 0 || !(word in [s.word for s in slots]) { continue }
+    let calls = nodes[v].kind == .call
+    if calls && (find(word, true) > 0 || is_always(word)) { continue }
+    let more = calls ? "(...)" : ".{name_of(nodes[v].word)}"
+    tell_node(e, "a {spelled_as(.colon)} is missing: {name_of(word)}{spelled_as(.colon)} {more}")
+    return true
+  }
+  return false
+}
+fn is_value_here(word: int) -> bool {             // and no function: p (0, 1, 0)
+  let l = local_of(word); let d = find(word, true)
+  return l > 0 && form_of(locals[l].type) != .function && d == 0
+    || l == 0 && decls[d].kind in [.top_let, .top_var, .dial, .ink_name]
+}
+fn slot_name(s: Slot) -> text = s.word > 0 ? name_of(s.word) : "value {s.which + 1}"
+fn take(e: int, slot: Slot, name: text) {
+  if nodes[e].kind == .lend {
+    tell_node(e, "{name} does not change {slot_name(slot)}: leave out {spelled_as(.bits_and)}")
+    return
+  }
+  if slot.open { visit(e) } else { need(e, slot.type, "{slot_name(slot)} of {name}") }
+}
+fn lend(call, e: int, slot: Slot, name: text) -> [Touch] {  // &place, for a function that changes it
+  let slot_name = name_of(slot.word)
+  if nodes[e].kind != .lend {
+    visit(e)
+    tell_node(e, "{name} changes {slot_name}: write {spelled_as(.bits_and)}{shown_place(root_of(e), "name")}")
+    return []
+  }
+  let place = nodes[e].a; let t = value_of_place(place)
+  nodes[e].type = t; nodes[e].wanted = t
+  if t == wrong_type || !change(place, handed_over()) { return [] }
+  let table = nodes[place].kind == .place && form_of(nodes[nodes[place].a].type) == .table
+  if table { tell_node(e, whole_in_table(place)) }
+  else if slot.type != wrong_type && t != slot.type {
+    tell_node(e, "{slot_name} of {name} wants a {spelled_as(.var_)} of type {shown_type(slot.type)}, \
+      and this is {a_type(t)}")
+  }
+  if is_part_of_list(place) {
+    lent_parts += [LentPart(e, nodes[call].decl, param(nodes[call].decl, slot.which))]
+  }
+  return lent(place)
+}
+fn handed_over() -> text = "handed over with {spelled_as(.bits_and)}"
+
+// ---- which call is it? ----
+fn call_type(n, wanted: int) -> int {
+  let f = nodes[n].a; let word = nodes[f].word; let name = name_of(word)
+  if nodes[f].kind == .field { tell_no_method(n, nodes[f].a, word); return wrong_type }
+  if nodes[f].kind != .name { tell_no_call(n, f); return wrong_type }
+  let l = local_of(word)
+  if l > 0 && form_of(locals[l].type) == .function { return call_local(n, l, name) }
+  let d = find(word, true)
+  if l > 0 && locals[l].type == wrong_type && d == 0 || d > 0 && decls[d].kind == .wrong { return wrong_type }
+  if d > 0 && decls[d].kind in [.function, .struct_, .material] {
+    nodes[n].means = .top; nodes[n].decl = d
+    if decls[d].kind == .function { return call_function(n, d, name) }
+    return decls[d].kind == .struct_ ? make_struct(n, d, name) : make_part(n, d, name)
+  }
+  if is_always(word) {
+    nodes[n].means = .always; nodes[n].sign = as_word(word)
+    return always_call(n, as_word(word), wanted)
+  }
+  if d > 0 && decls[d].kind == .enum_ && fields_of(d).count > 0 {
+    tell_node(f, "{name} is an enum: a value of it is written .{fields_of(d)[0]}")
+  } else if d > 0 { tell_node(f, "{name} is {kind_in_sentence(decls[d].kind)} and no function") }
+  else if l > 0 { tell_node(f, "{name} is a value and no function") }
+  else if always_type(word) != wrong_type { tell_node(f, no_maker(always_type(word), name)) }
+  else { tell_unknown(f, true) }
+  return wrong_type
+}
+fn tell_no_call(n, f: int) {                      // f (...), and f is no name
+  if nodes[f].kind in [.call, .place] && !nodes[f].round { tell_node(n, "this is no function"); return }
+  if nodes[f].kind == .number {
+    let times = spelled_as(.times)
+    tell_token(nodes[f].to + 1, "for times write {times}: {name_of(nodes[f].word)} {times} (...)")
+    return
+  }
+  tell_token(nodes[f].to + 1, "a comma is missing before (")           // [(1, 2) (3, 4)]
+}
+fn no_maker(t: int, name: text) -> text {         // colour(1, 0, 0), vec3(0, 1, 0)
+  if t == colour_type { return "a colour is written {spelled_as(.rgb)}(r, g, b)" }
+  if t == vec2_type { return "a vector is written (x, y)" }
+  if t == vec3_type { return "a vector is written (x, y, z)" }
+  if t == vec4_type { return "a vector is written (x, y, z, w)" }
+  if t == text_type { return "a value is written into a text with \{ }: \"\{x}\"" }
+  return t == bool_type ? "a yes or no comes from a comparison: x != 0" : "{name} is no function"
+}
+fn tell_no_method(n, of, word: int) {             // of.word(...)
+  let is_name = nodes[of].kind == .name; let name = is_name ? name_of(nodes[of].word) : ""
+  if is_name && local_of(nodes[of].word) == 0 && find(nodes[of].word, false) == 0
+        && foreign_name(name) != "" {
+    tell_unknown(of, false)
+  } else {
+    tell_node(n, no_method(word))
+  }
+}
+fn no_method(word: int) -> text {                 // xs.push(3)
+  let name = name_of(word)
+  if name in ["add", "push", "append", "push_back"] {
+    return "a list grows with {spelled_as(.adds)} : list {spelled_as(.adds)} [x]"
+  }
+  if name in ["len", "count", "length", "size"] { return "write .{spelled_as(.count)}, without ( )" }
+  if is_always(word) { return "functions stand before their values: {name}(x)" }
+  return "there are no methods: write {name}(value, ...)"
+}
+fn kind_in_sentence(kind: Kind) -> text {
+  if kind == .ink_name { return "a colour" }
+  if kind == .top_let || kind == .top_var { return "a value" }
+  if kind == .enum_ { return "an enum" }
+  return kind == .dial ? "a dial" : kind == .look ? "a look"
+    : kind == .mood ? "a mood" : "a word of the engine"
+}
+fn is_always(word: int) -> bool {                 // int to long, min to fma
+  let w = as_word(word)
+  return word >= int(Word.min) && word <= int(Word.fma) || w in [.int, .float, .byte, .short, .long]
+}
+fn call_local(n, l: int, name: text) -> int {     // a function that was handed over
+  let t = locals[l].type; let f = nodes[n].a
+  nodes[n].means = .local; nodes[n].decl = l
+  nodes[f].means = .local; nodes[f].decl = l
+  nodes[f].type = t; nodes[f].wanted = t
+  note_local(f, l)
+  for k in kids_of(n) {
+    if nodes[k].word > 0 { tell_node(k, "the values of {name} have no names"); return types[t].of }
+  }
+  run_with(n, -l, match(n, name, [Slot(i, type: types[t].params[i]) for i in 0..types[t].params.count]))
+  if types[t].draws && now.draws == .no_word {
+    tell_node(n, "{name} draws, and here only values are worked out")
+  }
+  return types[t].of
+}
+fn make_struct(n, d: int, name: text) -> int {    // Bird(p: ...)
+  let t = decls[d].type
+  for k in kids_of(decls[d].node) {
+    if !leads_away(k) { continue }
+    tell_node(n, "{name} leads elsewhere with {name_of(nodes[k].word)}, so only C can make one")
+    for e in kids_of(n) { visit(nodes[e].b) }
+    return t
+  }
+  fill(n, name, slots_of(d))
+  if !is_simple(t) { no_chip(n, "a {name} is made, which holds more than numbers and colours") }
+  for e in kids_of(n) {
+    if is_camera_angle(d, nodes[param(d, nodes[e].which)].word) { check_angle(nodes[e].b) }
+  }
+  if d == in_onda.values[int(Word.course_type)] { both_or_none(n, name, int(Word.along), int(Word.across)) }
+  return t
+}
+fn both_or_none(n: int, name: text, one, other: int) {
+  let given = [nodes[param(nodes[n].decl, nodes[e].which)].word for e in kids_of(n)]
+  if (one in given) == (other in given) { return }
+  tell_node(n, "{name} needs {name_of(one)} and {name_of(other)}, or neither: \
+    then the engine finds out by itself how the strokes run")
+}
+fn is_camera_angle(d, field: int) -> bool =
+  d > 0 && d == in_onda.values[int(Word.camera_type)] && field == int(Word.angle)
+fn check_angle(e: int) {                          // how much the camera sees, if that is known beforehand
+  let d = nodes[e]; let k = known(e)
+  let x = as_float(k); let degrees = x * 57.2958
+  if d.kind == .glide { check_angle(d.a); check_angle(d.b); return }
+  if d.kind == .choice { check_angle(d.b); check_angle(d.c); return }
+  if !k.known || degrees > 0 && degrees < 180 { return }
+  let sign = spelled_as(.degrees)
+  let meant = is_bare_number(e) && x > 0 && x < 180 ? ". Do you mean {x}{sign}?" : ""
+  tell_node(e, degrees > 360 && meant != "" ? "the angle of the camera is more than a full turn{meant}"
+    : "the angle of the camera lies between 0{sign} and 180{sign}, \
+      and this is {round(degrees * 10) / 10.0}{sign}{meant}")
+}
+fn is_bare_number(e: int) -> bool {               // 46, also as the value of a let
+  let d = nodes[e]
+  if d.kind == .name && d.means == .top && decls[d.decl].kind == .top_let {
+    return nodes[nodes[node_of(d.decl)].b].kind == .number && is_bare_number(nodes[node_of(d.decl)].b)
+  }
+  return d.kind == .number && d.sign == .no_word
+}
+fn make_part(n, d: int, name: text) -> int {      // Rock(rgb(1, 0, 0), id: 3): its own values stand first
+  let part = in_onda.values[int(Word.part_type)]
+  if part == 0 { return wrong_type }
+  var slots = slots_of(d)
+  let own = slots.count
+  for s in slots_of(part) {
+    if s.word != int(Word.material) { slots += [Slot(own + s.which, s.word, s.type, s.value, s.piece)] }
+  }
+  fill(n, name, slots)
+  return decls[part].type
+}
+fn call_function(n, d: int, name: text) -> int {
+  know_head(d)
+  let f = decls[d].node; let sign = nodes[f].sign; let counts = nodes[f].number
+  let one = types[decls[d].type].of; let gives = sign == .pass && one != nothing_type ? list_of(one) : one
+  if sign == .pass && !film.system {
+    tell_node(n, "the engine runs the pass {name} for every pixel; it is not called")
+    return wrong_type
+  }
+  if nodes[n].number > 0 && sign != .pass {
+    tell_node(n, "{name} is no pass, and only a pass has counts in square brackets")
+    return gives
+  }
+  if nodes[n].number != counts {
+    let names = join([name_of(nodes[kid(f, i)].word) for i in 0..counts], ", ")
+    tell_node(n, "{name} runs over {counts} count{(counts > 1 ? "s" : "")}: {name}[{names}](...)")
+    return gives
+  }
+  if sign == .thing_ && now.draws == .no_word { tell_drawing(n, name) }
+  if nodes[f].mark in [.extern_, .given] { no_chip(n, "the C function {name} is called") }
+  if decls[d].own && as_word(decls[d].word) == .place {
+    tell_node(n, "the \{ } with what stands at this {name} is missing: {how_to_place()}")
+  }
+  if decls[d].own && as_word(decls[d].word) == .keys { return call_keys(n, d, name) }
+  if sign == .pass { no_chip(n, "a pass is started") }
+  if gives == never_type { no_chip(n, "the film is stopped") }
+  note_call(d, n)
+  run_with(n, d, match(n, name, slots_of(d)))
+  return gives
+}
+// keys(t, [(0, 1), (2, 5)])  keys(t, [(0, (1, 2, 3)), ...])  keys(t, [(0, day.haze), ...]): the stops say
+// which of the four functions it is.
+struct OfKeys { function, stop: Word }
+let kinds_of_keys = [OfKeys(.keys_2, .key_2), OfKeys(.keys_3, .key_3), OfKeys(.keys_colour, .key_colour)]
+let the_stops = 1                                 // which of the parameters
+fn call_keys(n, d: int, name: text) -> int {
+  var slots = slots_of(d); var f = d; var stops = 0
+  slots[the_stops].open = true
+  let all = match(n, name, slots)
+  for k in kids_of(n) { if nodes[k].which == the_stops { stops = nodes[k].b } }
+  let t = nodes[stops].type
+  for k in kinds_of_keys {
+    let of = in_onda.values[int(k.stop)]
+    if is_listed(t) && of > 0 && types[t].of == decls[of].type { f = in_onda.functions[int(k.function)] }
+  }
+  let wants = slots_of(f)[the_stops].type
+  if stops > 0 && t != wrong_type {
+    if fits(t, wants) { settle(stops, wants) }
+    else {
+      tell_node(stops, "the stops of {name} are pairs (x, value) in a list, [(0, 1), (2, 5)], \
+        and a value is a number, a vector or a colour. This is {a_type(t)}")
+    }
+  }
+  nodes[n].decl = f
+  note_call(f, n)
+  run_with(n, f, all)
+  return types[decls[f].type].of
+}
+fn tell_drawing(n: int, name: text) {
+  if is_of_question(n) && nodes[nodes[n].a].kind == .name {
+    let d = find(nodes[nodes[n].a].word, true)
+    if d > 0 && nodes[decls[d].node].sign == .thing_ { tell_node(n, thing_asked(d)); return }
+  }
+  let thing_ = spelled_as(.thing_)
+  let who = nodes[now.top].kind == .function ? name_of(nodes[now.top].word) : "name"
+  tell_node(n, "{name} draws, and here only values are worked out. \
+    What draws is a {thing_}: {thing_} {who}(...) \{ ... }")
+}
+
+// ======== the functions that are always there ========
+
+fn argument(n, i: int) -> int = nodes[kid(n, i)].b
+fn always_call(n: int, w: Word, wanted: int) -> int {
+  let name = spelled_as(w); let count = nodes[n].count
+  for k in kids_of(n) {
+    if nodes[k].word > 0 { tell_node(k, "the values of {name} have no names"); return wrong_type }
+    if nodes[nodes[k].b].kind == .lend && !(w in [.largest, .smallest, .sum]) {
+      tell_node(k, "{name} changes nothing: leave out {spelled_as(.bits_and)}")
+      return wrong_type
+    }
+  }
+  if w in [.largest, .smallest] || w == .sum && count == 2 { return meet(n, w) }
+  if w in [.min, .max, .sum] { return many_numbers(n, w) }
+  if w in [.dot_product, .cross, .norm, .len] { return of_vectors(n, w) }
+  if w == .mix { return count == 2 ? along_type(n) : mix_type(n) }
+  if w == .pick || w == .reversed { return of_list(n, w, wanted) }
+  if w in [.print, .stop, .none, .join] { return of_text(n, w) }
+  if w in [.number, .whole] { return of_read(n, w) }
+  if w in [.byte, .short, .long, .bits, .from_bits] { return of_system(n, w) }
+  if w == .int && count == 1 {
+    let t = value(argument(n, 0))
+    if form_of(t) == .enum_ || t in [bool_type, wrong_type] { return int_type }
+  }
+  let takes = w in [.smooth, .fma, .rgb, .clamp] ? 3 : w in [.hypot, .atan2, .pow, .div] ? 2 : 1
+  let as_float = !(w in [.int, .float, .floor, .ceil, .round, .abs, .clamp, .div])
+  let t = numbers(n, name, takes, as_float)
+  if t == wrong_type { return t }
+  if w == .div && t == float_type {
+    tell_node(n, "{name} is for whole numbers; {spelled_as(.floor)}(a / b) for others")
+    return wrong_type
+  }
+  if w in [.abs, .clamp, .div] { return t }
+  if w in [.int, .floor, .ceil, .round] { return int_type }
+  return w == .rgb ? colour_type : w == .is_number ? bool_type : float_type
+}
+// All arguments are numbers. They become the type that is given back: float if as_float or if one of them is.
+fn numbers(n: int, name: text, count: int, as_float: bool) -> int {
+  if count > 0 && nodes[n].count != count {
+    tell_node(n, "{name} takes {count} value{(count > 1 ? "s" : "")}, not {nodes[n].count}")
+    return wrong_type
+  }
+  var one = as_float ? float_type : int_type; var good = true
+  for k in kids_of(n) {
+    let e = nodes[k].b; let t = nodes[e].type == wrong_type ? value(e) : nodes[e].type
+    if t == wrong_type { good = false }
+    else if !is_numeric(t) {
+      tell_node(e, form_of(t) == .maybe ? can_fail() : t == text_type && count == 1 ? read_with(name)
+        : "{name} works on numbers, and this is {a_type(t)}")
+      good = false
+    } else if t == float_type || t == long_type && one == int_type {
+      one = t
+    }
+  }
+  if !good { return wrong_type }
+  for k in kids_of(n) {
+    if one == long_type && widen(nodes[k].b) == wrong_type { return wrong_type }
+    nodes[nodes[k].b].wanted = one
+  }
+  return one
+}
+fn read_with(name: text) -> text {                // int("12")
+  let is_whole = name in [spelled_as(w) for w in [Word.int, .byte, .short, .long]]
+  let by = spelled_as(is_whole ? .whole : .number)
+  return "{name} works on numbers, and this is a text. What stands in it is read with \
+    {spelled_as(.let_)} x = {by}(...) {spelled_as(.else_)} \{ ... }"
+}
+fn many_numbers(n: int, w: Word) -> int {         // min max sum
+  let name = spelled_as(w)
+  let how = w == .sum ? "{name} takes one list of numbers"
+    : "{name} takes two values or more, or one list of numbers"
+  if nodes[n].count > 1 && w != .sum { return numbers(n, name, 0, false) }
+  if nodes[n].count != 1 { tell_node(n, how); return wrong_type }
+  let t = value(argument(n, 0)); let of = is_listed(t) ? types[t].of : wrong_type
+  if is_numeric(of) { return is_small(of) ? int_type : of }
+  if t != wrong_type { tell_node(n, form_of(t) == .maybe ? can_fail() : how) }
+  return wrong_type
+}
+fn of_vectors(n: int, w: Word) -> int {           // dot cross norm len
+  let name = spelled_as(w); let takes = w in [.dot_product, .cross] ? 2 : 1
+  if nodes[n].count != takes {
+    tell_node(n, "{name} takes {takes} vector{(takes > 1 ? "s" : "")}")
+    return wrong_type
+  }
+  let all = [value(argument(n, i)) for i in 0..takes]
+  if wrong_type in all { return wrong_type }
+  for t in all {
+    if is_vector(t) && (w != .cross || t == vec3_type) { continue }
+    let more = form_of(t) in [.list, .fixed, .text]
+      ? ". The number of things in a list is .{spelled_as(.count)}" : ""
+    tell_node(n,
+      "{name} works on {(w == .cross ? spelled_as(.vec3) : "vectors")}, and this is {a_type(t)}{more}")
+    return wrong_type
+  }
+  if takes == 2 && all[0] != all[1] {
+    tell_node(n, "both vectors must have as many parts")
+    return wrong_type
+  }
+  return w in [.dot_product, .len] ? float_type : all[0]
+}
+fn mix_type(n: int) -> int {                      // mix(a, b, share)
+  let name = spelled_as(.mix)
+  if nodes[n].count != 3 {
+    tell_node(n, "{name} takes two values and a share, {name}(a, b, .5), \
+      or a list and a place in it, {name}(list, 2.5)")
+    return wrong_type
+  }
+  let a = argument(n, 0); let b = argument(n, 1)
+  let x = value(a); let y = value(b)
+  need(argument(n, 2), float_type, "the share of {name}")
+  if x == wrong_type || y == wrong_type { return wrong_type }
+  if x in [int_type, float_type] && y in [int_type, float_type] {
+    nodes[a].wanted = float_type; nodes[b].wanted = float_type
+    return float_type
+  }
+  if x == y && (is_vector(x) || x == colour_type || x == look_type) { return x }
+  let lit_ = spelled_as(.lit)
+  tell_node(n, x == ink_type || y == ink_type ? "{name} takes colours: {name}(name.{lit_}, other.{lit_}, .5)"
+    : "{name} goes between two numbers, places, colours or looks, not {a_type(x)} and {a_type(y)}")
+  return wrong_type
+}
+fn along_type(n: int) -> int {                    // mix(list, 2.4): between its third and its fourth thing
+  let name = spelled_as(.mix); let list = argument(n, 0); let from = touched.count; let calls = called.count
+  let t = value(list)
+  need(argument(n, 1), float_type, "the place in the list of {name}")
+  stays_in_use(n, list, from, since(calls))
+  if t == wrong_type || !has_things(list, t, name) { return wrong_type }
+  let of = is_listed(t) ? types[t].of : wrong_type
+  if is_numeric(of) { return float_type }
+  if is_vector(of) || of in [colour_type, look_type] { return of }
+  tell_node(n, is_listed(t) ? "{name} goes between numbers, vectors, colours or looks, and this is {a_type(t)}"
+    : "{name} takes two values and a share, {name}(a, b, .5), \
+      or a list and a place in it, {name}(list, 2.5)")
+  return wrong_type
+}
+fn has_things(list, t: int, name: text) -> bool { // else it is told
+  if t != empty_list_type && !(is_listed(t) && known_count(list) == 0) { return true }
+  tell_node(list, nothing_to(name))
+  return false
+}
+fn nothing_to(name: text) -> text = "this list is empty: there is nothing to {name}"
+fn of_list(n: int, w: Word, wanted: int) -> int {   // pick(share, list) reversed(list)
+  let name = spelled_as(w); let last = w == .pick ? 1 : 0
+  let how = w == .pick ? "{name} takes a number from 0 to 1 and a list: {name}(rnd(i, 0, 0), [a, b, c])"
+    : "{name} takes a list"
+  if nodes[n].count != last + 1 { tell_node(n, how); return wrong_type }
+  let list = argument(n, last)
+  if w == .pick { check_share(argument(n, 0), list, name) }
+  let t = value(list, w == .reversed ? wanted : 0)
+  if t == empty_list_type { tell_empty(list); return wrong_type }
+  if !is_listed(t) {
+    if t != wrong_type { tell_node(n, form_of(t) == .maybe ? can_fail() : how) }
+    return wrong_type
+  }
+  let count = known_count(list)
+  if w == .pick { return has_things(list, t, name) ? types[t].of : wrong_type }
+  if count < 0 || count > 64 {
+    no_chip(n, "a list is made whose length is not known beforehand, or is more than 64")
+  }
+  return form_of(wanted) == .fixed && count > 0 ? fixed_of(types[t].of, count) : list_of(types[t].of)
+}
+fn check_share(e, list: int, name: text) {        // pick(2, list)
+  need(e, float_type, "the first value of {name}")
+  let x = known(e); let share = as_float(x); let of = shown_place(list, "list")
+  if !x.known || share >= 0 && share <= 1 { return }
+  let by_number = is_whole(nodes[e].type) && share > 0 ? ". A thing by its number is {of}[{share}]" : ""
+  tell_node(e, "{name} takes a number from 0 to 1, from the first thing to the last, \
+    and this is {share}{by_number}")
+}
+fn of_text(n: int, w: Word) -> int {              // print stop none join
+  let name = spelled_as(w); let count = nodes[n].count
+  if count != (w == .join ? 2 : 1) {
+    tell_node(n,
+      w == .join ? "{name} takes a list of texts and what stands between them: {name}(names, \", \")"
+      : w == .print ? "{name} takes one text: {name}(\"x = \{x}\")"
+      : w == .stop ? "{name} takes one text: {name}(\"...\")"
+      : "{name} takes the reason: {spelled_as(.return_)} {name}(\"there is no ...\")")
+    return wrong_type
+  }
+  if w == .stop && now.alone != n {
+    tell_node(n, "{name}(...) stands on a line of its own: {spelled_as(.if_)} x < 0 \{ {name}(\"...\") }")
+    return wrong_type
+  }
+  no_chip(n,
+    w == .join ? "a text is made" : w == .print ? "something is printed"
+    : w == .stop ? "the film is stopped" : "something can fail")
+  if w == .join { need(argument(n, 0), list_of(text_type), name) }
+  let from = touched.count; let calls = called.count
+  need(argument(n, count - 1), text_type, name)
+  if w == .join { stays_in_use(n, argument(n, 0), from, since(calls)) }
+  if w == .print { return nothing_type }
+  if w == .stop { return never_type }
+  if w == .join { return text_type }
+  if now.gives == .value && form_of(now.type) in [.maybe, .wrong] { return now.type }
+  tell_node(n, "only a function that may fail gives none: its type ends with {spelled_as(.ask)}, \
+    like {spelled_as(.evenly)} {spelled_as(.float)}{spelled_as(.ask)}")
+  return wrong_type
+}
+fn of_read(n: int, w: Word) -> int {              // number whole: float? and int?, for not every text is one
+  let name = spelled_as(w)
+  if nodes[n].count != 1 {
+    tell_node(n, "{name} takes one text: \
+      {spelled_as(.let_)} x = {name}(\"12\") {spelled_as(.else_)} \{ ... }")
+    return wrong_type
+  }
+  let k = argument(n, 0); let t = value(k); let gives = w == .whole ? int_type : float_type
+  no_chip(n, "a number is read from a text")
+  if is_numeric(t) { tell_node(k, "{name} reads a text, and this is a number already") }
+  else { let _ = fit(k, t, text_type, name) }
+  return maybe_of(gives)
+}
+fn of_system(n: int, w: Word) -> int {            // byte short long bits from_bits
+  let name = spelled_as(w)
+  if !film.system && !now.own {
+    tell_node(n, "{name} is only for files that say `{spelled_as(.use)} {spelled_as(.system)}`")
+    return wrong_type
+  }
+  if w in [.bits, .from_bits] {
+    if nodes[n].count != 1 { tell_node(n, "{name} takes one value"); return wrong_type }
+    need(argument(n, 0), w == .bits ? float_type : int_type, name)
+    return w == .bits ? int_type : float_type
+  }
+  if w == .byte && nodes[n].count == 1 && is_plain_text(argument(n, 0)) && !becomes_number(argument(n, 0)) {
+    tell_node(argument(n, 0), no_sign(argument(n, 0), 0))
+    return wrong_type
+  }
+  let t = numbers(n, name, 1, false); let to = always_type(int(w))
+  if t == wrong_type { return wrong_type }
+  if t == float_type {
+    tell_node(n, "{name} takes a whole number: {name}({spelled_as(.int)}(x))")
+    return wrong_type
+  }
+  let k = known_whole(argument(n, 0))
+  if is_small(to) && k.known && (k.whole < 0 || k.whole > most_of(to)) {
+    tell_node(n, "a {name} goes from 0 to {most_of(to)}, and this is {k.whole}")
+    return wrong_type
+  }
+  return to
+}
+fn meet(n: int, w: Word) -> int {                 // largest(&place, value): where the points of a pass meet
+  let name = spelled_as(w); let e = argument(n, 0)
+  if !film.system {
+    tell_node(n, w == .sum ? "{name} takes one list of numbers" : "{name} is for passes of the engine")
+    return wrong_type
+  }
+  if nodes[n].count != 2 || nodes[e].kind != .lend {
+    tell_node(n, "{name} changes a place in a list: {name}({spelled_as(.bits_and)}list[i], value)")
+    return wrong_type
+  }
+  let place = nodes[e].a; let t = value_of_place(place); let root = root_of(place)
+  nodes[e].type = t; nodes[e].wanted = t
+  if t == wrong_type || !change(place, handed_over(), true) { return nothing_type }
+  if nodes[root].means == .top { pieces[now.piece].meets += [Read(nodes[root].decl, n)] }
+  if w == .sum && !is_whole(t) {
+    tell_node(n, "{name} adds whole numbers: with fractions the order of the points would show. \
+      Give the values back and add them after the pass")
+  } else if !is_numeric(t) { tell_node(n, "{name} compares numbers") }
+  else { need(argument(n, 1), t, name) }
+  return nothing_type
+}

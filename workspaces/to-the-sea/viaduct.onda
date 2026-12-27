@@ -1,0 +1,227 @@
+// viaduct.onda: the railway bridge before the gorge: twelve bays of 61 m, piers with buttresses, rings of cut stones, small arches
+// over each pier, corbels, iron railing, the line with its poles and wires, the two tunnels, what grows and drips there.
+// Its line: z 1840, rails at y 112, from the tunnel at x 398 in the north to the one at x -394 in the south.
+
+let line_z = 1840.0; let rail_y = 112.0
+fn pier_x(i: int) -> float = -306.5 + 61 * i       // 0 to 10 stand free; the river runs through the middle of a bay
+let spring_y = 82.6; let ring_r = 26.0
+fn rail_cut(x, z, h: float) -> float {             // land.onda asks this: the line runs through a short cutting to each tunnel
+  if z > 1822 && z < 1866 && x > -22 && x < 78 && h < 40 {          // the flood has taken the bank round the two piers beside the river
+    let k = smooth(1822, 1828, z) * smooth(1866, 1856, z) * max(smooth(17, 11, abs(x - pier_x(5))), smooth(17, 11, abs(x - pier_x(6)))); return mix(h, min(h, 22.2), k) }
+  let off = abs(z - line_z); if z < 1828 || z > 1852 || abs(x) < 346 || abs(x) > 402 || h < 106 { return h }
+  return min(h, 111.0 + max(off - 4.4, 0) * 1.7)
+}
+
+// ---- light on viaduct, train and town: as on_wall in mill.onda, but under the low sun a wall that it grazes counts, too
+fn lit_by_day() -> float {
+  let thrown_ = spot.shadow && near_map(spot.p) || !in_sun(spot.p) || covered(spot.p) > .5 + .3 * spot.luck
+  let grazed = spot.light + .22 * low_sun * smooth(.0, .12, spot.light)
+  return (thrown_ ? mix(-.06, -.22, sun_power) + .20 * max(spot.n.y, 0) : mix(.14 + .22 * spot.n.y, grazed, sun_power)) + .10 * spot.luck
+}
+// ---- masonry. u: metres along the face, v: height. Courses of uneven height, stones of uneven length and tone; joints; the streaks
+// that rain draws under each ledge; damp and algae at the foot; new stone where it was mended
+struct Cut_ { own, warm, joint: float }
+fn ashlar_at(u, v, high, long, joint: float, seed: int) -> Cut_ {
+  let row = int(floor(v / high)); let f = v / high - row; let l = long * (.72 + .56 * rnd(row, 1, seed)); let w = u / l + 7.3 * rnd(row, 2, seed); let j = int(floor(w)); let g = w - j
+  let edge = min(min(f, 1 - f) * high, min(g, 1 - g) * l)
+  return Cut_(rnd(row, j, seed + 1), rnd(row, j, seed + 2), smooth(joint, .3 * joint, edge))
+}
+fn masonry(u, v, high, long, l: float, seed: int) -> colour {
+  let s = ashlar_at(u, v, high, long, max(.045, .00075 * spot.dist), seed)
+  let v_ = l + .34 * (s.own - .5)
+  var c = v_ > .40 ? mix(rock.lit, wall.lit, .30 + .55 * s.warm) : v_ > .06 ? mix(rock.half, wall.half, .25 + .5 * s.warm) : mix(mix(rock.shade, wall.shade, .3), mix(rock.half, wall.half, s.warm), .62 * s.own * s.own)
+  if s.own < .13 { c = mix(c, l > .1 ? earth.half : earth.shade, .42) } else if s.own > .92 { c = mix(c, l > .1 ? wall.lit : wall.half, .45) }
+  return mix(c, l > .1 ? mix(rock.half, rock.shade, .45) : mix(rock.shade, wood.shade, .45), (l > .1 ? .55 : .74) * s.joint)
+}
+material Ashlar 212 { haze = .999; ink = rock; traits = [.lifts, .casts]; gap = 0; nib = 6; length = 6; outline = .72; paint = ashlar_colour() }
+fn ashlar_colour() -> colour {
+  let p = spot.p; let n = spot.n; let l = lit_by_day(); let u = abs(n.x) > .7 ? p.z + 300 : abs(n.y) > .7 ? p.x : p.x; let v = abs(n.y) > .7 ? p.z : p.y
+  let sunny = l > .2; let up = p.y - 23.6
+  // a mended place: smaller, paler stones, a clean edge
+  let mend = noise(floor(u / 5.4) * 3.7 + .5, floor(v / 6.3) * 2.9 + .5, 801); let mended = mend > .80 && p.y > 30 && p.y < 100
+  var c = mended ? mix(masonry(u, v, .62, 1.1, l + .08, 804), l > .1 ? wall.lit : wall.half, .30) : masonry(u, v, up < 5 ? 1.45 : 1.02, up < 5 ? 2.7 : 2.0, l, 807)
+  // large slow changes of tone, so that no pier is a board
+  let cloud_ = noise(u / 9 + 3, v / 14, 810); c = mix(c, sunny ? mix(rock.half, earth.half, .3) : rock.shade, .34 * smooth(.50, .80, cloud_ + .10 * spot.luck))
+  // under ledges it is dark, below them streaks run down: black, some white with lime
+  let below = min(p.y < 111 ? 111 - p.y : 99, min(p.y < 81 ? 81 - p.y : 99, p.y < 52 ? 52 - p.y : 99))
+  let run = noise(u / .62, v / 26, 811) + .10 * spot.luck
+  if run > .60 + .010 * below && below < 24 { c = mix(c, sunny ? mix(rock.shade, earth.half, .5) : mix(rock.shade, water.shade, .4), .52 * smooth(24, 3, below)) }
+  else if run < .22 && below < 15 { c = mix(c, sunny ? foam.lit : foam.shade, .38 * smooth(15, 2, below)) }
+  if below < 1.3 { c = mix(c, rock.shade, .42 * smooth(1.3, .2, below)) }
+  // the foot: wet to the flood's height, above it algae, higher up lichen on the sunny side
+  let damp = noise(u / 2.6, v / 2.2, 812) + .20 * spot.luck
+  if up < 13 && damp > .30 + .052 * up { c = mix(c, sunny ? mix(leaf.half, crop.half, .25) : mix(fir.shade, leaf.shade, .5), .62 * smooth(13, 3, up)) }
+  if up < 1.0 + 2.2 * damp { c = mix(mix(c, earth.shade, .62), sky[4], spot.luck > .34 ? .35 : 0) }          // wet to here: the flood stood higher
+  else if up < 3.4 + 1.5 * damp && abs(p.x) < 80 { c = mix(c, noise(u / .7, v / .16, 972) > .55 ? crop.half : earth.half, .42) }          // the line of straw and mud it has left
+  else if damp > .73 && n.z > .5 && up > 22 { c = mix(c, crop.half, .34) }
+  return c
+}
+// the rings: stones that stand on their narrow end, each its own tone. local: (stones along, metres across, 0 face / 1 underside)
+material Ring_ 213 { haze = .999; ink = rock; traits = [.lifts, .casts]; gap = 0; nib = 6; length = 5; outline = .72; paint = ring_colour() }
+fn ring_colour() -> colour {
+  let q = spot.local; let l = lit_by_day(); let j = int(floor(q.x)); let f = q.x - j; let under_ = q.z > .5; let row = under_ ? int(floor(q.y / 1.25 + .5 * (j & 1))) : 0
+  let own = rnd(j, row, 813); let warm = rnd(j, row, 814); let v = l + .30 * (own - .5) + (under_ ? .0 : .06)
+  var c = v > .38 ? mix(rock.lit, wall.lit, .45 + .5 * warm) : v > .05 ? mix(rock.half, wall.half, .35 + .45 * warm) : mix(wall.shade, mix(rock.half, wall.half, warm), .18 + .55 * own)
+  let wide = max(.05, .0006 * spot.dist); if min(f, 1 - f) < wide { c = mix(c, rock.shade, .55) }
+  if under_ {                                     // the underside: wet, white with lime where water comes through; light from the river plays on it
+    let wet = noise(q.x / 5, q.y / 2.1, 815) + .2 * spot.luck; if wet > .62 { c = mix(c, wet > .74 ? foam.shade : mix(rock.shade, fir.shade, .5), .45) }
+  }
+  return c
+}
+// four walls that lean inwards a little; h: half its size at the foot (0) and at the top (1)
+thing shaft(x, z, y0, y1: float, h0, h1: vec2, part: Part) {
+  let y = [y0, y1]; let h = [h0, h1]
+  for s in [-1, 1] {
+    quad((x - h[0].x, y0, z + s * h[0].y), (x + h[0].x, y0, z + s * h[0].y), (x + h[1].x, y1, z + s * h[1].y), (x - h[1].x, y1, z + s * h[1].y), (0, (h[0].y - h[1].y) / (y1 - y0), s), part)
+    quad((x + s * h[0].x, y0, z - h[0].y), (x + s * h[0].x, y0, z + h[0].y), (x + s * h[1].x, y1, z + h[1].y), (x + s * h[1].x, y1, z - h[1].y), (s, (h[0].x - h[1].x) / (y1 - y0), 0), part)
+  }
+  quad((x - h1.x, y1, z - h1.y), (x + h1.x, y1, z - h1.y), (x + h1.x, y1, z + h1.y), (x - h1.x, y1, z + h1.y), (0, 1, 0), part)
+}
+thing pier_(i: int) {
+  let x = pier_x(i); let foot = min(height(x - 7, line_z), height(x + 7, line_z)) - 3; let id = 100 + 8 * i; let z = line_z; let ground_ = foot + 3
+  shaft(x, z, foot, ground_ + 2.2, (7.9, 7.6), (7.9, 7.6), Ashlar(id: id)); shaft(x, z, ground_ + 2.2, ground_ + 4.4, (7.3, 7.0), (7.0, 6.7), Ashlar(id: id + 1))
+  shaft(x, z, ground_ + 4.4, 51.2, (6.4, 5.9), (5.5, 5.1), Ashlar(id: id + 2)); shaft(x, z, 51.2, 52.6, (6.0, 5.6), (6.0, 5.6), Ashlar(id: id + 3))
+  shaft(x, z, 52.6, 81.0, (5.2, 4.8), (4.5, 4.25), Ashlar(id: id + 4)); shaft(x, z, 81.0, 81.7, (4.9, 4.7), (5.0, 4.8), Ashlar(id: id + 5)); shaft(x, z, 81.7, 82.6, (5.3, 5.05), (5.3, 5.05), Ashlar(id: id + 6))
+  // the buttress up its two faces, in two stages, each with a sloping head
+  for s in [-1, 1] { let q = z + s * 5.6; shaft(x, q, foot, 48, (2.5, 1.6), (2.1, 1.0), Ashlar(id: id + 7)); shaft(x, q - s * .3, 48, 51.0, (2.1, 1.25), (2.0, .15), Ashlar(id: id + 1))
+    shaft(x, z + s * 4.6, 52.6, 77, (1.9, 1.35), (1.7, .75), Ashlar(id: id + 2)); shaft(x, z + s * 4.5, 77, 79.6, (1.7, .85), (1.6, .1), Ashlar(id: id + 3)) }
+}
+let bay_steps = 34
+thing bay(i: int) {                               // the arch between pier i and the next, its ring, the wall over it up to the cornice
+  let x = pier_x(i) + 30.5; let z = line_z; let id = 200 + 4 * i; let out = ring_r + 1.9
+  for s in [-1, 1] { let face = 4.42 * s; var ps: [vec3] = []; var ms: [vec3] = []; var ns: [vec3] = []
+    for k in 0..=bay_steps { let a = 180° * k / bay_steps; for r in [ring_r, out] { ps += [(x - r * cos(a), spring_y + r * sin(a), z + face)]; ms += [(56.0 * k / bay_steps, r, 0)] } }
+    for k in 0..bay_steps { let j = 2 * k; let n = (0, 0, s); quad_marked(ps[j], ps[j + 1], ps[j + 3], ps[j + 2], n, ms[j], ms[j + 1], ms[j + 3], ms[j + 2], Ring_(id: id))
+      let a = 180° * (k + .5) / bay_steps; let up = (-cos(a), sin(a), 0); quad(ps[j + 1], ps[j + 3], ps[j + 3] - (0, 0, .3 * s), ps[j + 1] - (0, 0, .3 * s), up, Ashlar(id: id + 1)) }
+    // the key stone, a hand taller and prouder than the others
+    slab((x, 109.7, z + 4.5 * s), (.95, 0, 0), (0, 1.25, 0), (0, 0, .22), Ashlar(id: id + 2)) }
+  for k in 0..bay_steps { let a = 180° * k / bay_steps; let b = 180° * (k + 1) / bay_steps; let p = (x - ring_r * cos(a), spring_y + ring_r * sin(a), z); let q = (x - ring_r * cos(b), spring_y + ring_r * sin(b), z); let d = (0, 0, 4.42); let m = (a + b) / 2
+    quad_marked(p - d, p + d, q + d, q - d, (cos(m), -sin(m), 0), (56.0 * k / bay_steps, 0, 1), (56.0 * k / bay_steps, 8.8, 1), (56.0 * (k + 1) / bay_steps, 8.8, 1), (56.0 * (k + 1) / bay_steps, 0, 1), Ring_(id: id + 3)) }
+}
+thing quad_marked(a, b, c, d, n, la, lb, lc, ld: vec3, part: Part) { tri(a, b, c, n, n, n, la, lb, lc, part); tri(a, c, d, n, n, n, la, lc, ld, part) }
+fn arched(x, y0, half, y1: float) -> [vec2] {     // the outline of a small arched opening, its crown at y1
+  var all: [vec2] = [(x + half, y0), (x + half, y1 - half)]; for k in 1..10 { let a = 18° * k; all += [(x + half * cos(a), y1 - half + half * sin(a))] } all += [(x - half, y1 - half), (x - half, y0)]
+  return all
+}
+thing spandrel(i: int) {                          // the wall over pier i, from crown to crown, pierced by three small arches
+  let x0 = pier_x(i); var rim: [vec2] = []
+  for k in 0..=17 { let a = 90° * k / 17.0; rim += [(30.5 - 27.8 * cos(a), spring_y + 27.8 * sin(a))] }          // from the pier up along the back of the ring to the crown
+  var all: [vec2] = []; for p in reversed(rim) { all += [(-p.x, p.y)] } for p in rim { all += [p] } all += [(30.5, 110.95), (-30.5, 110.95)]
+  plate((x0, 0, line_z), all, -4.2, 4.2, Ashlar(id: 300 + i), Ashlar(id: 330 + i), axis: (0, 0, -1), holes: [arched(0, 86.6, 2.1, 103.5), arched(-7.6, 101.6, 1.5, 107.6), arched(7.6, 101.6, 1.5, 107.6)])
+  // round each opening a ring that stands out a little, a sill below
+  for q, j in [(0.0, 86.6, 2.1, 103.5), (-7.6, 101.6, 1.5, 107.6), (7.6, 101.6, 1.5, 107.6)] { for s in [-1, 1] { let z = line_z + 4.2 * s; let n = 9; box((x0 + q.x, q.y - .22, z), (q.z + .7, .24, .34), Ashlar(id: 360 + i))
+    for k in 0..n { let a = 180° * k / n; let b = 180° * (k + 1) / n; let y = q.w - q.z; let r = q.z + .75; let d = (0, 0, .16 * s); let c = (x0 + q.x, y, z) + d
+      quad_marked(c + (q.z * cos(a), q.z * sin(a), 0), c + (r * cos(a), r * sin(a), 0), c + (r * cos(b), r * sin(b), 0), c + (q.z * cos(b), q.z * sin(b), 0), (0, 0, s), (k + .0, 0, 0), (k + .0, 1, 0), (k + 1.0, 1, 0), (k + 1.0, 0, 0), Ring_(id: 390 + i)) } } }
+}
+material Iron_e 214 { haze = .999; ink = wood; traits = [.lifts, .casts]; gap = 0; nib = 5; paint = iron_e_colour() }
+fn iron_e_colour() -> colour { let l = lit_by_day(); let c = mix(water.shade, earth.shade, .5); return l > .3 ? mix(c, roof.lit, .45 + .4 * spot.luck) : l > .05 ? mix(c, earth.half, .4) : c }
+thing cornice() {                                 // corbels, the ledge on them, the deck, its railing, refuges over the piers
+  let from = -376.0; let to = 376.0
+  for s in [-1, 1] { let z = line_z + s * 4.9
+    for i in 0..94 { let x = from + 8 * i + 4; box((x, 111.15, z), (4.02, .30, .75), Ashlar(id: 420 + (i & 31))); box((x, 111.55, z + .18 * s), (4.02, .12, .80), Ashlar(id: 452 + (i & 31))) }
+    for i in 0..470 { let x = from + 1.6 * i + .8; box((x, 110.55, line_z + s * 4.62), (.30, .36, .48), Ashlar(id: 484 + (i & 15))) }
+    // the railing: posts, two rails; every fifth post is stronger
+    for i in 0..=251 { let x = from + 3 * i + 1.5; if refuge_near(x) { continue } let strong = i % 5 == 0; box((x, 112.3, z + .45 * s), (strong ? .10 : .055, .66, strong ? .10 : .055), Iron_e(grain: .y, id: 20 + i % 13)) }
+    for h in [112.25, 112.92] { for i in 0..47 { box((from + 16 * i + 8, h, z + .45 * s), (8.02, .045, .045), Iron_e(id: 40 + i % 9)) } } }
+  for i in 0..=10 { for s in [-1, 1] { let x = pier_x(i); let z = line_z + 5.6 * s
+    for k in [-1, 0, 1] { shaft(x + 1.35 * k, z - .5 * s, 108.6, 111, (.34, .15), (.34, 1.25), Ashlar(id: 500 + i)) }
+    box((x, 111.25, z), (2.6, .32, 1.5), Ashlar(id: 520 + i)); for k in [-1, 1] { box((x + 2.3 * k, 112.3, z + .3 * s), (.3, .8, 1.2), Ashlar(id: 540 + i)); box((x + 2.3 * k, 113.18, z + .3 * s), (.42, .10, 1.32), Ashlar(id: 540 + i)) } box((x, 112.3, z + 1.2 * s), (2.1, .8, .28), Ashlar(id: 560 + i)); box((x, 113.18, z + 1.2 * s), (2.7, .10, .42), Ashlar(id: 560 + i))
+    // the iron plates that hold the walls together
+    for q in [(-15.0, 107.3), (15, 107.3), (-3.9, 105.6), (3.9, 105.6)] { revolve((x + q.x, q.y, line_z + 4.2 * s), [(.62, 0), (.55, .12), (0, .20)], Iron_e(id: 60 + i), axis: (0, 0, s), sides: 10) } } }
+}
+fn refuge_near(x: float) -> bool { let f = (x + 306.5) / 61; return abs(f - round(f)) * 61 < 2.9 && x > -310 && x < 307 }
+// ---- the line: ballast, sleepers, rails, poles
+material Ballast 215 { haze = .999; ink = rock; traits = [.lifts]; gap = 0; nib = 6; length = 3; paint = ballast_colour() }
+fn ballast_colour() -> colour { let l = lit_by_day() + .5 * spot.luck; let c = mix(rock.half, earth.half, .5); return l > .25 ? mix(c, wall.lit, .25) : l > -.1 ? c : mix(rock.shade, earth.shade, .4) }
+material Rail_ 216 { haze = .999; ink = rock; traits = [.lifts, .casts]; gap = 0; nib = 4; length = 20; paint = spot.n.y > .5 ? mix(foam.lit, sun_colour, .5) : mix(earth.half, roof.half, .5) }
+thing the_line() {
+  for i in 0..100 { let x = -396 + 8 * i + 4.0; slab((x, 111.52, line_z), (4.02, 0, 0), (0, .24, 0), (0, 0, 2.1), Ballast(id: i & 63)); for s in [-1, 1] { box((x, 111.93, line_z + .76 * s), (4.02, .08, .045), Rail_(id: 1)) } }
+  for i in 0..790 { box((-394.5 + i, 111.76, line_z), (.13, .09, 1.28), Beam_(id: 1500 + (i * 7 & 63))) }
+}
+let poles_x: [float] = [-337 + 30.5 * i for i in 0..23]
+thing pole_(x: float, id: int) {                  // it stands outside the railing in the east, held by two brackets
+  let z = line_z - 6.0; box((x, 114.6, z), (.13, 4.6, .13), Beam_(grain: .y, id: 1600 + id)); for y in [110.6, 111.3] { box((x, y, z + .5), (.16, .07, .55), Iron_e(id: 80)) }
+  for y in [118.6, 117.7] { box((x, y, z), (.05, .07, 1.05), Beam_(id: 1630 + id)); for k in [-1.0, -.45, .45, 1.0] { revolve((x, y + .06, z + .92 * k), [(.045, 0), (.075, .08), (.05, .2), (0, .24)], Quoin(id: 730), sides: 6) } }
+}
+thing wires() {
+  if !here(182, 212) { return }
+  for x, i in poles_x { if i == poles_x.count - 1 { break } let to = poles_x[i + 1]; if !seen(((x + to) / 2, 117, line_z), 20) { continue }
+    for y in [118.8, 117.9] { for k in [-1.0, -.45, .45, 1.0] { let z = line_z - 6 + .92 * k; let sag_ = .62 + .16 * rnd(i, int(10 * k) + 20, 816) + .05 * sin(1.7 * t + i + k); var a = (x, y, z)
+      for m in 1..=6 { let u = m / 6.0; let b = (mix(x, to, u), y - 4 * sag_ * u * (1 - u), z); line(a, b, .035, mix(wood.shade, sky[4], .2), Pen(min: .55, fade: .25)); a = b } } } }
+}
+// ---- the tunnels: a front of large stones, a ring, a coping; inside it is dark
+material Black_ 217 { haze = .999; ink = wood; traits = [.lifts, .nocrease, .noedge]; gap = 0; nib = 7; paint = mix(rgb(.10, .06, .16), rock.shade, .22 + .3 * spot.luck) }
+thing portal(x: float, side: int) {               // side: 1 its mouth looks south, -1 north
+  let z = line_z; var rim: [vec2] = [(-8.5, 104), (-8.5, 121.5), (-7.6, 122.6), (7.6, 122.6), (8.5, 121.5), (8.5, 104)]
+  rim += [(3.1, 104), (3.1, 114.6)]; for k in 1..10 { let a = 18° * k; rim += [(3.1 * cos(a), 114.6 + 3.1 * sin(a))] } rim += [(-3.1, 114.6), (-3.1, 104)]
+  let way = (float(-side), 0, 0); plate((x, 0, z), rim, -1.2, .4, Ashlar(id: 600 + side), Ashlar(id: 604 + side), axis: way)
+  for k in 0..11 { let a = 180° * k / 11; let b = 180° * (k + 1) / 11; let c = (x - .55 * side, 114.6, z); quad_marked(c + (0, 3.1 * sin(a), 3.1 * cos(a)), c + (0, 4.2 * sin(a), 4.2 * cos(a)), c + (0, 4.2 * sin(b), 4.2 * cos(b)), c + (0, 3.1 * sin(b), 3.1 * cos(b)), way, (k + .0, 0, 0), (k + .0, 1, 0), (k + 1.0, 1, 0), (k + 1.0, 0, 0), Ring_(id: 610)) }
+  box((x - .2 * side, 122.9, z), (1.3, .35, 9.0), Ashlar(id: 612)); box((x - .3 * side, 119.4, z), (.45, .25, 8.6), Ashlar(id: 613))
+  for s in [-1, 1] { shaft(x - .5 * side, z + 7.2 * s, 104, 122.6, (1.0, 1.2), (.75, 1.0), Ashlar(id: 614 + s)); slab((x - 7 * side, 112.6, z + 6.6 * s), (6.6, 1.6 * side, 0), (0, 3.4, 0), (0, 0, .45), Ashlar(id: 616 + s)) }
+  box((x + 9 * side, 113, z), (.3, 7, 4), Black_(id: 1)); for s in [-1, 1] { box((x + 5 * side, 113, z + 3.4 * s), (5, 6, .25), Black_(id: 2)) } box((x + 5 * side, 118.4, z), (5, .3, 3.6), Black_(id: 3))
+}
+// ---- what grows out of the joints; it lives on lime, dust and rain
+material Green_ 218 { haze = .999; ink = leaf; traits = [.soft, .lifts, .casts, .noedge, .nocrease]; gap = 0; nib = 6; length = 3; paint = green_colour() }
+fn green_colour() -> colour {                     // leaves under a low sun: gold where it reaches, a rim where it shines through, blue below
+  let p = spot.p; let own = rnd(spot.id, 1, 817); let thrown_ = spot.shadow && near_map(p); let speck = noise(p.x / .6 + p.y / .4 + 50, p.z / .6 - p.y / .5 + 90, 818) - .5
+  let see = norm(p - cam.o); let through = pow(max(dot(see, sun_now), 0), 4) * smooth(-.45, .15, spot.light) * sun_power
+  let l = .56 * mix(.25, spot.light, sun_power) + .24 * spot.n.y + .60 * speck + .36 * spot.luck - (thrown_ ? .40 : 0) + .45 * through
+  let warm = mix(leaf.lit, crop.lit, .30 * own); let mid = mix(leaf.half, mix(fir.half, crop.half, own), .35)
+  return l > .62 ? mix(warm, sun_colour, .25) : l > .32 ? warm : l > .06 ? mid : l > -.18 ? mix(mid, fir.shade, .55) : mix(fir.shade, leaf.shade, .5)
+}
+thing shrub(p: vec3, r: float, out: vec3, tufts, id: int) {           // a bush: a few masses, single tufts of leaves that stand out
+  let part = Green_(id: id & 4095)
+  for i in 0..3 { let a = 137.5° * i + id; let q = p + (r * .42 * cos(a), r * .22 * (i - 1), r * .42 * sin(a)) + out * (.25 * r); let own = r * (.72 - .12 * i); lump(q, own, part, squash: .85, rough: .45, seed: id + i, around: 8, down: 5)
+    for j in 0..div(tufts, 3) { let e = 137.5° * j + i; let y = 1 - 1.7 * (j + .5) / (tufts / 3.0); let s = sqrt(max(1 - y * y, 0)); let d = (s * cos(e), y, s * sin(e)); let u = norm(cross(d, (.2, 1, .1))) * (own * (.18 + .18 * rnd(id, 32 * i + j, 819))); let m = q + d * (own * .9)
+      tri(m - u, m + d * (own * .34) - (0, own * .10, 0), m + u, d, d, d, d, d, d, part) } }
+}
+thing ivy(x, z, y0, y1, wide: float, out: vec3, id: int) {             // it climbs a wall: leaves in shingles, wide below, in fingers above
+  let side = norm((out.z, 0, -out.x)); for i in 0..int((y1 - y0) * wide * 2.2) { let k = pow(rnd(id, i, 820), 1.25); let y = mix(y0, y1, k); let finger = noise(rnd(id, i, 821) * 5 + id, y / 9, 822); if finger < .12 + .52 * k { continue } let u = (rnd(id, i, 821) - .5) * 2 * wide * (1 - .4 * k)
+    let p = (x, y, z) + side * u + out * (.10 + .20 * rnd(id, i, 823)); let r = .34 + .40 * rnd(id, i, 824); let n = norm(out + (0, .5, 0) + side * (rnd(id, i, 825) - .5)); tri(p - side * r + (0, .3 * r, 0), p - (0, 1.2 * r, 0) + out * (.4 * r), p + side * r + (0, .3 * r, 0), n, n, n, n, n, n, Green_(id: 3000 + (i & 511))) }
+}
+// near the lens: five-pointed leaves on stems that branch
+thing ivy_fine(x, z, y0, y1, wide: float, out: vec3, id: int) {
+  let side = norm((out.z, 0, -out.x)); let lean = (6.4 - 5.5) / 27
+  for b in 0..7 { let u0 = (b - 3) * wide * .27; var way: [vec3] = []; let top = mix(y0 + 5, y1, rnd(id, b, 973)); for i in 0..=9 { let y = mix(y0, top, i / 9.0); way += [(x, y, z) - out * (lean * (y - y0)) + side * (u0 * (1 + .3 * sin(i * 50° + b)) + .5 * (noise(y / 2, b + .5, 974) - .5)) + out * .05] } tube(way, [.07, .055, .05, .045, .04, .035, .03, .03, .025, .02], 4, a_bole(3, 3900 + b))
+    for i in 0..92 { let k = rnd(b, i, 975); let y = mix(y0 + .4, top, k); let j = min(int(k * 9), 8); let m = mix(way[j], way[j + 1], k * 9 - j) + side * (1.5 * (1 - .75 * k) * (rnd(b, i, 976) - .5)) + out * (.06 + .16 * rnd(b, i, 977)); let r = .13 + .15 * rnd(b, i, 978); let n = norm(out + (0, .55, 0) + side * (.9 * (rnd(b, i, 979) - .5))); let s = norm(cross((0, 1, 0), n)); let d = cross(s, n); let part = Green_(id: 3000 + (92 * b + i & 511))
+      for q in [(-90.0, .85), (-38, .8), (0, 1.15), (38, .8), (90, .85)] { let a = q.x * 1°; let tip = d * cos(a) + s * sin(a); let w = norm(cross(tip, n)) * (.26 * r); tri(m - w, m + tip * (q.y * r), m + w, n, n, n, n, n, n, part) } } }
+}
+// what the flood has pushed against the two piers: trunks, branches, a gate, straw
+thing jam(x: float, id: int) {
+  for i in 0..11 { let a = -20° + 40° * rnd(id, i, 980) + (i % 4 == 0 ? 60° : 0); let long = 2.4 + 4.6 * rnd(id, i, 981); let m = (x + 7 * (rnd(id, i, 982) - .5), 23.75 + .22 * i * rnd(id, i, 983), line_z - 8.6 - 1.9 * rnd(id, i, 984)); let d = (cos(a), .16 * (rnd(id, i, 985) - .4), sin(a)); let r = .10 + .20 * rnd(id, i, 986); tube([m - d * long * .5, m + (0, .12, 0), m + d * long * .5], [r, r * .9, r * .55], 7, a_bole(3, 3950 + i))
+    for k in 0..3 { let b = m + d * (long * (.1 + .13 * k)); let e = b + ((rnd(i, k, 987) - .5) * 1.6, .5 + .6 * rnd(i, k, 988), -.5 * rnd(i, k, 989)); tube([b, e], [r * .4, .02], 4, a_bole(3, 3950 + i)) } }
+  slab((x + 1.6, 24.7, line_z - 8.2), (1.3, .35, -.1), (-.18, .6, .28), (0, .02, -.04), Timber_(id: 150 + id)); for i in 0..60 { let a = 360° * rnd(id, i, 990); slab((x + 8.5 * (rnd(id, i, 991) - .5), 23.72 + .5 * rnd(id, i, 992), line_z - 8.4 - 1.8 * rnd(id, i, 993)), (cos(a), .2, sin(a)) * (.2 + .4 * rnd(id, i, 994)), (0, .02, 0), (-sin(a), 0, cos(a)) * .02, Stack_(id: 90)) }
+}
+// the water round the two piers: it heaps up before them, foams along their sides and trails two tails
+material Eddy 244 { haze = .999; ink = water; traits = [.lifts, .local, .noedge, .nocrease]; gap = 0; nib = 8; flow = Course(s: spot.p.z - 4.5 * t, t: spot.p.x + .7 * sin(360° * spot.p.z / 9), length: 6); paint = eddy_colour() }
+fn eddy_colour() -> colour {                      // local: (metres to the pier's side, metres behind its middle, height of the bank over it)
+  let q = spot.local; let p = spot.p; let run = p.z - 4.5 * t; let k = noise(p.x / .9, run / 3.4, 995); let lace = noise(p.x / .34, run / 1.1, 996) + .15 * spot.luck; let torn_ = noise(p.x / 1.7, p.z / 1.5 - 2.1 * t, 997)
+  let tail = q.y > 6 ? smooth(1.8 + .10 * (q.y - 6), .3, abs(q.x + .8 - .12 * (q.y - 6))) * smooth(26, 8, q.y) : 0; let near_ = smooth(1.7 + 1.5 * torn_, .2, q.x) * (q.y < -5 ? 1 : .85); let white = max(near_, tail) * (.55 + .8 * k)
+  if white > .56 { return lace > .30 ? foam.lit : foam.half } if white > .36 && lace > .5 { return foam.half } let body = mix(earth.half, crop.half, .22); let m = mirrored(p, .16)
+  return k > .74 ? mix(foam.half, body, .35) : k > .42 ? mix(body, m, .45) : mix(mix(earth.shade, water.shade, .35), m, .22)
+}
+thing eddies() {
+  if t < 176 || t > 212 { return }
+  for c, i in [pier_x(5), pier_x(6)] { let out = i == 0 ? -1.0 : 1.0; var ps: [vec3] = []; var ms: [vec3] = []
+    for r in 0..=44 { let z = 1822 + 1.0 * r; for k in 0..=26 { let x = c + out * (18.0 - 1.35 * k); let dx = max(abs(x - c) - 7.9, 0); let dz = max(abs(z - line_z) - 7.6, 0); let off = hypot(dx, dz); let heap = z < line_z - 7 ? .62 * exp(-off / 1.5) : -.16 * exp(-off / 2); let edge = smooth(-17.1, -14, out * (x - c)) ; ps += [(x, water_level(z) + (.10 + heap + .10 * sin(3.1 * x + 1.7 * z - 7 * t) + .08 * sin(1.3 * x - 2.3 * z + 5 * t)) * edge - .8 * (1 - edge), z)]; ms += [(off, z - line_z, 0)] } }
+    mesh(26, ps, Eddy(id: 1 + i), ms) }
+}
+thing viaduct_still() {
+  jam(pier_x(5) + 1, 1); jam(pier_x(6) - 1, 2)
+  for i in 0..=10 { pier_(i); spandrel(i) }
+  spandrel(-1); spandrel(11)
+  for i in -1..=10 { bay(i) }
+  cornice(); the_line(); for x, i in poles_x { pole_(x, i) }
+  portal(398, 1); portal(-394, -1)
+  // bushes in the joints: on ledges, at openings; ivy up two piers; a small birch on the cornice
+  for q, i in [(-1, 6.2, 52.9, 1.5), (0, -5.0, 82.5, 1.2), (3, 5.8, 52.8, 1.8), (4, 4.2, 82.8, 1.5), (5, -6.0, 52.8, 1.1), (6, 0.6, 87.0, 1.1), (7, 5.1, 82.7, 1.7), (8, -5.7, 52.8, 1.6), (2, 3.0, 86.9, .9), (9, 4.6, 82.6, 1.2), (6, -4.8, 27.8, 2.0), (4, 6.6, 28.0, 2.4), (5, 6.9, 27.9, 1.9), (3, -6.6, 28, 1.7), (7, -6.4, 28.1, 2.2)] { let k = int(q.x); if k < 0 { continue }
+    let z = line_z + (q.z < 40 ? 6.8 : q.z < 60 ? 5.3 : 4.7); shrub((pier_x(k) + q.y, q.z, z), q.w, (0, .2, .5), 60, 40 + i) }
+  ivy(pier_x(7), line_z + 7.2, 24, 47, 2.4, (0, 0, 1), 1); ivy(pier_x(3) + 3.4, line_z + 6.0, 24, 44, 1.8, (0, 0, 1), 2); ivy_fine(pier_x(5) + 6.75, line_z - 1.2, 24.5, 41, 2.7, (1, 0, 0), 3); ivy(pier_x(9), line_z + 7.2, 24, 38, 2.3, (0, 0, 1), 4)
+}
+// ---- the storm's water still runs off: from the spout under each refuge it falls 88 m and tears
+thing viaduct_now() {
+  wires(); eddies()
+  if !here(180, 199) { return } let less = smooth(199, 190, t)
+  for i in 0..=10 { for s in [-1, 1] { let x = pier_x(i) + 9.5 + 42 * rnd(i, s + 2, 826); let z = line_z + 5.8 * s; if rnd(i, s + 5, 826) > .75 || !seen((x, 70, z), 44) { continue }
+    for k in 0..46 { let a = (k + (t * 11 + 3 * i) % 1) / 11.0; let y = 110.4 - 4.9 * a * a; if y < 23 { continue } let gap = noise(3 * (t - a), i + 20 * s + .5, 827); if gap < .20 + .11 * a + .35 * (1 - less) { continue } let drift = -.28 * a * a; line((x + .10 * a * sin(7.0 * k + i), y, z + drift), (x + .10 * a * sin(7.0 * k + i), y - .30 - .75 * a, z + drift), .09 + .05 * a, mix(foam.lit, sun_colour, .35), Pen(min: .7, taper: true, fade: .22 + .12 * a)) } } }
+}

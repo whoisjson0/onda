@@ -1,0 +1,344 @@
+// write_shots.onda: what holds in each shot: settings and the lets of the top, each after what it reads.
+//
+// All that one moment of a film has beside the engine's own dials lies in film_: the film's dials, the lets
+// that move, the lets of film, moods and shots. scene_1_() works out the settings of the first shot and the
+// lets that they need, before each picture. The other lets wait until the engine knows the way of the camera:
+// still_1_() once a shot those that stand still, later_1_() those that move. `x at time` saves film_, works
+// out anew what x needs, and puts everything back.
+use system
+
+struct CStep {                    // one thing to work out in a shot
+  setting: int = -1               // in the settings of the shot, or
+  decl: int = 0                   // a let of the top
+  late: bool = false              // no setting needs it
+  still: bool = false             // a let that is worked out once a shot
+}
+// names: what stands behind the names of its lets, by scope
+struct CShot { steps: [CStep] = []; names: [text] = [] }
+var c_shots: [CShot] = []         // as film.shots
+var c_shot = 0                    // the one that is being written,
+var c_scope = 0                   // and whose lets are meant: a place in its scopes
+var c_goes_far = false            // is there an `at` for which something has to be worked out anew?
+var c_wanted: [text: int] = [:]   // the tables of what is needed then: their text, and which one it is
+var c_wanted_names: [text] = []   // by node: the table of a .moment; "": only the time is another
+// those of the moments that are written: a shot can set anew what holds an `at`
+var c_tables_used: [text] = []
+
+fn c_shots_begin() {
+  c_shots = []; c_shot = 0; c_scope = 0; c_goes_far = false; c_wanted = [:]; c_tables_used = []
+  c_wanted_names = ["" for n in nodes]
+  for s, k in film.shots { c_shots += [CShot(c_steps(k), c_scope_names(k))] }
+  for n, i in nodes { if n.kind == .moment && n.piece > 0 { c_wanted_names[i] = c_wanted_table(n.piece) } }
+}
+
+// ---- the lets of film, moods and shots: hill_shot1_, k_shot1_dusk_ ----
+fn c_scope_names(k: int) -> [text] {
+  var names: [text] = []; var moods: [int] = []
+  for s in film.shots[k].scopes {
+    var name = "_shot{k + 1}_"
+    if nodes[s].kind == .mood {
+      var uses = 1
+      for m in moods { if m == s { uses += 1 } }
+      moods += [s]
+      name = "{name}{c_top(nodes[s].decl)}{(uses > 1 ? "{uses}" : "")}_"
+    }
+    if nodes[s].kind == .film { name = "{name}film_" }
+    names += [name]
+  }
+  return names
+}
+fn c_let_of_settings(l, scope: int) -> text {          // read in scope: its own, or that of a block round it
+  let owner = locals[l].owner; var of = scope
+  if film.shots[c_shot].scopes[scope] != owner {
+    for s, i in film.shots[c_shot].scopes { if s == owner { of = i } }
+  }
+  return "film_.{words[locals[l].word]}{c_shots[c_shot].names[of]}"
+}
+
+// ---- in which order ----
+struct CLets {                    // the lets of the top that some pieces read, also through others
+  all: [int] = []                 // each after what it needs
+  has: [bool] = []                // by decl
+  seen: [bool] = []               // by piece
+}
+fn c_no_lets() -> CLets = CLets(has: [false for d in decls], seen: [false for p in pieces])
+fn c_add_lets(var lets: CLets, p: int) {
+  if lets.seen[p] { return }
+  lets.seen[p] = true
+  for q in pieces[p].inner { c_add_lets(&lets, q) }
+  for q in pieces[p].moments { c_add_lets(&lets, q) }
+  for c in pieces[p].calls {
+    if decls[c.what].piece > 0 { c_add_lets(&lets, decls[c.what].piece) }
+    if c_is_of_a_shot(c.what) { c_add_let(&lets, c.what) }
+  }
+}
+fn c_add_let(var lets: CLets, d: int) {
+  if !lets.has[d] { lets.has[d] = true; lets.all += [d] }
+}
+fn c_is_of_a_shot(d: int) -> bool =
+  decls[d].kind == .top_let && decls[d].when in [.each_shot, .each_frame, .shot_or_frame]
+fn c_steps(k: int) -> [CStep] {                        // a question needs only what it leans on
+  if is_asked() && !c_is_asked_or_in_its_take(k) { return [] }
+  var steps: [CStep] = []; var lets = c_no_lets(); var done = 0
+  for s, i in film.shots[k].settings {
+    c_add_lets(&lets, s.piece)
+    for d in lets.all[done..lets.all.count] { steps += [CStep(decl: d, still: !moves_in(d, k))] }
+    done = lets.all.count
+    steps += [CStep(i)]
+  }
+  for d, i in decls {
+    if !is_asked() && is_in_film(i) && c_is_of_a_shot(i) { c_add_lets(&lets, d.piece); c_add_let(&lets, i) }
+  }
+  if block_asked(k) > 0 { c_add_lets(&lets, nodes[block_asked(k)].piece) }
+  for d in lets.all[done..lets.all.count] { steps += [CStep(decl: d, late: true, still: !moves_in(d, k))] }
+  return steps
+}
+
+fn c_is_asked_or_in_its_take(k: int) -> bool {         // the camera's way is that of the whole take
+  let take = film.shots[k].take
+  for s in question.shots { if s == k || take != 0 && film.shots[s].take == take { return true } }
+  return false
+}
+
+// ---- another moment: which steps have to be worked out anew for it, in each shot ----
+fn c_wanted_table(p: int) -> text {
+  var rows: [text] = []; var any = false
+  for s, k in film.shots {
+    let settings = c_settings_that_move(p, k); var lets = c_no_lets(); var row: [text] = []
+    c_add_lets(&lets, p)
+    for wanted, i in settings { if wanted { c_add_lets(&lets, film.shots[k].settings[i].piece) } }
+    for step in c_shots[k].steps {
+      let wanted = step.setting >= 0 ? settings[step.setting] : !step.still && lets.has[step.decl]
+      any = any || wanted
+      row += [wanted ? "1" : "0"]
+    }
+    rows += ["\{{(row.count == 0 ? "0" : join(row, ", "))}}"]
+  }
+  if !any { return "" }
+  c_goes_far = true
+  let table = join(rows, ", ")
+  let which = c_wanted[table] else { c_wanted[table] = c_wanted.count + 1; return "at_{c_wanted.count}_" }
+  return "at_{which}_"
+}
+fn c_settings_that_move(p, k: int) -> [bool] {
+  var wanted = settings_for(p, k)
+  for w, i in wanted { if w && !c_setting_moves(k, i) { wanted[i] = false } }
+  return wanted
+}
+fn c_setting_moves(k, i: int) -> bool {
+  let s = film.shots[k].settings[i]
+  let is_camera = s.dial > 0 && decls[s.dial].own && as_word(decls[s.dial].word) == .camera
+  if is_camera { return true }    // it may tremble
+  if s.dial > 0 { return s.dial in film.shots[k].moves }
+  for l in leans_of(s.piece) { if !l.moment && l.dial in film.shots[k].moves { return true } }
+  for j in s.needs { if c_setting_moves(k, j) { return true } }
+  return false
+}
+fn c_wanted_at(n: int) -> text {
+  let name = c_wanted_names[n]
+  if name != "" && !(name in c_tables_used) { c_tables_used += [name] }
+  return name
+}
+
+// ---- film_ ----
+fn write_state() {
+  var lines: [text] = []; var heavy: [text] = []; var types_: [int] = []  // heavy: what owns memory
+  for d, i in decls {
+    if is_left_out(i) { continue }
+    if d.kind == .dial && !d.own || c_is_of_a_shot(i) && c_moves_somewhere(i) {
+      lines += ["{c_type(d.type)} {c_free(c_top(i))};"]
+      if c_owns(d.type) { heavy += ["film_.{c_free(c_top(i))}"]; types_ += [d.type] }
+    }
+  }
+  for s, k in film.shots {
+    c_shot = k
+    for x in s.settings {
+      if x.dial > 0 { continue }
+      let name = c_let_of_settings(x.local, x.scope); let t = locals[x.local].type
+      lines += ["{c_type(t)} {name[6..name.count]};"]
+      if c_owns(t) { heavy += [name]; types_ += [t] }
+    }
+  }
+  if lines.count > 0 {
+    write_open("static struct Film_ \{  // this moment: what the film has worked out for it")
+    for line in lines { write_line(line) }
+    write_close("} film_;")
+  }
+  if c_tables_used.count > 0 { write_far(lines.count > 0, heavy, types_) }
+  for table, i in c_wanted_tables() {
+    let name = "at_{i + 1}_"
+    if name in c_tables_used {
+      write_line("static const bool {name}[{film.shots.count}][{c_most_steps()}] = \{{table}};")
+    }
+  }
+}
+fn c_wanted_tables() -> [text] {
+  var all = ["" for i in 0..c_wanted.count]
+  for which, table in c_wanted { all[which - 1] = table }
+  return all
+}
+fn c_most_steps() -> int = max(1, max([s.steps.count for s in c_shots]))
+fn c_moves_somewhere(d: int) -> bool = decls[d].when in [.each_frame, .shot_or_frame]
+// what `at` does where more than the time is another
+fn write_far(has_state: bool, heavy: [text], types_: [int]) {
+  write_line("")
+  write_line("static void (*const scenes_[{film.shots.count}])(const bool *want);")
+  if c_has_steps("later") {
+    write_line("static void (*const laters_[{film.shots.count}])(const bool *want);")
+  }
+  write_open("typedef struct \{")
+  write_line("Frame frame, *f;")
+  write_line("Time_ time;")
+  write_line("struct Dials_ dials;")
+  write_line("L_O_Ring rings;")
+  if has_state { write_line("struct Film_ film;") }
+  write_close("} Moment_;")
+  write_open("static void go_far_(Moment_ *was, float t, const bool *want, const char *where) \{")
+  write_line("deeper_(where);")
+  write_line("*was = (Moment_)\{*F, F, \{t_, u_, e_}, dial_, rings_, {(has_state ? "film_" : "")}};")
+  write_line("rings_.room = PART_; // what is saved is only looked at now")
+  for name, i in heavy { write_only_looked_at(name, types_[i]) }
+  write_line("F = &was->frame;")
+  write_line("set_time_(t);")
+  write_line("F->t = t_;")
+  write_line("F->u = u_;")
+  write_line("F->e = e_;")
+  if c_has_places {               // in place (...) { ... }, too, the lets and the dials speak of the world
+    write_line("struct Place_ *place = in_place_;")
+    write_line("in_place_ = 0;")
+  }
+  write_line("scenes_[shot_](want);")
+  if c_has_steps("later") { write_line("laters_[shot_](want);") }
+  if c_has_places { write_line("in_place_ = place;") }
+  write_close()
+  write_open("static void back_far_(Moment_ *was) \{")
+  write_line("moments_open_--;")
+  write_line("free_L_O_Ring_(&rings_);")
+  for name, i in heavy { write_line("free_{c_type(types_[i])}_(&{name});") }
+  write_line("F = was->f;")
+  write_line("back_(was->time);")
+  write_line("dial_ = was->dials;")
+  write_line("rings_ = was->rings;")
+  if has_state { write_line("film_ = was->film;") }
+  write_close()
+}
+fn write_only_looked_at(place: text, t: int) {
+  let form = types[t].form
+  if form in [.list, .text, .table] { write_line("{place}.room = PART_;") }
+  if form == .struct_ {
+    for p in kids_of(decls[types[t].decl].node) {
+      if c_owns(nodes[p].type) { write_only_looked_at("{place}.{c_name(nodes[p].word)}", nodes[p].type) }
+    }
+  }
+  if form == .fixed { for i in 0..types[t].count { write_only_looked_at("{place}.v[{i}]", types[t].of) } }
+  if form == .maybe {
+    write_line("{place}.why.room = PART_;")
+    if types[t].of != nothing_type && c_owns(types[t].of) { write_only_looked_at("{place}.v", types[t].of) }
+  }
+}
+
+// ---- the functions of a shot ----
+fn write_scenes() {
+  for name in ["scene", "still", "later"] {
+    if name != "scene" && !c_has_steps(name) { continue }
+    if name == "still" { write_edge("#if ONDA_ONCE != 1") }
+    for s, k in film.shots { write_steps(k, name) }
+    let takes = c_goes_far && name != "still" ? "const bool *want" : "void"
+    let all = join(["{name}_{k + 1}_" for k in 0..film.shots.count], ", ")
+    write_line("static void (*const {name}s_[{film.shots.count}])({takes}) = \{{all}};")
+    if name == "still" { write_edge("#endif") }
+  }
+}
+fn c_has_early_stills() -> bool { // lets that stand still in a shot, and a setting needs one
+  for shot in c_shots { for s in shot.steps { if s.still && !s.late { return true } } }
+  return false
+}
+fn c_works_out_once() -> bool = c_starts.count > 0 || c_has_steps("still") || c_has_early_stills()
+fn c_is_step_of(s: CStep, name: text) -> bool =
+  name == "scene" ? !s.late : s.late && s.still == (name == "still")
+fn c_has_steps(name: text) -> bool {                   // in any shot
+  for shot in c_shots { for s in shot.steps { if c_is_step_of(s, name) { return true } } }
+  return false
+}
+fn write_steps(k: int, name: text) {
+  let takes = c_goes_far && name != "still" ? "UNUSED_ const bool *want" : "void"
+  c_shot = k; c_made_up = 0
+  write_open("static void {name}_{k + 1}_({takes}) \{ // {c_quoted(words[nodes[film.shots[k].node].word])}")
+  for s, i in c_shots[k].steps { if c_is_step_of(s, name) { write_step(k, i, s) } }
+  write_close()
+  c_token = 0
+  write_line("")
+}
+fn write_step(k, i: int, s: CStep) {
+  let once = c_goes_far ? "if (new_shot_ && !want) \{" : "if (new_shot_) \{"
+  let when = s.still ? (s.late ? "" : once) : c_goes_far ? "if (!want || want[{i}]) \{" : ""
+  if s.setting >= 0 {
+    c_token = nodes[film.shots[k].settings[s.setting].value].token
+  } else {
+    c_token = nodes[decls[s.decl].node].token
+  }
+  let is_early_still = s.still && !s.late
+  if is_early_still { write_edge("#if ONDA_ONCE != 1") }
+  if is_asked() && s.setting < 0 { write_line("slow_({c_quoted(name_of(decls[s.decl].word))});") }
+  if when != "" { write_open(when) }
+  if s.setting >= 0 { write_setting(film.shots[k].settings[s.setting]) }
+  else {
+    if is_early_still { write_line("const bool was_quiet_ = quiet_;"); write_line("quiet_ = false;") }
+    write_into(c_use_value(s.decl), decls[s.decl].type, c_kept(nodes[decls[s.decl].node].b))
+    if is_early_still { write_line("quiet_ = was_quiet_;") }
+  }
+  if when != "" { write_close() }
+  if is_early_still { write_edge("#endif") }
+}
+let c_may_be_wrong = [Word.camera, .sun, .inside_light, .rings]  // onda-film.h looks at these
+fn write_setting(s: Setting) {
+  c_scope = s.reads
+  let t = s.dial > 0 ? decls[s.dial].type : locals[s.local].type; let value = c_kept(s.value)
+  if s.dial > 0 && decls[s.dial].own {
+    let word = decls[s.dial].word; let where = as_word(word) in c_may_be_wrong ? ", {c_where(s.value)}" : ""
+    write_line("set_{words[word]}_({value}{where});")
+    return
+  }
+  write_into(s.dial > 0 ? c_dial(s.dial).text : c_let_of_settings(s.local, s.scope), t, value)
+}
+fn write_into(place: text, t: int, value: text) {
+  if c_owns(t) { c_want_of_list("INTO_({c_type(t)})") }
+  write_line(c_owns(t) ? "into_{c_type(t)}_(&{place}, {value});" : "{place} = {value};")
+}
+
+// ---- world and scenery: those of the shot and its moods, then the film's ----
+fn write_drawings(sign: Word, name: text, of_film: int) {  // of_film: its node, 0 if there is none
+  var cases: [text] = []; var numbers: [int] = []
+  for s, k in film.shots {
+    var calls = ""
+    for d, i in s.drawn {
+      if nodes[d.node].sign != sign { continue }
+      c_shot = k; c_scope = d.scope
+      write_drawing("{name}{c_shots[k].names[d.scope]}", d.node)
+      calls += "{name}{c_shots[k].names[d.scope]}(); "
+    }
+    if calls != "" { cases += [calls]; numbers += [k] }
+  }
+  if of_film > 0 { write_drawing("film_{name}_", of_film) }
+  write_open("static void draw_{name}_(void) \{")
+  if cases.count > 0 {
+    write_line("switch (shot_) \{")
+    for c, i in cases { write_line("case {numbers[i]}: {c}break;") }
+    write_line("}")
+  }
+  if of_film > 0 { write_line("film_{name}_();") }
+  write_close()
+  write_line("")
+}
+fn write_drawing(name: text, n: int) {
+  c_made_up = 0; c_token = nodes[n].token
+  write_open("static void {name}(void) \{")
+  c_begin_telling(spelled_as(nodes[n].sign), n)
+  c_return = CReturn(nothing_type, owner: n)
+  c_is_end = true
+  write_statements(nodes[n].b)
+  write_close()
+  c_end_telling()
+  c_token = 0
+  write_line("")
+}

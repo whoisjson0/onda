@@ -1,0 +1,92 @@
+// runs.onda: how strokes run over one spot of a surface, and what a step along them is in the world.
+use system
+
+// aa * bb - ab * ab would do as well, but of that a long thin triangle leaves nothing but rounding.
+export fn plane_between(a, b: vec3) -> Plane {
+  let n = cross(a, b)
+  let k = 1 / (dot(n, n) + 1e-30)
+  return Plane(cross(b, n) * k, cross(n, a) * k, 0, 0, 0, 0)
+}
+export fn plane_of(t: Tri) -> Plane {
+  let a = t.p[1] - t.p[0]; let b = t.p[2] - t.p[0]
+  if film.early == 0 { return plane_between(a, b) }
+  let aa = dot(a, a); let ab = dot(a, b); let bb = dot(b, b)
+  return Plane(a, b, aa, ab, bb, aa * bb - ab * ab + 1e-12)
+}
+// Where the thing looks to at p, and where on the thing that is.
+export fn on_plane(t: Tri, s: Plane, p: vec3, var normal, local: vec3) {
+  let c = p - t.p[0]                              // by barycentric weights
+  let ca = dot(c, s.a); let cb = dot(c, s.b); var u = ca; var v = cb
+  if film.early != 0 {
+    u = (s.bb * ca - s.ab * cb) / s.d
+    v = (s.aa * cb - s.ab * ca) / s.d
+  }
+  normal = norm(t.n[0] * (1 - u - v) + (t.n[1] * u + t.n[2] * v))
+  local = t.local[0] * (1 - u - v) + (t.local[1] * u + t.local[2] * v)
+}
+// A step on the thing, as the triangle that lies there makes it in the world.
+export fn in_world(t: Tri, step: vec3) -> vec3 {
+  let a = t.local[1] - t.local[0]; let b = t.local[2] - t.local[0]; let n = cross(a, b)
+  if dot(n, n) <= 1e-12 * dot(a, a) * dot(b, b) { return step } // its local places are no places
+  let s = plane_between(a, b)
+  return (t.p[1] - t.p[0]) * dot(step, s.a) + (t.p[2] - t.p[0]) * dot(step, s.b)
+}
+// The way a flat face looks on the thing itself, however that is turned.
+export fn local_normal(t: Tri, n: vec3) -> vec3 {
+  let l = cross(t.local[1] - t.local[0], t.local[2] - t.local[0])
+  if dot(l, l) < 1e-16 { return n }
+  let g = cross(t.p[1] - t.p[0], t.p[2] - t.p[0])
+  return norm(l * (dot(g, n) < 0 ? -1 : 1))
+}
+// Does it lie otherwise in the world than in itself? An early film knows nothing of that, so there the
+// chip's compiler drops what belongs to it.
+fn is_turned(t: Tri) -> bool = film.early == 0 && (t.bits & TURNED) != 0
+
+export fn run_of(m: Material, t: Tri, flags: int, p, local, normal: vec3) -> Run {
+  var r = Run(m.along, m.across, 0, 0, m.nib, m.length); var n = normal
+  if (flags & FACES) != 0 {
+    if is_turned(t) { n = local_normal(t, n) }
+    let grain = t.bits & GRAIN_BITS
+    r.along = grain == GRAIN_X ? (1, 0, 0) : grain == GRAIN_Y ? (0, 1, 0) : path_dir(p.z)
+    if abs(dot(r.along, n)) > .7 { r.along = grain == GRAIN_PATH ? (1, 0, 0) : (0, 0, 1) }
+    r.across = norm(cross(n, r.along))
+    r.along = cross(r.across, n)
+  }
+  let q = (flags & LOCAL) != 0 ? local : p
+  r.s = dot(q, r.along)
+  r.t = dot(q, r.across)
+  return r
+}
+// Strokes on the ground follow the path on its bed. When the camera rushes, all those near it follow the
+// way it goes.
+export fn along_path(f: Frame, p: vec3, rushing: bool, var r: Run) -> bool {
+  if rushing && f.scene.follows_path == 0 {
+    let h = f.scene.way
+    r = Run(h, (h.z, 0, -h.x), dot(p, h), p.x * h.z - p.z * h.x + .7 * p.y, 11, 22)
+    return true
+  }
+  let off = p.x - path_x(p.z)
+  if !rushing && !(film.path.bed > 0 && abs(off) < film.path.bed) { return false }
+  r = Run((0, 0, 1), (1, 0, 0), p.z, off + .7 * p.y, rushing ? 11 : 9, rushing ? 22 : 5)
+  return true
+}
+
+// ---- for strokes that keep their size (LIFTS) ----
+// The steps that stay on the surface. along and across may stand out of it, as they do on the ground: there
+// one metre further on s is more than one metre of ground.
+export fn lie_down(var r: Run, n: vec3) {
+  let a = r.along + n * -dot(n, r.along); let b = r.across + n * -dot(n, r.across)
+  let aa = dot(a, a); let ab = dot(a, b); let bb = dot(b, b)
+  let least = .04 * dot(r.along, r.along) * dot(r.across, r.across) // it ends somewhere
+  let k = 1 / max(least, aa * bb - ab * ab)
+  r.along = (a * bb + b * -ab) * k
+  r.across = (b * aa + a * -ab) * k
+}
+// On the bed of the path strokes follow it.
+export fn on_bed(p: vec3, var r: Run) -> bool {
+  let off = p.x - path_x(p.z)
+  if !(film.path.bed > 0 && abs(off) < film.path.bed) { return false }
+  let d = path_dir(p.z)
+  r = Run((0, 0, 1), (1, .7, -d.x / d.z), p.z, off + .7 * p.y, 9, 5)
+  return true
+}

@@ -1,0 +1,209 @@
+// mist: banks of it that lie in the hollows and over water; trees and roofs stand out of them.
+//   shot "Morning" 8s { use misty(20) ... }      or       world { mist(20) }
+// It is made of veils: pale strokes of the engine, each with little colour, one behind the other. A line is mixed with
+// what is behind it and hidden by what is before it. So a tree pales from below, a ridge pales more than the one before
+// it, and nothing is cut in a hard line. Who looks down on it sees a floor under them: a slow sea with long swells.
+
+use wind
+
+struct Bank {
+  level, deep, thick, gone: float
+  run_x, run_z, rolled: float                         // how far it has gone with the wind, and that towards us or away
+  clock: float; seed: int; lamp: vec4
+}
+
+// mist that fills the land up to `level`, a height as `height` gives it
+//   deep: metres from its thin upper edge down to where it is thick; thick: 0 to 1; gone: 0 to 1, the sun takes it away
+//   lamp: a light in it: its place, and how many metres it reaches
+export thing mist(level: float, deep: float = 12, thick: float = .8, gone: float = 0, seed: int = 0,
+    wind: vec3 = wind, lamp: vec4 = (0, 0, 0, 0), pace: float = 1) {
+  if thick <= 0 || gone >= 1 || deep <= 0 { return }
+  // it is slower than the wind above it
+  let run = wind_blown((plan.mid.x, level, plan.mid.z), -shot.start, wind) * (.8 * pace)
+  let steady = kept(wind); let rolled = hypot(run.x, run.z) * (steady.x * across.x + steady.z * across.y < 0 ? -1 : 1)
+  let k = clamp(gone, 0, 1); let clock = (shot.start + t) * pace
+  let b = Bank(level - 1.8 * k * deep, deep, thick, k, run.x, run.z, rolled, clock, seed, lamp)
+  sea_of(b); veils(b)
+}
+// the swells keep one direction for the whole shot, also in gusts
+fn kept(own: vec3) -> vec3 = len(own - wind) < 1e-6 ? wind_most : own
+// where it is thick and where thin, 0 to 1. The sun makes the thin places larger
+fn bank_at(b: Bank, x, z: float) -> float =
+  smooth(.12 + .6 * b.gone, .60 + .4 * b.gone,
+    noise((x - 3 * b.run_x) / (5 * b.deep) + 900, (z - 3 * b.run_z) / (5 * b.deep) + 900, 806 + b.seed))
+
+// ---- the veils: strokes in the cells of a net that the wind carries. Each net is wider than the last
+thing veils(b: Bank) {
+  // who stands in it sees many fine ones before the trees; from above the floor does most of it
+  let within = plan.mid.y < b.level + 14; let each = within ? 9 : 5; var cell = max(1.1 * b.deep, 9)
+  for net in 0..4 {
+    if net == 0 && !within { cell *= 2.6; continue }
+    let run = (b.run_x, b.run_z) * pow(1.5, net)      // the farther, the quicker: the eye is to see it go
+    let ci = int(floor((cam.o.x - run.x) / cell)); let cj = int(floor((cam.o.z - run.y) / cell))
+    for i in ci - 6..=ci + 6 {
+      for j in cj - 6..=cj + 6 {
+        let key = hash(i, j, 810 + net + 8 * b.seed) & 65535
+        for n in 0..each { veil(b, run, i, j, cell, net, key, 811 + 9 * n, 2.7 / each) }
+      }
+    }
+    cell *= 2.6
+  }
+}
+thing veil(b: Bank, run: vec2, i, j: int, cell: float, net, key, own: int, share: float) {
+  let x = (i + rnd(key, 2, own)) * cell + run.x; let z = (j + rnd(key, 3, own)) * cell + run.y
+  let d = hypot(x - cam.o.x, z - cam.o.z); let near = max(cell * (net == 0 ? 1.2 : 1.8), 14)
+  let k = smooth(near, near * 1.8, d) * smooth(6 * cell, 4 * cell, d); if k < .03 { return }
+  if !seen((x, b.level, z), 1.5 * cell + 2 * b.deep) { return }
+  let foot = height(x, z); let filled = smooth(-.5, .4, (b.level - foot) / b.deep); if filled <= 0 { return }
+  // 0 at the ground, where it is thickest, 1 at its top. Far off it rises higher
+  let h = pow(rnd(key, 4, own), 1.6); let far = smooth(3, 30, d / b.deep)
+  let top = max(b.level + b.deep * (.5 * bank_at(b, x, z) - .2 + 1.4 * far), foot + .3 * b.deep)
+  var y = mix(max(foot, b.level - 3 * b.deep), top, h) + .05 * b.deep * h * sin(.3 * b.clock + key % 7)
+  let px = d / cam.zoom * cam.cy / 540                // metres of 1/1080 of the picture there
+  let most = share > .4 ? 46 : 62                     // none higher than that in the picture
+  let wide = min(cell * (.14 + .22 * rnd(key, 5, own)), most * px)
+  y += .4 * wide
+  // from high up nobody sees what lies under the floor
+  if y + .5 * wide < b.level - .6 * b.deep && b.thick >= .7 && b.gone <= 0 && cam.o.y > b.level + 24 { return }
+  let long = min(cell * (.7 + .8 * rnd(key, 6, own)), 5 * most * px)
+  let a = min(b.thick * share * k * filled * mix(1.6, .35, h) * (.3 + .7 * bank_at(b, x, z)), .5)
+  let p = (x, y, z); if a < .008 || !seen(p, long) { return }
+  let side = norm((cam.o.z - z, 0, x - cam.o.x)) * long + (0, .05 * wide * (rnd(key, 7, own) - .5), 0)
+  let c = lamp_on(veil_colour(h), p, b.lamp)          // two, one longer than the other: its ends run out to nothing
+  line(p - side, p + side, .7 * wide, c, Pen(fade: 1 - .5 * a, taper: true, min: .5))
+  line(p - side * .6, p + side * .5, wide, c, Pen(fade: 1 - .6 * a, taper: true, min: .5))
+}
+
+// mist that pours over an edge, from one place of it to the other, and is gone when it has fallen `drop` metres
+//   size: how thick it goes over; to the side to which the land falls, or else to `out`
+export thing mist_fall(from, to: vec3, drop: float = 40, size: float = 6, thick: float = .8, seed: int = 0,
+    out: vec3 = (0, 0, 0), pace: float = 1) {
+  let long = len(to - from); let across = norm(cross(to - from, (0, 1, 0))); let m = (from + to) * .5
+  let falls = height(m.x + 9 * across.x, m.z + 9 * across.z) < height(m.x - 9 * across.x, m.z - 9 * across.z)
+  let way = len(out) > 0 ? norm((out.x, 0, out.z)) : falls ? across : across * -1
+  if thick <= 0 || !seen(m, .5 * long + drop) { return }
+  let life = 2.2 * sqrt(drop) / max(pace, .01); let count = int(clamp(50 * long / size, 60, 900))
+  for i in 0..count {
+    let turn = (shot.start + t) / life + i * .618; let n = int(floor(turn)); let k = turn - n
+    let u = rnd(i, n, 841 + seed); let tongue = noise(u * long / (3 * size) + 60, turn * .5 - .6 * k + 60, 843 + seed)
+    let a = thick * .40 * smooth(0, .15, k) * smooth(1, .45, k) * smooth(.28, .62, tongue); if a < .02 { continue }
+    // first level, then it bends and falls, and gets broader
+    let far = drop * (.75 * k - .15); let q = mix(from, to, u) + way * far
+    let down = q.y - drop * smooth(.1, 1, k) * k; let r = size * (.35 + 1.0 * k)
+    let y = max(down, height(q.x, q.z)) + r * (.1 + .5 * rnd(i, n, 842 + seed)); let p = (q.x, y, q.z)
+    let side = norm((cam.o.z - p.z, 0, p.x - cam.o.x)) * (r * (1.0 + rnd(i, n, 844 + seed)))
+    line(p - side, p + side, .6 * r, veil_colour(1 - k), Pen(fade: 1 - min(a, .6), taper: true, min: .5))
+  }
+}
+
+// ---- its floor, for who looks down on it
+// where the camera looks in the middle of the shot
+let looks = cam.ahead at .5 * shot.length
+let across = (looks.x, looks.z) / max(hypot(looks.x, looks.z), .01)
+// long low swells that lie across the view and go with the wind: each by a third to a half of its length in eight
+// seconds, whatever its size. So the eye sees them go from near and from far. About -1 to 1
+//   step: metres between two places that ask, so that far away only the large ones are left
+fn swell(b: Bank, x, z, step: float) -> float {
+  let u = x * across.x + z * across.y; let v = x * across.y - z * across.x
+  var sum = 0.0; var size = 30.0; var high = .9
+  for k in 0..5 {
+    let there = smooth(.40, .20, step / size)
+    if there > 0 {
+      let n = noise(u / size - (.055 - .005 * k) * b.rolled + 900, v / (3.6 * size) + .02 * b.rolled + 900 + 17 * k,
+        801 + b.seed + 3 * k)
+      sum += there * high * (2 * n - 1)
+    }
+    size *= 1.9; high *= .75
+  }
+  return sum
+}
+thing sea_of(b: Bank) {
+  let level = b.level - .55 * b.deep; let above = smooth(8, 24, cam.o.y - level); if above <= 0 { return }
+  let o = plan.mid; let columns = 112; let rows = 52; var ps: [vec3] = []; var ms: [vec3] = []
+  let sunny = norm((sun.x, 0, sun.z)); let high = .36 * b.deep
+  for r in 0..rows + 1 {                              // rings round the camera's place, each wider than the last
+    let d = 3 * pow(1500.0, r / float(rows)); let step = .12 * d; let e = max(step, 12)
+    for c in 0..columns + 1 {
+      let a = 360° * (c % columns) / columns; let x = o.x + cos(a) * d; let z = o.z + sin(a) * d
+      if !seen((x, level, z), 3 * step + b.deep) { ps += [(x, level, z)]; ms += [(0, -1, 0)]; continue }
+      let here = swell(b, x, z, step); let land = height(x, z)
+      let slope = here - swell(b, x + sunny.x * e, z + sunny.z * e, step)
+      // at the shore it creeps up the hollows in tongues, and slides back
+      let tongue = noise((x - b.run_x) / (2.2 * b.deep) + 900, (z - b.run_z) / (2.2 * b.deep) + 900, 807 + b.seed)
+      let creeps = level + b.deep * (smooth(.40, .80, tongue) + .30 * sin(.75 * b.clock + .021 * x + .017 * z))
+      let heap = smooth(.45, 1, bank_at(b, x, z))         // it rises where it is thick, and washes over a tree top
+      let y = max(level + high * here + .8 * b.deep * heap, min(land + .40 * b.deep, creeps))
+      ps += [(x, y, z)]; ms += [(1.0 * here + 2.4 * slope + .3 * heap, (y - land) / b.deep, bank_at(b, x, z))]
+    }
+  }
+  // Well inside it is a solid thing that hides the land, and quick to draw; only its shore is a veil
+  let there = min(.3 + b.thick, 1) * above * (1 - b.gone); let up = (0, 1, 0)
+  let solid = Deep(b.rolled, b.lamp, id: 8 * b.seed)
+  let shore = Floor(b.deep, there, b.run_x, b.run_z, b.rolled, b.lamp, id: 8 * b.seed)
+  let row = columns + 1
+  for r in 0..rows {
+    for c in 0..columns {
+      let i0 = r * row + c; let i1 = i0 + 1; let i2 = i0 + row; let i3 = i2 + 1
+      let least = min(min(ms[i0].y, ms[i1].y), min(ms[i2].y, ms[i3].y))
+      let most = max(max(ms[i0].y, ms[i1].y), max(ms[i2].y, ms[i3].y))
+      if most < -.10 { continue }                     // under the land, or outside the picture
+      let near = min(min(len(ps[i0] - cam.o), len(ps[i1] - cam.o)), min(len(ps[i2] - cam.o), len(ps[i3] - cam.o)))
+      let part = there >= 1 && least > .47 && near > 24 ? solid : shore
+      tri(ps[i0], ps[i1], ps[i2], up, up, up, ms[i0], ms[i1], ms[i2], part)
+      tri(ps[i1], ps[i3], ps[i2], up, up, up, ms[i1], ms[i3], ms[i2], part)
+    }
+  }
+}
+
+// ---- colours: from the light of the shot
+fn bright(c: colour) -> float = .3 * c.r + .6 * c.g + .1 * c.b
+let day = smooth(.22, .60, bright(sky[1]))            // 0 at night: then it is as blue and as dark as its sky
+let mist_lit = mix(mix(sky[0], sky[1], .5) * 1.12, mix(haze, mix(rgb(1, 1, 1), sun_colour, .6), .68), day)
+let mist_half = mix(mix(sky[1], sky[2], .5), mix(haze, sky[2], .45), day)
+let mist_shade = mix(sky[3], mix(mix(sky[3], under, .28), haze, .38), day)
+// the sun is low: the sky's rose shines into it from below
+let evening = smooth(.32, .14, norm(sun).y) * smooth(-.12, 0, norm(sun).y)
+fn veil_colour(h: float) -> colour {
+  let c = h > .5 ? mix(mist_lit, mist_half, .2) : h > .2 ? mix(mist_lit, mist_half, .5) : mix(mist_lit, mist_half, .8)
+  return mix(c, mix(sky[0], sky[1], .5), evening * (h > .5 ? .35 : h > .2 ? .5 : .65))
+}
+fn lamp_on(c: colour, p: vec3, lamp: vec4) -> colour {
+  if lamp.w <= 0 { return c }
+  let k = 1 - len(p - (lamp.x, lamp.y, lamp.z)) / lamp.w
+  return mix(c, rgb(1, .74, .40), k > .66 ? .85 : k > .33 ? .55 : k > 0 ? .25 : 0)
+}
+
+// Misty weather, all of it: the distance pales too, ridge behind ridge. use misty(20) in a shot
+export mood misty(level: float, deep: float = 12, thick: float = .8, gone: float = 0, lamp: vec4 = (0, 0, 0, 0)) {
+  let k = thick * (1 - gone)
+  fog = Haze(near: mix(200, 30, k), far: mix(6000, 1900, k), most: mix(.7, .92, k))
+  world { mist(level, deep: deep, thick: thick, gone: gone, lamp: lamp) }
+}
+
+material Deep (rolled: float, lamp: vec4) {
+  traits = [.noedge, .nocrease, .even]; nib = 15; length = 8; gap = 0; haze = .8
+  flow = Course(s: spot.p.x * across.y - spot.p.z * across.x,           // along the swells, and quicker than they
+    t: spot.p.x * across.x + spot.p.z * across.y - 3.2 * rolled, seed: spot.id & 63)
+  paint = lamp_on(floor_colour(), spot.p, lamp)
+}
+material Floor (deep, there, run_x, run_z, rolled: float, lamp: vec4) {
+  traits = [.through, .noedge, .nocrease, .even]; nib = 15; length = 8; gap = 0; haze = .8
+  flow = Course(s: spot.p.x * across.y - spot.p.z * across.x,           // along the swells, and quicker than they
+    t: spot.p.x * across.x + spot.p.z * across.y - 3.2 * rolled, seed: spot.id & 63)
+  paint = lamp_on(floor_colour(), spot.p, lamp); fade = floor_fade(deep, there, run_x, run_z)
+}
+fn floor_colour() -> colour {                         // its sunny sides warm, its troughs blue, with soft borders
+  let l = spot.local.x + .24 * spot.luck + .08
+  let c = l > .38 ? mist_lit : l > .16 ? mix(mist_lit, mist_half, .5) : l > -.08 ? mist_half
+    : l > -.34 ? mix(mist_half, mist_shade, .5) : mist_shade
+  return mix(c, mix(sky[0], sky[1], .4), evening * (l > .16 ? .6 : l > -.08 ? .35 : .1))
+}
+// it thins out where it meets the land; there: how much of it there is, 0 to 1. Less of it is banks, not a sieve
+fn floor_fade(deep, there, run_x, run_z: float) -> float {
+  if spot.local.y < -.10 { return 1 }
+  let u = (spot.p.x - run_x) / deep; let v = (spot.p.z - run_z) / deep
+  let torn = noise(u * .8 + 900, v * .8 + 900, 821)
+  let banks = there >= 1 ? 0 : noise(u * .16 + 900, v * .16 + 900, 822) + .2 * torn
+  return 1 - smooth(.05, .32, spot.local.y + .25 * (torn - .5)) * smooth(10, 22, spot.dist)
+    * smooth(-.05, .05, 1.35 * there - .1 - banks)
+}

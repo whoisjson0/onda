@@ -1,0 +1,78 @@
+// The mouths of the tunnel, and the tunnel from inside. Places in it are (to the side, above the rails).
+fn in_tunnel(z: float, p: vec2) -> vec3 = track(z, p.x, p.y)
+
+// ---- a mouth ----
+fn ring_point(a, r: float) -> vec2 = (cos(a) * r, max(-1, 2.2 + sin(a) * r))           // not below the rails
+fn to_rectangle(a: float) -> float =              // how far out the front wall reaches in this direction
+  17 / max(abs(cos(a)), abs(sin(a)) * 1.45)
+
+thing tunnel_mouth(z: float, dir, id: int) {      // dir: which way it goes in, along z
+  let sides = 16; let r = 5.6; let wall = z - dir * 5; let front = z - dir * 8.5
+  let facing = path_dir(z) * -dir
+  let along = Concrete(grain: .path, id: id)
+  let flat = Concrete(grain: .x, id: id)
+  let upright = Concrete(grain: .y, id: id)
+  for i in 0..sides {
+    let a = -.45 + i * (3.1416 + .9) / sides; let b = -.45 + (i + 1) * (3.1416 + .9) / sides
+    let p = ring_point(a, r); let q = ring_point(b, r)
+    let p2 = ring_point(a, r + 1.5); let q2 = ring_point(b, r + 1.5)
+    let out = norm((cos((a + b) / 2), sin((a + b) / 2), 0))
+    quad(in_tunnel(front, p), in_tunnel(front, q), in_tunnel(front, q2), in_tunnel(front, p2), facing, flat)
+    quad(in_tunnel(front, p2), in_tunnel(front, q2), in_tunnel(z + dir * 8, q2), in_tunnel(z + dir * 8, p2),
+      out, along)
+    for s in 0..4 {                               // the first metres inside, soon dark
+      let za = front + dir * s * 13; let zb = za + dir * 13
+      quad(in_tunnel(za, p), in_tunnel(zb, p), in_tunnel(zb, q), in_tunnel(za, q), out * -1,
+        s > 0 ? Dark(grain: .path, id: id) : Lining(grain: .path, id: id))
+    }
+    quad(in_tunnel(wall, ring_point(a, r + .4)), in_tunnel(wall, ring_point(b, r + .4)),
+      in_tunnel(wall, ring_point(b, to_rectangle(b))), in_tunnel(wall, ring_point(a, to_rectangle(a))),
+      facing, upright)
+  }
+  track_box(wall, 0, 14.4, (18, .8, 1.4), flat)
+}
+thing tunnel_mouths() {
+  if seen(track(tunnel.from, 0, 4), 40) {
+    tunnel_mouth(tunnel.from, 1, 700)
+    track_box(tunnel.from + 4, 0, 13.6, (17, .5, 9.5), Concrete(grain: .x, id: 700))
+  }
+  if seen(track(tunnel.to, 0, 4), 40) {
+    tunnel_mouth(tunnel.to, -1, 701)
+    track_box(tunnel.to - 4, 0, 13.6, (17, .5, 9.5), Concrete(grain: .x, id: 701))
+  }
+  if seen(track(cut_mouth, 0, 4), 40) {
+    tunnel_mouth(cut_mouth, -1, 702)
+    for side in [-1, 1] {
+      track_box(cut_mouth + 4, side * 12.4, 5.5, (5.4, 8.4, 8.6), Concrete(grain: .y, id: 702))
+    }
+  }
+}
+thing dark_of_the_tunnel() {                      // its first stretch as a dark box, seen from outside
+  let part = Dark(grain: .path, id: 905, traits: [.rides, .casts])
+  let end = tunnel.from + 94
+  for z in tunnel.from + 6..=end by 8 {
+    track_box(z, -6.4, 3, (.4, 6, 4.2), part)
+    track_box(z, 6.4, 3, (.4, 6, 4.2), part)
+    track_box(z, 0, -1.3, (6.6, .3, 4.2), part)
+  }
+  track_box(end, 0, 4, (6.6, 6, .4), Dark(grain: .x, id: 905, traits: [.rides, .casts]))
+}
+
+// ---- from inside ----
+thing tunnel_tube() {
+  let sides = 18; let r = 5.5; let here = cam.o.z
+  for z in max(tunnel.from, floor((here - 260) / 4) * 4)..min(tunnel.to, here + 900) by 4 {
+    let ring = int(z / 4)
+    for i in 0..sides {
+      let a = -.5 + i * (3.1416 + 1.0) / sides; let b = -.5 + (i + 1) * (3.1416 + 1.0) / sides
+      let p = (cos(a) * r, 2.1 + sin(a) * r); let q = (cos(b) * r, 2.1 + sin(b) * r)
+      let is_lamp = ring % 9 == 0 && i > 1 && i < sides - 2
+      quad(in_tunnel(z, p), in_tunnel(z + 4, p), in_tunnel(z + 4, q), in_tunnel(z, q),
+        norm((cos((a + b) / 2), sin((a + b) / 2), 0)) * -1,
+        is_lamp ? Lamp(grain: .path, id: ring & 4095) : Lining(grain: .path, id: ring & 4095))
+    }
+    quad(track(z, -5.6, -.5), track(z + 4, -5.6, -.5), track(z + 4, 5.6, -.5), track(z, 5.6, -.5),
+      (0, 1, 0), Dark(grain: .path, id: 800))
+  }
+  for z in floor((here - 60) / 6) * 6..here + 300 by 6 { rail_pair(z) }
+}

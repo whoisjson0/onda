@@ -1,0 +1,190 @@
+// The train and its paint. Places on it are (to the side, above the rails, metres behind the nose).
+let train_length = 204.0
+let car_length = 25.5
+let train_speed = 108.0                           // metres a second
+
+mood train_from(z: float) { train_is_there = true; train_start = z; nose = z + train_speed * t }
+
+// ---- where a point of the train is ----
+struct Jolt { side, up, roll: float = 0 }
+fn jolt_at(along: float) -> Jolt {                // while the track heaves, each car is thrown about alone
+  if heave <= 0 { return Jolt() }
+  let car = floor(along / car_length); let a = heave_time * 7.5 + car * 1.9; let hop = max(0, sin(a))
+  return Jolt(heave * .55 * sin(a * .63 + car), heave * .85 * hop * hop, heave * .17 * sin(a * .8 + car * .7))
+}
+fn on_train(along, side, up: float) -> vec3 {
+  let z = nose - along; let jolt = jolt_at(along)
+  let c = cos(jolt.roll); let s = sin(jolt.roll)
+  let x = side * c - up * s + jolt.side
+  let y = side * s + up * c + jolt.up + 1.5 * abs(s)
+  let ahead = path_dir(z); let right = right_of(ahead); let upright = cross(ahead, right)
+  let lean = -(path_x(z + 30) + path_x(z - 30) - 2 * path_x(z)) / 900 * 9              // into the curves
+  return track(z, 0, 0) + ((right * cos(lean) + upright * sin(lean)) * x
+    + (upright * cos(lean) - right * sin(lean)) * y)
+}
+
+// ---- its body: a skin over hoops ----
+let nose_length = 13.5                            // from there on it has its full size
+let around = 26                                   // points of a hoop
+fn from_end(along: float) -> float = min(along, train_length - along)
+
+let hoops_at = {
+  let at_the_nose = [nose_length * pow(i / 20.0, 1.5) for i in 0..=20]                 // close together
+  var all = at_the_nose; var z = 18.0
+  while z < train_length - 15 { all += [z]; z += 4.2 }
+  for along in reversed(at_the_nose) { all += [train_length - along] }
+  return all
+}
+let hoops = [hoop(along) for along in hoops_at]
+fn hoop(along: float) -> [vec3] {
+  let u = clamp(from_end(along) / nose_length, 0, 1)
+  let half_width = 1.68 * pow(max(1 - pow(1 - u, 2.5), 0), .60) + .05
+  let top = .98 + 3.0 * pow(sin(u * 1.5708), 1.42); let bottom = .40 + .38 * (1 - u) * (1 - u)
+  let middle = bottom + .40 * (top - bottom)
+  var points: [vec3] = []
+  for i in 0..=around {
+    let a = i * 6.2832 / around; let c = cos(a); let s = sin(a)
+    let y = s > 0 ? middle + (top - middle) * pow(s, .80) : middle - (middle - bottom) * pow(-s, .55)
+    points += [(half_width * (c < 0 ? -1 : 1) * pow(abs(c), .62), y, along)]
+  }
+  return points
+}
+
+thing body() {
+  let last = hoops.count - 1; let part = Train(grain: .path, id: 900)
+  let skin = [[on_train(p.z, p.x, p.y) for p in points] for points in hoops]
+  var facing: [[vec3]] = []
+  for points, s in skin {
+    let before = skin[max(s - 1, 0)]; let behind = skin[min(s + 1, last)]
+    var row: [vec3] = []
+    for p, i in points {
+      let n = norm(cross(points[i < around ? i + 1 : 1] - points[i > 0 ? i - 1 : around - 1],
+        behind[i] - before[i]))
+      let core = on_train(hoops_at[s], 0, hoops[s][i].y * .5 + .9)
+      row += [dot(n, p - core) < 0 ? n * -1 : n]
+    }
+    facing += [row]
+  }
+  for s in 0..last {
+    let p = skin[s]; let q = skin[s + 1]; let n = facing[s]; let m = facing[s + 1]
+    let own = hoops[s]; let own_q = hoops[s + 1]
+    for i in 0..around {
+      let k = i + 1
+      tri(p[i], p[k], q[k], n[i], n[k], m[k], own[i], own[k], own_q[k], part)
+      tri(p[i], q[k], q[i], n[i], m[k], m[i], own[i], own_q[k], own_q[i], part)
+    }
+  }
+}
+
+// ---- what is under and on it ----
+thing wheel(z: float, side: int, jolt: Jolt) {
+  let r = .46; let spokes = 16
+  let o = track(z, jolt.side + side * .98, .46 + jolt.up + side * jolt.roll); let ahead = path_dir(z)
+  let up = (0, 1, 0); let axle = norm(cross(up, ahead)); let face = o + axle * (side * .14)
+  let turn = -z / r
+  for i in 0..spokes {
+    let a = i * 6.2832 / spokes + turn; let b = a + 6.2832 / spokes
+    let p = ahead * (r * cos(a)) + up * (r * sin(a)); let q = ahead * (r * cos(b)) + up * (r * sin(b))
+    let part = i % 8 < 2 ? Dark(grain: .y, id: 912, traits: [.rides, .casts])
+      : Wheel(grain: .y, id: 912, traits: [.rides, .casts])
+    let out = axle * side
+    tri(face, face + p, face + q, out, out, out, p, p, q, part)
+    quad(face + p, face + q, o + q, o + p, norm(p + q),
+      Wheel(grain: .path, id: 913, traits: [.rides, .casts]))
+  }
+}
+thing bogie(along: float) {
+  let centre = on_train(along, 0, .5)
+  if len(centre - cam.o) > 130 || !seen(centre, 6) { return }
+  let jolt = jolt_at(along); let z = nose - along
+  track_box(z, jolt.side, .62 + jolt.up, (1.15, .2, 1.9),
+    Dark(grain: .path, id: 910, traits: [.rides, .casts]))
+  for side in [-1, 1] {
+    track_box(z, jolt.side + side * 1.25, .62 + jolt.up + side * jolt.roll, (.09, .13, 1.75),
+      Dark(grain: .path, id: 911, traits: [.rides, .casts]))
+    for end in [-1, 1] { wheel(z + end * 1.25, side, jolt) }
+  }
+}
+thing pantograph(along: float) {
+  let pen = Pen(min: 1.2); let knee = on_train(along + 1.6, 0, 4.8)
+  line(on_train(along, 0, 3.95), knee, .12, steel.half, pen)
+  line(knee, on_train(along + .2, 0, 5.55), .12, steel.half, pen)
+  line(on_train(along + .2, -.9, 5.55), on_train(along + .2, .9, 5.55), .1, steel.half, pen)
+}
+thing train() {
+  body()
+  for car in 0..8 {
+    bogie(car > 0 ? car * car_length + 4.5 : 8)
+    bogie(car < 7 ? car * car_length + 21 : train_length - 8)
+  }
+  pantograph(2 * car_length + 5)
+  pantograph(5 * car_length + 5)
+}
+
+// ---- its paint. Later coats cover earlier ones ----
+struct Coat { c: colour; shines: bool = false }
+let blue = rgb(.10, .24, .88)
+let red = rgb(1, .24, .08)
+let white = rgb(.96, .97, 1)
+let glass = rgb(.07, .08, .26)
+
+fn train_coat() -> Coat {
+  let l = spot.local; let n = spot.n
+  let q = from_end(l.z); let off = abs(l.x); let in_car = l.z % car_length
+  let is_nose = q < nose_length
+  var coat = Coat(white)
+
+  if l.y > 3.42 && !is_nose { coat.c = blue }
+  if is_nose && n.y > .12 && off < .30 + .088 * q && l.y > 1.35 { coat.c = blue }
+  if l.y < .92 { coat.c = rgb(.20, .19, .40) }
+
+  // the red band drops and widens towards the nose
+  let k = clamp((12.8 - q) / 8, 0, 1)
+  let band = 1.62 - .50 * k; let half = .17 + .30 * k * (1 - k) * 2.2
+  if q > 4.6 && abs(l.y - band) < half && n.y < .75 {
+    coat.c = k > 0 ? mix(red, rgb(.98, .08, .36), k) : red
+  }
+  if q > 12 && l.y > 1.33 && l.y < 1.40 { coat.c = rgb(.80, 1, .16) }
+
+  if q > 13.3 - (l.y - 1.95) * 2.4 && l.y > 1.98 && l.y < 2.86 {
+    let is_glass = l.y > 2.10 && l.y < 2.74; let in_window = l.z % 2.05
+    coat.c = glass
+    if windows_run { coat = running_windows(l, is_glass) }
+    else if is_glass && in_car > 4 && in_car < 21.8 && in_window > .42 && in_window < 1.75 {
+      coat = window(l)
+    }
+  }
+  if !windows_run && !is_nose {
+    let at_door = in_car > 1.9 && in_car < 3.1 || in_car > 22.6 && in_car < 23.8
+    if at_door && l.y > .95 && l.y < 3.1 { coat.c = door(l, in_car) }
+    if in_car < .32 || in_car > 25.2 { coat.c = rgb(.14, .12, .30) }                   // between two cars
+  }
+  if is_nose && q > 5.4 && q < 9.4 && off < .40 + .10 * (q - 4) && n.y > .25 && l.y > 1.9 {
+    coat.c = l.x > .1 && l.x < .42 ? rgb(.36, .80, 1) : rgb(.06, .09, .28)             // windscreen
+  }
+  if q > 1.3 && q < 2.9 && off > .42 && l.y > 1.12 + .05 * q && l.y < 1.50 + .06 * q && n.y < .9 {
+    return Coat(l.z < train_length / 2 ? rgb(1, .98, .74) : rgb(1, .08, .14), shines: true)
+  }                                               // front lamps, tail lamps
+  return coat
+}
+// Windows seen one by one: lit at night; by day the valley slides over them
+fn window(l: vec3) -> Coat {
+  if darkness > .25 {
+    let is_lit = rnd(floor(l.z / 2.05), l.x > 0 ? 1 : 0, 77) >= .14
+    return Coat(is_lit ? rgb(1, .84, .22) : rgb(.40, .22, .52), is_lit)
+  }
+  let c = l.y > 2.50 ? rgb(.44, .74, .96) : rgb(.10, .20, .48)
+  let g = rnd(floor(l.y * 17), floor((nose - l.z) / 7.5 + l.y * 2), 88)
+  return Coat(g > .70 ? mix(c, rgb(.86, .90, 1), .62) : g < .22 ? mix(c, rgb(.05, .07, .26), .7) : c)
+}
+fn running_windows(l: vec3, is_glass: bool) -> Coat {                  // streaks of light
+  let g = rnd(floor(l.y * 26), floor(l.z / 17 + l.y * 3), 78)
+  if darkness <= .25 { return Coat(g < .3 ? rgb(.30, .60, .92) : rgb(.08, .10, .32)) }
+  if !is_glass { return Coat(rgb(.30, .16, .40), shines: true) }
+  return Coat(g < .24 ? rgb(1, .62, .20) : g > .8 ? rgb(1, .95, .62) : rgb(1, .80, .24), shines: true)
+}
+fn door(l: vec3, in_car: float) -> colour {
+  let e = in_car < 10 ? in_car - 1.9 : in_car - 22.6
+  if e < .09 || e > 1.11 || l.y > 3.0 { return rgb(.30, .30, .58) }
+  return l.y > 2.0 && l.y < 2.8 && e > .38 && e < .82 ? glass : white
+}

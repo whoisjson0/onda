@@ -1,0 +1,336 @@
+// words.onda: every word and every sign of the language, in one table.
+//
+// Whoever wants another word or sign changes its text here, in one line; reading, checking and the messages
+// follow. The compiler itself never compares texts: it asks for a Word.
+use system
+
+enum Word {
+  no_word
+  // ---- never a name
+  let_, var_, fn_, thing_, if_, else_, for_, in_, while_, return_, break_, continue_, at_, true_, false_
+  thrown
+  // ---- begin something at the top of a file; elsewhere they are names like any other
+  film, ink, look, material, dial, mood, ground, scenery, world, casters, light, over, shot, pass, use
+  enum_, struct_
+  extern_, given, export, fields
+  // ---- words inside a declaration
+  system, rest, from, to, on, chip, cores, by, stroke, leans, group, place, layer
+  // ---- signs. The operators are those with a level in the table
+  up_to_and, up_to, soft, evenly, adds, takes, multiplies, divides, keeps_rest
+  same, other, at_most, at_least, shift_left, shift_right, both, either
+  plus, minus, times, over_sign, modulo, below, above, becomes
+  open_round, close_round, open_square, close_square, open_curly, close_curly
+  comma, colon, dot, bits_or, bits_and, bits_xor, ask, semicolon, not_sign
+  // ---- units
+  seconds, milliseconds, beat, beats, bar, bars, frame, frames, degrees
+  // ---- types; int to long are functions, too
+  int, float, byte, short, long, bool, text, vec2, vec3, vec4, colour
+  ink_type, material_type, look_type, nothing, never
+  // ---- functions that are always there
+  min, max, sum, abs, clamp, mix, smooth, dot_product, cross, len, norm, div, floor, ceil, round
+  sin, cos, tan, asin, acos, atan, atan2, exp, exp2, log, log2, pow, sqrt, hypot, is_number, rgb, join
+  number, whole, pick, reversed                                        // shot.number, too
+  print, stop, none, bits, from_bits, largest, smallest, fma
+  // ---- parts of values
+  count, x, y, z, w, r, g, b, lit, half, shade, sky, sun, haze, under
+  // ---- what the compiler itself has to know of the engine; the rest it reads in engine/film.onda
+  t, cam, plan, spot, picture, camera, shadow_at, sun_colour, cloud_light, cloud_dark
+  length, start, u, e
+  tempo, rate, passes, hold, take, powder_ink, haze_range, early, inside
+  height, kind, lie, hole, path_x, path_y, bed
+  paint, glow, plain, fade, flow, along, across, traits, lifts, id, grain, width, angle, turn, roll, axis
+  rings, cams, inside_light, gap, outline, shadow_only, ragged, size
+  cells, colour_at, distance_at, seen_ever, camera_near, stroke_size
+  draw_powder, ground_normal, path_at, path_dir, turned, no_height, no_kind
+  keys, keys_2, keys_3, keys_colour, key_2, key_3, key_colour
+  part_type, trait_type, tone_type, spot_type, course_type, camera_type, lie_type, plan_type, film_fields
+  ground_fields
+}
+
+enum Sort { word, reserved, sign, unit }                               // reserved: never a name
+
+// level: how tightly an operator binds; 1 is the loosest. Those of 5 (comparisons), 6 (ranges) and 7 (glides)
+// do not chain. goes_on: a line that begins with it belongs to the one before
+struct Spelled { word: Word; text: text; sort: Sort = .word; level: int = 0; goes_on: bool = false }
+
+let spelled = [
+  Spelled(.no_word, ""),
+  Spelled(.let_, "let", .reserved),
+  Spelled(.var_, "var", .reserved),
+  Spelled(.fn_, "fn", .reserved),
+  Spelled(.thing_, "thing", .reserved),
+  Spelled(.if_, "if", .reserved),
+  Spelled(.else_, "else", .reserved),
+  Spelled(.for_, "for", .reserved),
+  Spelled(.in_, "in", .reserved, 5, true),
+  Spelled(.while_, "while", .reserved),
+  Spelled(.return_, "return", .reserved),
+  Spelled(.break_, "break", .reserved),
+  Spelled(.continue_, "continue", .reserved),
+  Spelled(.at_, "at", .reserved, 1, true),
+  Spelled(.true_, "true", .reserved),
+  Spelled(.false_, "false", .reserved),
+  Spelled(.thrown, "_", .reserved),                                    // in the place of a name: thrown away
+
+  Spelled(.film, "film"),
+  Spelled(.ink, "ink"),
+  Spelled(.look, "look"),
+  Spelled(.material, "material"),
+  Spelled(.dial, "dial"),
+  Spelled(.mood, "mood"),
+  Spelled(.ground, "ground"),
+  Spelled(.scenery, "scenery"),
+  Spelled(.world, "world"),
+  Spelled(.casters, "casters"),
+  Spelled(.light, "light"),
+  Spelled(.over, "over"),
+  Spelled(.shot, "shot"),
+  Spelled(.pass, "pass"),
+  Spelled(.use, "use"),
+  Spelled(.enum_, "enum"),
+  Spelled(.struct_, "struct"),
+  Spelled(.extern_, "extern"),
+  Spelled(.given, "given"),
+  Spelled(.export, "export"),
+  Spelled(.fields, "fields"),
+
+  Spelled(.system, "system"),
+  Spelled(.rest, "rest"),
+  Spelled(.from, "from"),
+  Spelled(.to, "to"),
+  Spelled(.on, "on"),
+  Spelled(.chip, "chip"),
+  Spelled(.cores, "cores"),
+  Spelled(.by, "by"),
+  Spelled(.stroke, "stroke"),
+  Spelled(.leans, "leans"),
+  Spelled(.group, "group"),
+  Spelled(.place, "place"),
+  Spelled(.layer, "layer"),
+
+  Spelled(.up_to_and, "..=", .sign, 6, true),
+  Spelled(.up_to, "..", .sign, 6, true),
+  Spelled(.soft, "~>", .sign, 7, true),
+  Spelled(.evenly, "->", .sign, 7, true),                              // also in the head of a function
+  Spelled(.adds, "+=", .sign),
+  Spelled(.takes, "-=", .sign),
+  Spelled(.multiplies, "*=", .sign),
+  Spelled(.divides, "/=", .sign),
+  Spelled(.keeps_rest, "%=", .sign),
+  Spelled(.same, "==", .sign, 5, true),
+  Spelled(.other, "!=", .sign, 5, true),
+  Spelled(.at_most, "<=", .sign, 5, true),
+  Spelled(.at_least, ">=", .sign, 5, true),
+  Spelled(.shift_left, "<<", .sign, 11, true),
+  Spelled(.shift_right, ">>", .sign, 11, true),
+  Spelled(.both, "&&", .sign, 4, true),
+  Spelled(.either, "||", .sign, 3, true),
+  Spelled(.plus, "+", .sign, 12, true),
+  Spelled(.minus, "-", .sign, 12, true),
+  Spelled(.times, "*", .sign, 13, true),
+  Spelled(.over_sign, "/", .sign, 13, true),
+  Spelled(.modulo, "%", .sign, 13, true),
+  Spelled(.below, "<", .sign, 5, true),
+  Spelled(.above, ">", .sign, 5, true),
+  Spelled(.becomes, "=", .sign),
+  Spelled(.open_round, "(", .sign),
+  Spelled(.close_round, ")", .sign),
+  Spelled(.open_square, "[", .sign),
+  Spelled(.close_square, "]", .sign),
+  Spelled(.open_curly, "\{", .sign),
+  Spelled(.close_curly, "}", .sign),
+  Spelled(.comma, ",", .sign),
+  Spelled(.colon, ":", .sign, 0, true),
+  Spelled(.dot, ".", .sign, 0, true),
+  Spelled(.bits_or, "|", .sign, 8, true),
+  Spelled(.bits_and, "&", .sign, 10, true),                            // also what a function may change
+  Spelled(.bits_xor, "^", .sign, 9, true),
+  Spelled(.ask, "?", .sign, 2, true),                                  // c ? a : b, and a type that may fail
+  Spelled(.semicolon, ";", .sign),
+  Spelled(.not_sign, "!", .sign),
+
+  Spelled(.seconds, "s", .unit),
+  Spelled(.milliseconds, "ms", .unit),
+  Spelled(.beat, "beat", .unit),
+  Spelled(.beats, "beats", .unit),
+  Spelled(.bar, "bar", .unit),
+  Spelled(.bars, "bars", .unit),
+  Spelled(.frame, "frame", .unit),
+  Spelled(.frames, "frames", .unit),
+  Spelled(.degrees, "°", .unit),
+
+  Spelled(.int, "int"),
+  Spelled(.float, "float"),
+  Spelled(.byte, "byte"),
+  Spelled(.short, "short"),
+  Spelled(.long, "long"),
+  Spelled(.bool, "bool"),
+  Spelled(.text, "text"),
+  Spelled(.vec2, "vec2"),
+  Spelled(.vec3, "vec3"),
+  Spelled(.vec4, "vec4"),
+  Spelled(.colour, "colour"),
+  Spelled(.ink_type, "Ink"),
+  Spelled(.material_type, "Material"),
+  Spelled(.look_type, "Look"),
+  Spelled(.nothing, "nothing"),
+  Spelled(.never, "never"),
+
+  Spelled(.min, "min"),
+  Spelled(.max, "max"),
+  Spelled(.sum, "sum"),
+  Spelled(.abs, "abs"),
+  Spelled(.clamp, "clamp"),
+  Spelled(.mix, "mix"),
+  Spelled(.smooth, "smooth"),
+  Spelled(.dot_product, "dot"),
+  Spelled(.cross, "cross"),
+  Spelled(.len, "len"),
+  Spelled(.norm, "norm"),
+  Spelled(.div, "div"),
+  Spelled(.floor, "floor"),
+  Spelled(.ceil, "ceil"),
+  Spelled(.round, "round"),
+  Spelled(.sin, "sin"),
+  Spelled(.cos, "cos"),
+  Spelled(.tan, "tan"),
+  Spelled(.asin, "asin"),
+  Spelled(.acos, "acos"),
+  Spelled(.atan, "atan"),
+  Spelled(.atan2, "atan2"),
+  Spelled(.exp, "exp"),
+  Spelled(.exp2, "exp2"),
+  Spelled(.log, "log"),
+  Spelled(.log2, "log2"),
+  Spelled(.pow, "pow"),
+  Spelled(.sqrt, "sqrt"),
+  Spelled(.hypot, "hypot"),
+  Spelled(.is_number, "is_number"),
+  Spelled(.rgb, "rgb"),
+  Spelled(.join, "join"),
+  Spelled(.number, "number"),
+  Spelled(.whole, "whole"),
+  Spelled(.pick, "pick"),
+  Spelled(.reversed, "reversed"),
+  Spelled(.print, "print"),
+  Spelled(.stop, "stop"),
+  Spelled(.none, "none"),
+  Spelled(.bits, "bits"),
+  Spelled(.from_bits, "from_bits"),
+  Spelled(.largest, "largest"),
+  Spelled(.smallest, "smallest"),
+  Spelled(.fma, "fma"),
+
+  Spelled(.count, "count"),
+  Spelled(.x, "x"),
+  Spelled(.y, "y"),
+  Spelled(.z, "z"),
+  Spelled(.w, "w"),
+  Spelled(.r, "r"),
+  Spelled(.g, "g"),
+  Spelled(.b, "b"),
+  Spelled(.lit, "lit"),
+  Spelled(.half, "half"),
+  Spelled(.shade, "shade"),
+  Spelled(.sky, "sky"),
+  Spelled(.sun, "sun"),
+  Spelled(.haze, "haze"),
+  Spelled(.under, "under"),
+
+  Spelled(.t, "t"),
+  Spelled(.cam, "cam"),
+  Spelled(.plan, "plan"),
+  Spelled(.spot, "spot"),
+  Spelled(.picture, "picture"),
+  Spelled(.camera, "camera"),
+  Spelled(.shadow_at, "shadow_at"),
+  Spelled(.sun_colour, "sun_colour"),
+  Spelled(.cloud_light, "cloud_light"),
+  Spelled(.cloud_dark, "cloud_dark"),
+  Spelled(.length, "length"),
+  Spelled(.start, "start"),
+  Spelled(.u, "u"),
+  Spelled(.e, "e"),
+  Spelled(.tempo, "tempo"),
+  Spelled(.rate, "rate"),
+  Spelled(.passes, "passes"),
+  Spelled(.hold, "hold"),
+  Spelled(.take, "take"),
+  Spelled(.powder_ink, "powder_ink"),
+  Spelled(.haze_range, "haze_range"),
+  Spelled(.early, "early"),
+  Spelled(.inside, "inside"),
+  Spelled(.height, "height"),
+  Spelled(.kind, "kind"),
+  Spelled(.lie, "lie"),
+  Spelled(.hole, "hole"),
+  Spelled(.path_x, "path_x"),
+  Spelled(.path_y, "path_y"),
+  Spelled(.bed, "bed"),
+  Spelled(.paint, "paint"),
+  Spelled(.glow, "glow"),
+  Spelled(.plain, "plain"),
+  Spelled(.fade, "fade"),
+  Spelled(.flow, "flow"),
+  Spelled(.along, "along"),
+  Spelled(.across, "across"),
+  Spelled(.traits, "traits"),
+  Spelled(.lifts, "lifts"),
+  Spelled(.id, "id"),
+  Spelled(.grain, "grain"),
+  Spelled(.width, "width"),
+  Spelled(.angle, "angle"),
+  Spelled(.turn, "turn"),
+  Spelled(.roll, "roll"),
+  Spelled(.axis, "axis"),
+  Spelled(.rings, "rings"),
+  Spelled(.cams, "cams"),
+  Spelled(.inside_light, "inside_light"),
+  Spelled(.gap, "gap"),
+  Spelled(.outline, "outline"),
+  Spelled(.shadow_only, "shadow_only"),
+  Spelled(.ragged, "ragged"),
+  Spelled(.size, "size"),
+  Spelled(.cells, "cells"),
+  Spelled(.colour_at, "colour_at"),
+  Spelled(.distance_at, "distance_at"),
+  Spelled(.seen_ever, "seen_ever"),
+  Spelled(.camera_near, "camera_near"),
+  Spelled(.stroke_size, "stroke_size"),
+  Spelled(.draw_powder, "powder"),
+  Spelled(.ground_normal, "ground_normal"),
+  Spelled(.path_at, "path_at"),
+  Spelled(.path_dir, "path_dir"),
+  Spelled(.turned, "turned"),
+  Spelled(.no_height, "no_height"),
+  Spelled(.no_kind, "no_kind"),
+  Spelled(.keys, "keys"),
+  Spelled(.keys_2, "keys_2"),
+  Spelled(.keys_3, "keys_3"),
+  Spelled(.keys_colour, "keys_colour"),
+  Spelled(.key_2, "Key2"),
+  Spelled(.key_3, "Key3"),
+  Spelled(.key_colour, "KeyColour"),
+  Spelled(.part_type, "Part"),
+  Spelled(.trait_type, "Trait"),
+  Spelled(.tone_type, "Tone"),
+  Spelled(.spot_type, "Spot"),
+  Spelled(.course_type, "Course"),
+  Spelled(.camera_type, "Camera"),
+  Spelled(.lie_type, "Lie"),
+  Spelled(.plan_type, "Plan"),
+  Spelled(.film_fields, "Film"),
+  Spelled(.ground_fields, "Ground")
+]
+// A word is known by its number: the table has the order of the names, or the compiler does not start.
+let table_is_right = {
+  for s, i in spelled {
+    if int(s.word) != i { stop("\"{s.text}\" does not stand in its place in the table") }
+  }
+  if spelled.count != int(Word.ground_fields) + 1 { stop("the table ends before the last name") }
+  return true
+}
+fn sign_of_set(sign: Word) -> Word {              // += works out +
+  return sign == .adds ? .plus : sign == .takes ? .minus : sign == .multiplies ? .times
+    : sign == .divides ? .over_sign : .modulo
+}

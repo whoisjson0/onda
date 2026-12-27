@@ -1,0 +1,25 @@
+// film.onda: for tests/layers.sh: powder behind a ball, and lines, all made by one thing or by world itself
+film "Hidden" { powder_ink = mist }
+look day {
+  sky .9 .9 .9 | .9 .9 .9 | .9 .9 .9 | .9 .9 .9 | .9 .9 .9 | .9 .9 .9 | .9 .9 .9
+  sun 1 1 1; haze 1 1 1; under 1 1 1
+  grass .2 .8 .2 | .2 .6 .2 | .1 .2 .3
+  clay .9 .4 .3 | .6 .3 .3 | .3 .2 .4
+  mist .8 .8 .9 | .7 .7 .8 | .5 .5 .7
+}
+ink grass, clay, mist
+material Ground 1 { ink = grass }
+material Clay 2 { ink = clay; traits = [.soft] }
+ground { fn height(x, z: float) -> float = 0 }
+
+thing ball(p: vec3) { lump(p, 2.5, Clay(id: 1), around: 24, down: 16) }
+thing puffs() { for i in 0..6 { powder((-1.5 + .6 * i, 4 + .4 * i, 5), 1.2, .9, i) } }
+thing strings() { for i in 0..5 { line((-5, 3 + i, -3), (5, 3 + i, -3), .1, clay.shade) } }
+thing all() {
+  ball((0, 5, 0))
+  puffs()
+  strings()
+  ball((10, 5, 12))
+}
+world { all() }
+shot "One" 3s { sun = (-.5, .9, -.35); camera = Camera(from: (0, 5, -20), to: (0, 5, 0), angle: 40°) }

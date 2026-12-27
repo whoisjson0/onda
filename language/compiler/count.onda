@@ -1,0 +1,213 @@
+// count.onda: a + b and the functions that are always there, for values that are worked out while a film is
+// checked.
+use system
+
+fn work_two(n: int) -> Value {
+  let sign = nodes[n].sign; let a = nodes[n].a; let b = nodes[n].b
+  if sign == .both { return a_bool(is_yes(worked_out(a)) && is_yes(worked_out(b))) }
+  if sign == .either { return a_bool(is_yes(worked_out(a)) || is_yes(worked_out(b))) }
+  if sign == .in_ { return a_bool(is_in(worked_out(a), b)) }
+  let x = worked_out(a); let y = worked_out(b)
+  if !goes_on() { return Value() }
+  if sign == .same { return a_bool(same_value(x, y)) }
+  if sign == .other { return a_bool(!same_value(x, y)) }
+  if sign in [.below, .above, .at_most, .at_least] { return a_bool(is_ordered(sign, x, y)) }
+  return together(n, sign, x, y, nodes[n].type)
+}
+fn is_in(x: Value, b: int) -> bool {              // x in a list, a range, a table or traits
+  if nodes[b].kind != .range {
+    let all = worked_out(b)
+    if all.type == traits_type { return (all.whole >> int(x.whole) & 1) == 1 }
+    for v in form_of(all.type) == .table ? all.keys : all.parts { if same_value(v, x) { return true } }
+    return false
+  }
+  let from = worked_out(nodes[b].a).whole; let to = worked_out(nodes[b].b).whole
+  let and_to = nodes[b].sign == .up_to_and
+  if x.type == float_type { return x.x >= int(from) && (and_to ? x.x <= int(to) : x.x < int(to)) }
+  return x.whole >= from && (and_to ? x.whole <= to : x.whole < to)
+}
+fn number_of(n: int) -> Value {                   // of a .number
+  return nodes[n].type == float_type ? a_float(number_value(n))
+    : a_number(nodes[n].type, whole_from(words[nodes[n].word]))
+}
+fn is_ordered(sign: Word, x, y: Value) -> bool {
+  if x.type == float_type {
+    return sign == .below ? x.x < y.x : sign == .above ? x.x > y.x
+      : sign == .at_most ? x.x <= y.x : x.x >= y.x
+  }
+  return sign == .below ? x.whole < y.whole : sign == .above ? x.whole > y.whole
+    : sign == .at_most ? x.whole <= y.whole : x.whole >= y.whole
+}
+fn together(n: int, sign: Word, x, y: Value, t: int) -> Value {        // t: the type that comes out
+  let f = form_of(t)
+  if f == .fraction {
+    return a_float(two_floats(sign, x.type == float_type ? x.x : float(x.whole),
+      y.type == float_type ? y.x : float(y.whole)))
+  }
+  if f == .vector || f == .colour { return part_by_part(sign, x, y, t) }
+  if f == .list { spend_on(x); spend_on(y); return Value(t, parts: x.parts + y.parts) }
+  if f == .traits { return Value(t, x.whole | y.whole) }
+  let a = x.whole; let b = y.whole; let most = t == long_type ? 63 : 31
+  if sign == .plus { return a_number(t, a + b) }
+  if sign == .minus { return a_number(t, a - b) }
+  if sign == .times { return a_number(t, a * b) }
+  if sign == .bits_and { return a_number(t, a & b) }
+  if sign == .bits_or { return a_number(t, a | b) }
+  if sign == .bits_xor { return a_number(t, a ^ b) }
+  if sign == .shift_left { return a_number(t, a << int(b & most)) }
+  if sign == .shift_right { return a_number(t, a >> int(b & most)) }
+  return b == 0 ? goes_wrong(n, "a whole number is divided by 0") : a_number(t, a % b)
+}
+fn two_floats(sign: Word, x, y: float) -> float =
+  sign == .plus ? x + y : sign == .minus ? x - y : sign == .times ? x * y : sign == .over_sign ? x / y : x % y
+fn part_by_part(sign: Word, x, y: Value, t: int) -> Value {  // places and colours, also with a number
+  let a = x.type == float_type ? Value(0, 0, x.x, x.x, x.x, x.x) : x
+  let b = y.type == float_type ? Value(0, 0, y.x, y.x, y.x, y.x) : y
+  return Value(t, 0, two_floats(sign, a.x, b.x), two_floats(sign, a.y, b.y), two_floats(sign, a.z, b.z),
+    two_floats(sign, a.w, b.w))
+}
+
+// ======== the functions that are always there ========
+
+fn work_always(n: int) -> Value {
+  let count = nodes[n].count
+  if nodes[argument(n, 0)].kind == .lend { return stays_open("it belongs to a pass") }
+  let a = worked_out(argument(n, 0)); let b = count > 1 ? worked_out(argument(n, 1)) : Value()
+  let c = count > 2 ? worked_out(argument(n, 2)) : Value()
+  let more = [worked_out(argument(n, i)) for i in 3..count]
+  spend(a.parts.count + more.count)
+  return goes_on() ? value_of_always(n, a, b, c, more) : Value()
+}
+fn value_of_always(n: int, a, b, c: Value, more: [Value]) -> Value {  // n: the call
+  let w = nodes[n].sign; let t = nodes[n].type; let count = nodes[n].count
+  if w in [.min, .max, .sum] {
+    return most_of_all(n, w, t, is_listed(a.type) ? a.parts : [a, b, c][0..min(count, 3)] + more)
+  }
+  if w in [.print, .stop, .none, .join] { return work_words(n, w, t, a, b) }
+  if w in [.number, .whole] { return work_read(w, t, a.text) }
+  if w in [.dot_product, .cross, .norm, .len] { return of_places(w, t, a, b) }
+  if w in [.byte, .short] && (a.whole < 0 || a.whole > most_of(t)) {
+    return goes_wrong(n, "a {shown_type(t)} goes from 0 to {most_of(t)}, and this is {a.whole}")
+  }
+  if w in [.byte, .short, .long, .float, .int] && a.type != float_type {
+    return w == .float ? a_float(float(a.whole))
+      : Value(t, w == .int ? clamp(a.whole, -2147483648, 2147483647) : a.whole)
+  }
+  if w == .mix && count == 2 {
+    return a.parts.count == 0 ? goes_wrong(n, nothing_to(spelled_as(w))) : along(t, a, b.x)
+  }
+  if w == .mix { return between(t, a, b, c.x) }
+  if w == .pick {
+    let all = b.parts.count
+    if all == 0 { return goes_wrong(n, nothing_to(spelled_as(w))) }
+    return b.parts[clamp(int(a.x * all), 0, all - 1)]
+  }
+  if w == .reversed {
+    let last = a.parts.count - 1
+    return Value(t, parts: [a.parts[last - i] for i in 0..=last])
+  }
+  if w == .rgb { return Value(t, 0, a.x, b.x, c.x) }
+  if w == .is_number { return a_bool(is_number(a.x)) }
+  if w == .bits { return a_number(t, bits(a.x)) }
+  if w == .from_bits { return a_float(from_bits(int(a.whole))) }
+  if t == float_type { return a_float(of_floats(w, a.x, b.x, c.x)) }
+  if a.type == float_type {
+    has_to_be(w, [.floor, .ceil, .round, .int, .long, .byte, .short])
+    return a_number(t,
+      w == .floor ? floor(a.x) : w == .ceil ? ceil(a.x) : w == .round ? half_up(a.x) : int(a.x))
+  }
+  if w == .div {
+    return b.whole == 0 ? goes_wrong(n, "a whole number is divided by 0") : a_number(t, div(a.whole, b.whole))
+  }
+  if w == .clamp { return a_number(t, clamp(a.whole, b.whole, c.whole)) }
+  has_to_be(w, [.abs, .floor, .ceil, .round])
+  return a_number(t,
+    w == .abs && a.whole < 0 ? 0 - a.whole
+    : clamp(a.whole, w == .abs ? a.whole : -2147483648, w == .abs ? a.whole : 2147483647))
+}
+fn half_up(x: float) -> int {                     // round: 2.5 is 3, -2.5 is -2
+  let low = floor(x)
+  return low < 2147483647 && x - low >= .5 ? low + 1 : low
+}
+fn of_floats(w: Word, a, b, c: float) -> float {
+  if w == .sin { return sin(a) }
+  if w == .cos { return cos(a) }
+  if w == .sqrt { return sqrt(a) }
+  if w == .abs { return abs(a) }
+  if w == .clamp { return clamp(a, b, c) }
+  if w == .smooth { return smooth(a, b, c) }
+  if w == .pow { return pow(a, b) }
+  if w == .exp { return exp(a) }
+  if w == .exp2 { return exp2(a) }
+  if w == .log { return log(a) }
+  if w == .log2 { return log2(a) }
+  if w == .tan { return tan(a) }
+  if w == .asin { return asin(a) }
+  if w == .acos { return acos(a) }
+  if w == .atan { return atan(a) }
+  if w == .atan2 { return atan2(a, b) }
+  if w == .hypot { return hypot(a, b) }
+  if w == .fma { return fma(a, b, c) }
+  has_to_be(w, [.float])
+  return a
+}
+fn has_to_be(w: Word, one_of: [Word]) {           // a new function that has no line here must not give a
+  if !(w in one_of) { stop("a fault of the compiler: nobody says how {spelled_as(w)} is worked out here") }
+}
+fn most_of_all(n: int, w: Word, t: int, all: [Value]) -> Value {       // min max sum
+  if all.count == 0 {
+    return w == .sum ? Value(t)
+      : goes_wrong(n, "this list is empty and has no {(w == .min ? "smallest" : "largest")}")
+  }
+  var r = all[0]
+  for v, i in all {
+    if i == 0 { continue }
+    if w == .sum { if t == float_type { r.x += v.x } else { r.whole = a_number(t, r.whole + v.whole).whole } }
+    else if t == float_type { r.x = w == .min ? min(r.x, v.x) : max(r.x, v.x) }
+    else { r.whole = w == .min ? min(r.whole, v.whole) : max(r.whole, v.whole) }
+  }
+  r.type = t
+  return r
+}
+fn work_words(n: int, w: Word, t: int, a, b: Value) -> Value {         // print stop none join
+  if w == .print { say(a.text); return Value(nothing_type) }
+  if w == .stop { return goes_wrong(n, a.text) }
+  if w == .none { return Value(t, 0, text: a.text) }
+  return a_text(join([v.text for v in a.parts], b.text))
+}
+fn work_read(w: Word, t: int, s: text) -> Value { // number whole
+  if w == .whole {
+    let n = whole(s) else why { return Value(t, 0, text: why) }
+    return there(t, a_number(int_type, n))
+  }
+  let x = number(s) else why { return Value(t, 0, text: why) }
+  return there(t, a_float(x))
+}
+fn of_places(w: Word, t: int, a, b: Value) -> Value {                  // dot cross norm len
+  let count = types[a.type].count; let p = (a.x, a.y, a.z); let q = (b.x, b.y, b.z)
+  if w == .cross { let r = cross(p, q); return Value(t, 0, r.x, r.y, r.z) }
+  if count == 2 {
+    let r = w == .norm ? norm((a.x, a.y)) : (0, 0)
+    return w == .norm ? Value(t, 0, r.x, r.y)
+      : a_float(w == .len ? len((a.x, a.y)) : dot((a.x, a.y), (b.x, b.y)))
+  }
+  if count == 3 {
+    let r = w == .norm ? norm(p) : (0, 0, 0)
+    return w == .norm ? Value(t, 0, r.x, r.y, r.z) : a_float(w == .len ? len(p) : dot(p, q))
+  }
+  let u = (a.x, a.y, a.z, a.w); let r = w == .norm ? norm(u) : (0, 0, 0, 0)
+  return w == .norm ? Value(t, 0, r.x, r.y, r.z, r.w)
+    : a_float(w == .len ? len(u) : dot(u, (b.x, b.y, b.z, b.w)))
+}
+fn along(t: int, list: Value, x: float) -> Value {   // mix(list, 2.4)
+  let last = list.parts.count - 1; let way = clamp(x, 0, last); let i = clamp(int(way), 0, last)
+  let two = [list.parts[k] for k in [i, min(i + 1, last)]]
+  let ends = [is_numeric(v.type) && v.type != float_type ? a_float(float(v.whole)) : v for v in two]
+  return between(t, ends[0], ends[1], way - i)
+}
+fn between(t: int, a, b: Value, k: float) -> Value {  // mix, which rounds places in another way
+  if t == look_type { return stays_open("it needs the look") }
+  if t == float_type { return a_float(mix(a.x, b.x, k)) }
+  let p = mix((a.x, a.y, a.z, a.w), (b.x, b.y, b.z, b.w), k)
+  return Value(t, 0, p.x, p.y, p.z, p.w)
+}

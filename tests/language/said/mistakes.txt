@@ -1,0 +1,103 @@
+=== mistake_01 T
+fn far() -> float { if t > 1 { return 1 } return 2 }
+scenery { lump((far(), 0, 0), 1, Rock()) }
+--- 2:17: scenery stands still for the whole shot, and this leans on t (through far: p.onda:1). What moves belongs in world; one moment is chosen with: ... at 0s
+=== mistake_02 T
+scenery {
+  var x = 1.0
+  if t > 1 { x = 2 }
+  lump((x, 0, 0), 1, Rock())
+}
+--- 3:6: scenery stands still for the whole shot, and this leans on t. What moves belongs in world; one moment is chosen with: ... at 0s
+=== mistake_03 T
+fn push(var x: float, by: float) { x += by }
+scenery {
+  var x = 1.0; push(&x, t)
+  lump((x, 0, 0), 1, Rock())
+}
+--- 3:25: scenery stands still for the whole shot, and this leans on t. What moves belongs in world; one moment is chosen with: ... at 0s
+=== mistake_04 T
+scenery {
+  var n = 0
+  for i in 0..9 { if i > t { break }; n += 1 }
+  lump((n, 0, 0), 1, Rock())
+}
+--- 3:26: scenery stands still for the whole shot, and this leans on t. What moves belongs in world; one moment is chosen with: ... at 0s
+=== mistake_05 T
+scenery { for i in 0..3 { if t > i { lump((i, 0, 0), 1, Rock()) } } }
+--- 1:30: scenery stands still for the whole shot, and this leans on t. What moves belongs in world; one moment is chosen with: ... at 0s
+=== mistake_06 T
+scenery {
+  var x = 1.0
+  for i in 0..3 { lump((x, 0, 0), 1, Rock()); x += t }
+}
+--- 3:52: scenery stands still for the whole shot, and this leans on t. What moves belongs in world; one moment is chosen with: ... at 0s
+=== mistake_07 T
+fn third(xs: [int]) -> int = xs[3]
+let one = third([1, 2, 3])
+--- 1:30: there is no [3]: the list has 3, counted from 0
+=== mistake_08 T
+fn f(n: int) -> int = f(n + 1) + 1
+let one = f(1)
+--- right
+=== mistake_09 T
+fn lamp(h: float) -> float { if h < 5 { stop("the lamp is too low") }; return h }
+let high = lamp(3)
+--- 1:41: the lamp is too low
+=== mistake_10 T
+fn a() -> float = one
+fn b() -> float = a() + a()
+world { let k = b() * a(); lump((k, 0, 0), 1, Rock()) }
+--- 1:19: nothing here is called one. Do you mean Tone?
+=== mistake_11 T
+world { let k = one; let m = k + 1; for i in 0..m { lump((m, k, i), k, Rock()) } }
+--- 1:17: nothing here is called one. Do you mean Tone?
+=== mistake_12 T
+fn a(x: numbr) -> float = x * 2
+world { let k = a(1) + a((1, 2, 3)) }
+--- 1:9: there is no type numbr
+=== mistake_13 T
+world { lump((0, 0, 0)) }
+--- 1:9: lump needs r: float, part: Part
+=== mistake_14 T
+world {
+  let d = 1
+  if d == 1
+  { lump((0, 0, 0), 1, Rock()) }
+}
+--- 3:12: a { should stand here, not the end of the line. Blocks always have { }
+=== mistake_15 T
+world { print("{max(1, 2}") }
+--- 1:20: this ( is never closed
+=== mistake_16 T
+let a = b + 1
+let b = a * 2
+--- 1:1: a needs itself to be worked out
+=== mistake_17 T
+struct Leaf { twig: Twig }
+struct Twig { leaf: Leaf }
+--- 1:1: a Leaf would contain itself without end: hold the others in a list, [Leaf]
+=== mistake_18 T
+fn push(var x: float) { x += 1 }
+world { var x = 1.0; push(x) }
+--- 2:27: push changes x: write &x
+=== mistake_19 T
+fn push(var x: float) { x += 1 }
+world { let x = 1.0; push(&x) }
+--- 2:28: x keeps its value. To change it, declare it with var
+=== mistake_20 T
+world { lump((0, 0, 0), 1, Rock(), r: 2) }
+--- 1:36: r is given twice
+=== mistake_21 T
+world { for i in 0..3 { i += 1 } }
+--- 1:25: i keeps its value. for sets it anew in every round
+=== mistake_23 T
+look night {
+  grass 1 1 1 | 1 1 1 | 0 0 0
+  sun 1 1 1; haze 1 1 1; under 0 0 0; sky 1 1 1 | 1 1 1 | 1 1 1 | 1 1 1 | 1 1 1 | 1 1 1 | 1 1 1
+}
+shot "One" 2s { look = night; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 1:6: look night has no colours for stone. Give them, or take them over: rest from ANOTHER_LOOK
+=== mistake_24 T
+material Sand 1e-6 { ink = stone }
+--- 1:15: here stands the number of the material, a whole one from 1 to 254, or none: material Sand { ... }

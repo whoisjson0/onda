@@ -1,0 +1,33 @@
+// ask.onda: how onda ask shows the answers. One value at one moment stands alone, as it would be written in
+// the film; several have their names; a stretch is a table.
+use system
+
+fn letter_count(s: text) -> int = letters(s).count
+fn filled(s: text, wide: int) -> text = "{s}{join(["" for i in 0..=max(0, wide - letter_count(s))], " ")}"
+
+// moments: the length of the film in pictures; SHOT:PICTURE and its number in the film, a line for each; an
+// empty line; what each value is called. answers: a line for each moment, a tab between two values.
+export fn tell_answers(fps: int, is_stretch: bool) {
+  let lines = split(asked_moments(), line_break); let answers = split(asked_answers(), line_break)
+  let end = whole_number(lines[0], 1 << 30); var frames: [int] = []; var i = 1
+  while i < lines.count && lines[i] != "" {
+    frames += [whole_number(split(lines[i], space)[1], 1 << 30)]
+    i += 1
+  }
+  if frames.count == 0 { past_the_end(end, fps); return }
+  let names = [n for n in lines[min(i + 1, lines.count)..lines.count] if n != ""]
+  if !is_stretch {
+    if answers[0] == "" { return }                // the film has stopped and said why
+    let values = split(answers[0], tab)
+    for v, k in values { say(values.count == 1 ? v : "{names[k]} = {v}") }
+    return
+  }
+  var rows = [["time"] + names]
+  for f, k in frames {
+    if k < answers.count && answers[k] != "" { rows += [[start_of(f, fps)] + split(answers[k], tab)] }
+  }
+  let wide = [max([letter_count(row[c]) for row in rows]) for c in 0..=names.count]
+  for row in rows {
+    say(join([c == names.count ? s : filled(s, wide[c]) for s, c in row], "  "))
+  }
+}

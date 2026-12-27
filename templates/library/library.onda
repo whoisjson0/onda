@@ -1,0 +1,11 @@
+// @NAME@.onda: what a film may use says `export`, with one line above it that `onda explain @NAME@` prints.
+// All else belongs to the library alone.
+
+// Lit, half and shade, made of the film's own look, so that it fits by day and by night
+export ink @NAME@_ink = look.sky[0] | mix(look.haze, look.sky[0], .4) | mix(look.under, look.haze, .5)
+material Body { ink = @NAME@_ink }
+
+// It stands with its foot there; size: its height in metres
+export thing @NAME@(foot: vec3, size: float = 2) {
+  lump(foot + (0, size / 2, 0), size / 2, Body())
+}

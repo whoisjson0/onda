@@ -1,0 +1,30 @@
+// film.onda: for tests/what.sh, which looks for the words behind // in it
+use posts
+film "Named" { }
+look day {
+  sky .9 .9 .9 | .9 .9 .9 | .9 .9 .9 | .9 .9 .9 | .9 .9 .9 | .9 .9 .9 | .9 .9 .9
+  sun 1 1 1; haze 1 1 1; under 1 1 1
+  grass .2 .8 .2 | .2 .6 .2 | .1 .2 .3
+  wall .8 .8 .8 | .5 .5 .5 | .2 .2 .3
+}
+ink grass, wall
+material Ground 1 { ink = grass }
+material Wall 2 { ink = wall }
+ground { fn height(x, z: float) -> float = 0 }
+
+thing sheet(from, to: vec3) {
+  var points: [vec3] = []
+  for y in 0..3 { for x in 0..3 { points += [(mix(from.x, to.x, x / 2.0), mix(from.y, to.y, y / 2.0), from.z)] } }
+  mesh(2, points, Wall(id: 7))                    // MADE BY A MESH
+}
+scenery {
+  box((8, 2, 0), (1, 2, 1), Wall(id: 3))          // MADE IN SCENERY
+}
+world {
+  post((-8, 0, 0))                                // CALLED THE LIBRARY
+  place (centre: (0, 0, 0), turn: 0°) {
+    sheet((-2, 0, 0), (2, 4, 0))                  // CALLED THE SHEET
+  }
+  for i in 0..3 { if i == 1 { box((0, 8, i), (.8, .8, .8), Wall(id: 8)) } }                // MADE IN A LOOP
+}
+shot "One" 1s { sun = (-1, 1, -.2); camera = Camera(from: (0, 6, -30), to: (0, 4, 0), angle: 45°) }

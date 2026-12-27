@@ -1,0 +1,8 @@
+// system.onda: what files that say `use system` may use beside the language itself.
+fn rnd(a, b, c: int) -> float
+fn hash(a, b, c: int) -> int
+fn noise(x, y: float, seed: int) -> float
+fn wander(x: float, seed: int) -> float
+fields Film { tempo: float = 120 }
+fields Ground { x: float = 0 }
+fields Material { nib: float }

@@ -1,0 +1,150 @@
+// folk.onda: people, beasts, boats and birds of the last third by day: along the viaduct, on the plain, in the town. Small, few, and
+// each of them does something.
+
+// ---- a person, 1.72 m; looks along its z. pose: 0 walks (step runs on), 1 stands, 2 leans on a rail, 3 waves, 4 sits, 5 carries a load, 6 points, 7 runs
+thing person(p: vec3, yaw: float, pose: int, step, size: float, coat, id: int) {
+  if !seen(p, 3) { return }
+  place (p, turn: yaw, size: size) {
+    let goes = pose in [0, 5, 7]; let k = goes ? (pose == 7 ? 42° : 27°) * sin(step) : 0; let sit = pose == 4; let hip = sit ? .50 : .86; let lean = pose == 2 ? .30 : pose == 7 ? .16 : pose == 5 ? .06 : .02
+    let dress = id % 5 in [1, 3]; let legs = part_of(id % 2 == 0 ? 9 : 6, id); let cloth_ = part_of(coat, id); let skin_ = part_of(10, id)
+    for s in [-1, 1] { let a = k * s; let knee = sit ? (.09 * s, .50, .42) : (.09 * s, hip - .42 * cos(a), .42 * sin(a) + (goes ? .06 : 0)); let foot = sit ? (.09 * s, .06, .46) : (.09 * s, .05 + (goes ? .10 * max(-sin(a), 0) : 0), .82 * sin(a) - (goes ? .12 * max(-sin(a), 0) : 0)); tube([(.09 * s, hip, 0), knee, foot], [.10, .075, .055], 5, legs); box(foot + (0, -.01, .06), (.05, .045, .12), part_of(9, id)) }
+    let top = (0, hip + .56, lean); if dress { tube([(0, .28, sit ? .30 : 0), (0, hip - .1, sit ? .1 : 0), (0, hip + .10, .02), mix((0, hip, 0), top, .7), top], [.30, .22, .15, .19, .10], 8, cloth_) } else { tube([(0, hip - .14, 0), (0, hip + .1, .01), mix((0, hip, 0), top, .7), top], [.19, .18, .22, .11], 8, cloth_) }
+    let head = top + (0, .19, .03 + .25 * lean); lump(head, .115, skin_, squash: 1.2, around: 8, down: 6); let hat = id % 4
+    if hat == 0 { revolve(head + (0, .055, 0), [(.23, 0), (.22, .02), (.12, .03), (.115, .13), (0, .15)], part_of(id % 3 == 0 ? 4 : 6, id), sides: 9) } else if hat == 1 { lump(head + (0, .035, -.03), .125, part_of(1 + id % 7, id), squash: 1.12, around: 7, down: 5) } else { lump(head + (0, .05, -.03), .118, part_of(11, id), squash: 1.05, around: 7, down: 5) }
+    for s in [-1, 1] { let sh = top + (.19 * s, -.07, 0); let a = -k * s; let hand_ = pose == 2 ? (.22 * s, 1.06, .52) : pose == 3 && s > 0 ? sh + (.12 + .16 * sin(9 * t + id), .56, .05) : pose == 3 ? sh + (.06, -.5, .1) : pose == 6 && s > 0 ? sh + (.05, .06, .60) : pose == 4 ? sh + (0, -.26, .40) : pose == 5 ? sh + (-.06 * s, -.30, .36) : sh + (.05 * s, -.54 * cos(a), .54 * sin(a) + .05); let elbow = mix(sh, hand_, .5) + (pose in [2, 4, 5] ? (.06 * s, -.10, -.05) : pose == 3 && s > 0 ? (.14, -.05, 0) : (.03 * s, 0, -.03)); tube([sh, elbow, hand_], [.07, .058, .042], 5, cloth_); lump(hand_, .048, skin_, around: 5, down: 4) }
+    if pose == 5 { if id % 2 == 0 { box((0, hip + .38, .44), (.26, .18, .19), Timber_(id: 200 + id)) } else { lump((.30, hip - .1, .1), .20, part_of(8, id), squash: 1.1, around: 8, down: 5) } }
+  }
+}
+thing lit_lamp(p: vec3, id: int) { revolve(p - (0, .16, 0), [(.09, 0), (.15, .05), (.15, .32), (.09, .38), (0, .40)], Lantern_(0, id: id), sides: 7); revolve(p + (0, .22, 0), [(.17, 0), (.05, .12), (0, .13)], Iron_e(id: 170), sides: 7) }          // a lantern that is set down
+thing cyclist(p: vec3, yaw, gone: float, coat, id: int) {
+  if !seen(p, 3) { return }
+  place (p, turn: yaw) { for z in [-.52, .52] { place ((0, .34, z), turn: gone / .34, axis: (1, 0, 0)) { for k in 0..12 { let a = 30° * k + 15°; slab((0, .33 * cos(a), .33 * sin(a)), (.022, 0, 0), (0, -sin(a), cos(a)) * .092, (0, cos(a), sin(a)) * .022, part_of(9, id)) } for k in 0..3 { let a = 60° * k; slab((0, 0, 0), (.006, 0, 0), (0, cos(a), sin(a)) * .32, (0, -sin(a), cos(a)) * .008, part_of(0, id)) } } }
+    for q in [[(0, .34, -.52), (0, .85, -.20)], [(0, .85, -.20), (0, .82, .36)], [(0, .30, -.05), (0, .82, .36)], [(0, .34, .52), (0, 1.0, .34)], [(0, .30, -.05), (0, .92, -.24)]] { tube([q[0], q[1]], [.022, .022], 4, part_of(1 + id % 3, id)) } box((0, 1.02, .32), (.26, .02, .02), part_of(9, id))
+    let hip = (0, .96, -.24); let top = (0, 1.44, .02); tube([hip, mix(hip, top, .6), top], [.15, .18, .10], 7, part_of(coat, id)); lump(top + (0, .19, .05), .115, part_of(10, id), squash: 1.2, around: 7, down: 5); revolve(top + (0, .25, .05), [(.17, 0), (.12, .02), (.11, .08), (0, .10)], part_of(6, id), sides: 8)
+    for s in [-1, 1] { tube([top + (.16 * s, -.06, 0), (.24 * s, 1.18, .16), (.24 * s, 1.04, .32)], [.06, .05, .035], 5, part_of(coat, id)); let a = gone / .8 + (s > 0 ? 0 : 180°); let foot = (.10 * s, .30 + .16 * cos(a), -.03 + .16 * sin(a)); tube([hip + (.08 * s, 0, 0), (hip + foot) / 2 + (0, .10, .20), foot], [.09, .075, .05], 5, part_of(9, id)) } }
+}
+thing dog(p: vec3, yaw, step: float, k: int) { if !seen(p, 2) { return } place (p, turn: yaw) { let c = part_of(k, 7); tube([(0, .46, -.36), (0, .48, -.1), (0, .47, .24), (0, .62, .40), (0, .68, .50), (0, .62, .68)], [.07, .11, .12, .08, .085, .035], 7, c); for s in [-1, 1] { for z in [-.28, .24] { let a = 34° * sin(step + (s > 0 ? 0 : 180°) + (z > 0 ? 90° : 0)); tube([(.07 * s, .42, z), (.07 * s, .03, z + .42 * sin(a))], [.045, .025], 4, c) } slabby((.05 * s, .77, .47), c) } tube([(0, .50, -.36), (0, .68 + .05 * sin(11 * t), -.56)], [.03, .012], 4, c) } }
+thing slabby(p: vec3, part: Part) { box(p, (.02, .05, .02), part) }
+
+// ---- boats. A clinker hull of eight strakes; local things: mast, furled sail, nets
+fn flip(p: vec3, s: int) -> vec3 = (p.x * s, p.y, p.z)
+fn hull_at(u, v, long, wide, deep: float) -> vec3 { let w = wide * pow(max(1 - pow(abs(2 * u - 1.06), 2.6), 0), .7) * pow(v, .42); let rise_ = deep * (.55 * pow(abs(2 * u - 1), 2.6)); return (w, -deep * .45 + (deep + rise_) * v, long * (u - .5) * (1 + .05 * v)) }
+thing skiff(p: vec3, yaw, roll, long: float, coat, mast, id: int) {
+  if !seen(p, long) { return }
+  place (p, turn: yaw) { place ((0, 0, 0), turn: roll, axis: (0, 0, 1)) { let wide = long * .17; let deep = .62 + .05 * long; let part = part_of(coat, id); let inner = part_of(8, id)
+    for s in [-1, 1] { for i in 0..8 { for k in 0..3 { let a = hull_at(i / 8.0, k / 3.0 + .001, long, wide, deep); let b = hull_at((i + 1) / 8.0, k / 3.0 + .001, long, wide, deep); let c = hull_at((i + 1) / 8.0, (k + 1) / 3.0, long, wide, deep); let d = hull_at(i / 8.0, (k + 1) / 3.0, long, wide, deep); let n = norm((s, -.35, .5 * (i - 3.5) / 3.5)); quad(flip(a, s), flip(b, s), flip(c, s), flip(d, s), n, k == 2 ? part_of((coat + 3) % 8, id) : part)
+        if k == 2 { quad(flip(a, s) * .93, flip(b, s) * .93, flip(c, s) * .95, flip(d, s) * .95, n * -1, inner) } } } }
+    box((0, .02, 0), (wide * .74, .03, long * .36), inner); for z in [-.22, .06, .30] { box((0, deep * .38, long * z), (wide * .92, .035, .13), Timber_(id: 210 + id)) }
+    if mast > 0 { tube([(0, 0, long * .12), (0, long * .92, long * .10)], [.075, .035], 6, Timber_(id: 214)); if mast == 1 { tube([(0, long * .30, long * .06), (.05, long * .42, -long * .20), (0, long * .50, -long * .42)], [.12, .17, .06], 6, part_of(5, id)) } else { let y = long * .24; for k in 0..5 { let a = k / 5.0; let b = (k + 1) / 5.0; let bag = .5; quad((bag * sin(180° * a), y, long * (.10 - .55 * a)), (bag * sin(180° * b), y, long * (.10 - .55 * b)), (bag * .5 * sin(180° * b), mix(long * .90, long * .72, b), long * (.10 - .40 * b)), (bag * .5 * sin(180° * a), mix(long * .90, long * .72, a), long * (.10 - .40 * a)), (1, .1, 0), part_of(5, id)) } }
+      line((0, long * .90, long * .10), (0, deep * .7, long * .50), .02, wood.shade, Pen(min: .5, fade: .2)); line((0, long * .90, long * .10), (0, deep * .7, -long * .49), .02, wood.shade, Pen(min: .5, fade: .2)) }
+    if id % 3 == 1 { for k in 0..4 { lump((.12 * (k - 1.5), .28 + .06 * (k % 2), -long * .30 + .14 * k), .26, part_of(k % 2 == 0 ? 2 : 6, id), squash: .5, rough: .5, seed: k + id, around: 7, down: 4) } }
+  } }
+}
+struct Berth { z: float; side: int; long: float; coat, mast: int }
+let berths: [Berth] = [Berth(2396, -1, 6.2, 3, 1), Berth(2405.5, -1, 5.2, 0, 0), Berth(2416, -1, 7.4, 2, 1), Berth(2441, -1, 6.6, 7, 1), Berth(2466, -1, 5.4, 4, 0), Berth(2474.5, -1, 7.8, 0, 2), Berth(2486, -1, 6.0, 3, 1), Berth(2496, -1, 5.0, 2, 0), Berth(2505.5, -1, 7.2, 5, 1), Berth(2531, -1, 6.8, 3, 1), Berth(2541, -1, 5.0, 0, 0), Berth(2560, -1, 7.6, 2, 1), Berth(2569, -1, 5.4, 7, 0), Berth(2587, -1, 5.2, 4, 0),
+  Berth(2398, 1, 6.4, 0, 1), Berth(2428, 1, 7.4, 3, 1), Berth(2440, 1, 5.2, 2, 0), Berth(2462, 1, 6.6, 7, 1), Berth(2474, 1, 5.6, 0, 0), Berth(2504, 1, 7.6, 2, 2), Berth(2516, 1, 6.0, 3, 1), Berth(2528, 1, 5.2, 4, 0), Berth(2566, 1, 7.0, 0, 1), Berth(2580, 1, 5.8, 2, 0), Berth(2626, -1, 7, 3, 1), Berth(2640, 1, 6.6, 0, 1), Berth(2660, -1, 5.6, 2, 0), Berth(2674, 1, 7.4, 5, 1)]
+fn along_quay(z: float, side: int) -> float = atan2(quay_x(z + 4, side) - quay_x(z - 4, side), 8)
+thing berths_now() {
+  for b, i in berths { let x = quay_x(b.z, b.side) - b.side * (1.2 + .19 * b.long + .1 * sin(.5 * t + i)); let yaw = along_quay(b.z, b.side) + (i % 3 == 0 ? 180° : 0) + 3° * sin(.35 * t + 2 * i); let p = (x, water_level(b.z) + .16 + .04 * sin(1.1 * t + 1.7 * i), b.z); skiff(p, yaw, 3° * sin(.9 * t + i), b.long, b.coat, b.mast, 10 + i)
+    let ring = (quay_x(b.z + 3, b.side) - .06 * b.side, quay_y(b.z + 3) - .9, b.z + 3); let bow = p + (0, .5, .44 * b.long); let low = (ring + bow) / 2 - (0, .5, 0); if seen(p, 6) && b.z > cam.o.z { line(ring, low, .05, wall.half, Pen(min: .6, fade: .15)); line(low, bow, .05, wall.half, Pen(min: .6, fade: .15)) } }
+}
+// a barge with its brown sail, 24 m; another one lies at the quay
+thing barge(p: vec3, yaw: float, sail: bool, lamp_from: float, id: int) {
+  if !seen(p, 24) { return }
+  place (p, turn: yaw) { for s in [-1, 1] { for i in 0..12 { for k in 0..2 { let a = barge_at(i / 12.0, k / 2.0); let b = barge_at((i + 1) / 12.0, k / 2.0); let c = barge_at((i + 1) / 12.0, (k + 1) / 2.0); let d = barge_at(i / 12.0, (k + 1) / 2.0); quad(flip(a, s), flip(b, s), flip(c, s), flip(d, s), norm((s, -.1, .6 * pow((i - 5.5) / 5.5, 3))), k == 1 ? part_of(3 + 2 * (id % 2), id) : part_of(9, id)) } } }
+    box((0, .95, 0), (2.0, .06, 10.6), Timber_(id: 220)); for i in 0..5 { box((0, 1.42, -3.4 + 2.5 * i), (1.5, .42, 1.16), i == 2 && !sail ? Timber_(id: 224) : part_of(i % 2 == 0 ? 2 : 6, id)) } box((0, 1.75, -8.2), (1.35, .75, 1.7), part_of(0, id)); box((0, 2.56, -8.2), (1.55, .08, 1.95), part_of(5, id)); for s in [-1, 1] { box((1.37 * s, 1.85, -8.2), (.03, .26, .8), Lantern_(lamp_from, id: 200 + 2 * id)) }
+    tube([(0, .9, -10.2), (.3, 1.7, -11.4)], [.06, .05], 5, Timber_(id: 226)); slab((0, .3, -12.0), (.06, 0, 0), (0, 1.0, 0), (0, 0, .55), Timber_(id: 226)); revolve((0, 1.2, 11.2), [(.10, 0), (.12, .3), (.12, .55), (0, .56)], Lantern_(lamp_from, id: 201 + 2 * id), sides: 6)
+    tube([(0, .9, 4.4), (0, 14.2, 4.0)], [.17, .08], 7, Timber_(id: 227)); if sail { let rows = 5; for r in 0..rows { for c in 0..5 { let q = [sail_at((r + div(m, 2)) / 5.0, (c + (m == 1 || m == 2 ? 1 : 0)) / 5.0) for m in [0, 1, 2, 3]]; quad(q[0], q[1], q[2], q[3], (.95, .1, .2), part_of((r + c) % 7 == 0 ? 8 : 5, id)) } } tube([(0, 2.7, 4.2), (.6, 2.9, -5.6)], [.09, .06], 5, Timber_(id: 228)); tube([(0, 9.6, 4.1), (.3, 14.0, -2.4)], [.08, .05], 5, Timber_(id: 228)) } else { tube([(0, 2.7, 4.2), (0, 2.9, -1), (.0, 3.0, -5.6)], [.20, .30, .12], 7, part_of(5, id)) } }
+}
+fn barge_at(u, v: float) -> vec3 { let e = pow(abs(2 * u - 1), 4.5); return (2.35 * (1 - .78 * e) * (.86 + .14 * v), -.6 + 1.75 * v + .75 * e * v, 24 * (u - .5)) }
+fn sail_at(r, c: float) -> vec3 { let bag = 1.5 * sin(180° * c) * sin(180° * clamp(.15 + .8 * r, 0, 1)) + .12 * sin(2 * t + 5 * c); let low = mix((0, 2.8, 4.1), (.6, 3.0, -5.5), c); let high = mix((0, 9.5, 4.0), (.3, 13.9, -2.3), c); return mix(low, high, r) + (bag, 0, 0) }
+// ---- birds: two wings that beat; colour by number
+thing bird_(p, way: vec3, wide, beat: float, c: colour) { let d = norm(way); let s = norm((d.z, 0, -d.x)); let up = (0, .55 * sin(beat), 0); for e in [-1, 1] { line(p, p + s * (e * wide * .5) + up * (wide * .45) - d * (.05 * wide), .17 * wide, c, Pen(min: .8, most: 9)); line(p + s * (e * wide * .5) + up * (wide * .45) - d * (.05 * wide), p + s * (e * wide) + up * (wide * .30) - d * (.24 * wide), .11 * wide, c, Pen(min: .7, taper: true, most: 7)) } line(p - d * (.30 * wide), p + d * (.30 * wide), .16 * wide, c, Pen(min: .9, taper: true, most: 9)) }
+thing gulls() { for i in 0..22 { let r = 14 + 22 * rnd(i, 1, 950); let a = (i % 2 == 0 ? 1 : -1) * t * (.32 + .16 * rnd(i, 2, 950)) + 6.28 * rnd(i, 3, 950); let z = 2420 + 9 * i; let c = (river_x(z) + 22 * (rnd(i, 4, 950) - .6), 19 + 14 * rnd(i, 5, 950), z); let p = c + (r * cos(a), 2.5 * sin(.7 * t + i), r * sin(a)); if len(p - cam.o) < 14 || !seen(p, 2) { continue } let sign = i % 2 == 0 ? 1.0 : -1.0; bird_(p, (-sin(a) * sign, 0, cos(a) * sign), 1.15, 5 * t + 2 * i + 2 * sin(t + i), i % 3 == 0 ? mix(foam.half, sun_colour, .4) : mix(foam.shade, sky[4], .25)) } }
+thing tower_pigeons() {                                 // the bells send them out of the tower; they go round it and settle again
+  let a0 = t - bells; if a0 < 0 || a0 > 9 { return }
+  for i in 0..40 { let s = a0 - .7 * rnd(i, 1, 951); if s < 0 { continue } let sign = 1.0; let r = 4 + 15 * smooth(0, 2.4, s) * (.6 + .6 * rnd(i, 2, 951)) - 13 * smooth(6.5, 9, s); let a = 6.28 * rnd(i, 3, 951) * .5 + s * (1.15 + .2 * rnd(i, 4, 951)); let p = (church_at.x + r * cos(a), church_y + 21 + 9 * rnd(i, 5, 951) * smooth(0, 3, s) - 2 * sin(s + i), church_at.y + r * sin(a)); if s > 8.3 { continue } bird_(p, (-sin(a), .1, cos(a)), .62, 17 * t + 3 * i, i % 3 == 0 ? foam.lit : mix(foam.shade, sky[5], .4)) }
+}
+// two storks on their wheel, on a chimney by the river
+thing storks(p: vec3) { if !seen(p, 3) { return } for i in 0..11 { let a = 33° * i; slab(p + (.45 * cos(a), .12 + .05 * (i % 3), .45 * sin(a)), (-sin(a), .1, cos(a)) * .42, (0, .06, 0), (cos(a), 0, sin(a)) * .09, Timber_(id: 230 + i)) }
+  for s, i in [(-.25, 30.0), (.28, -60)] { let clap = i == 0 ? 60° * smooth(.55, .8, sin(1.3 * t)) : 0; place (p + (s.x, .2, .1 * i), turn: s.y * 1°) { for k in [-1, 1] { box((.06 * k, .30, 0), (.012, .30, .012), part_of(1, 3)) } tube([(0, .62, -.42), (0, .72, -.1), (0, .78, .18), (0, .86, .28)], [.03, .15, .15, .07], 7, part_of(0, 3)); box((0, .66, -.36), (.09, .06, .18), part_of(9, 3)); let h = (0, 1.22, .34 - .5 * sin(clap)); tube([(0, .84, .26), (0, 1.06, .36), h], [.07, .045, .055], 6, part_of(0, 3)); tube([h, h + (0, -.10 * cos(clap) + .34 * sin(clap), .38 * cos(clap))], [.035, .01], 5, part_of(1, 3)) } } }
+// ---- smoke of the chimneys: two thin threads that wind round one another, climb, bend down the river, part and dissolve
+// local: (metres along it, metres across it, how far it is gone)
+material Reek_ 243 { haze = .7; ink = foam; traits = [.lifts, .noedge, .nocrease, .through]; gap = 0; nib = 3; length = 16; flow = Course(s: spot.local.x, t: spot.local.y)
+  fade = clamp(.12 + 1.15 * pow(spot.local.z, .8) + .5 * (noise(.35 * spot.local.x, 2.2 * spot.local.y + spot.id, 952) - .5), 0, 1); paint = mix(mix(foam.shade, sky[3], .35), mix(foam.half, haze, .5), clamp(.55 + .5 * spot.luck + .5 * pow(max(dot(norm(spot.p - cam.o), sun_now), 0), 4), 0, 1)) }
+fn reek_at(p: vec3, a, life, side: float, id: int) -> vec3 {          // where the smoke is that left the pot a seconds ago
+  let k = a / life; let born = t - a; let part_ = .10 + 1.5 * k * k; let b = 2.3 * born + 180° * side
+  return p + (.55 * a * k + 2.4 * k * wander(born * .30, 700) + part_ * cos(b), 1.75 * a * (1 - .50 * k), 1.5 * a * smooth(0, 6, a) + 2.6 * k * wander(born * .26 + 5, 701) + part_ * sin(b)) + (.9 * k * wander(born * .8 + 3 * side, 710 + id), 0, .9 * k * wander(born * .7 + 3 * side, 730 + id))
+}
+thing reek(p: vec3, id: int) {
+  if !seen(p + (0, 8, 10), 18) { return } let life = 11.0; let rows = 26
+  for side in 0..2 { var ps: [vec3] = []; var ms: [vec3] = []; var run = 0.0; var last = p
+    for i in 0..=rows { let a = life * pow(i / float(rows), 1.25); let k = a / life; let c = reek_at(p, a, life, float(side), id); let ahead_ = reek_at(p, a + .1, life, float(side), id); let across_ = norm(cross(ahead_ - c, cam.o - c)); run += len(c - last); last = c
+      let half = .10 + .46 * pow(k, .75); for m in -1..=1 { ps += [c + across_ * (half * m)]; ms += [(run - 1.75 * t, half * m, k)] } }
+    mesh(2, ps, Reek_(id: 2 * id + side), ms) }
+}
+fn pot_top(h: House_) -> vec3 {                   // the mouth of a house's chimney (town_house_ builds it there)
+  let c = rnd(h.id, 12, 842); let w = h.wide / 2; let cx = (c - .5) * w * 1.2; let cz = h.deep * (.30 + .4 * rnd(h.id, 13, 842)); let on = h.kind == 1 ? h.eaves + h.rise - h.rise * abs(cx) / w : h.eaves + h.rise - h.rise * abs(cz - h.deep / 2) / (h.deep / 2)
+  return (h.p.x + cx * cos(h.yaw) + cz * sin(h.yaw), h.p.y + on + 2.0 + .7 * c, h.p.z - cx * sin(h.yaw) + cz * cos(h.yaw))
+}
+let stork_house: House_ = { var best = town_list[0]; for h in town_list { if h.fine == 2 && h.p.x < river_x(h.p.z) && abs(h.p.z - 2470) < abs(best.p.z - 2470) { best = h } } return best }
+let stork_place = pot_top(stork_house) - (0, .06, 0)
+let reeks: [vec4] = { var all: [vec4] = []; for h in town_list { if h.fine > 0 && h.id != stork_house.id && rnd(h.id, 40, 842) < .055 && all.count < 6 { let p = pot_top(h); all += [(p.x, p.y, p.z, h.id)] } } return all }
+// ---- the washing over the lanes
+thing wash_line(a, b: vec3, id: int) { if !seen((a + b) / 2, 6) { return } let n = 7; let sag_ = (0, -.35, 0); line(a, (a + b) / 2 + sag_, .02, wall.half, Pen(min: .5)); line((a + b) / 2 + sag_, b, .02, wall.half, Pen(min: .5)); let d = norm(b - a); for i in 0..n { if rnd(id, i, 953) < .2 { continue } let u = (i + .5) / n; let p = mix(a, b, u) + sag_ * (4 * u * (1 - u)); let w = .30 + .12 * rnd(id, i, 954); let h = .7 + .5 * rnd(id, i, 955); let blow = (-.12 + .10 * sin(2.1 * t + i + id)) * h; let out = norm(cross(d, (0, 1, 0))); let q = out * blow - (0, h, 0); quad(p - d * w, p + d * w, p + d * (w * .96) + q, p - d * (w * .96) + q, out, part_of([0, 0, 3, 7, 4, 1, 0][(i + id) % 7], id)) } }
+
+// ---- who is about on the quays and in the market: each a place, a way, a second
+let church_y = 19.6
+struct Soul { z, d, way: float; side, pose, coat: int; from: float = 0 }       // way: metres a second along the quay (walkers), or where one looks, in degrees off inland
+let souls: [Soul] = [
+  Soul(2408, 3.0, 1.1, -1, 0, 1), Soul(2409, 3.9, 1.1, -1, 0, 4), Soul(2446, 4.4, -1.0, -1, 0, 3), Soul(2474, 3.2, 1.3, -1, 5, 5), Soul(2492, 4.2, -1.2, -1, 0, 7), Soul(2516, 3.4, 1.0, -1, 0, 0), Soul(2517, 4.2, 1.0, -1, 0, 2), Soul(2536, 5.0, -1.1, -1, 5, 6), Soul(2574, 3.6, -1.0, -1, 0, 1), Soul(2570, 4.5, .9, -1, 0, 8),
+  Soul(2437, .75, 180, -1, 2, 2), Soul(2460, .75, 175, -1, 2, 6), Soul(2461.2, .75, 200, -1, 2, 1), Soul(2501, .8, 170, -1, 2, 3), Soul(2526, .8, 185, -1, 4, 5), Soul(2527.1, .8, 175, -1, 4, 4), Soul(2566, .75, 190, -1, 2, 7),
+  Soul(2499, 13.0, 40, -1, 1, 0), Soul(2500.4, 13.4, 220, -1, 5, 1), Soul(2505, 19, 90, -1, 5, 3), Soul(2511, 13.6, 10, -1, 1, 7), Soul(2513, 12.2, 190, -1, 1, 2), Soul(2519, 17.6, 130, -1, 1, 4), Soul(2520.2, 18.4, 300, -1, 1, 6), Soul(2527, 13.2, 20, -1, 5, 5), Soul(2530, 19.4, 95, -1, 1, 1), Soul(2536, 13.0, 350, -1, 1, 3), Soul(2537.4, 14.2, 170, -1, 5, 8), Soul(2508.6, 9.2, 200, -1, 1, 5), Soul(2523, 25.6, 0, -1, 1, 7), Soul(2524.2, 25.8, 340, -1, 1, 1),
+  Soul(2420, 3.2, 1.1, 1, 0, 3), Soul(2452, 4.0, -1.2, 1, 0, 1), Soul(2480, 3.4, 1.0, 1, 5, 6), Soul(2500, 4.4, -1.0, 1, 0, 4), Soul(2530, 3.4, 1.2, 1, 0, 7), Soul(2469, .75, 180, 1, 2, 0), Soul(2512, .75, 190, 1, 2, 5), Soul(2546, .8, 175, 1, 4, 2), Soul(2560, 3.8, -1.1, 1, 0, 1)]
+thing souls_now() {
+  for s, i in souls { let walks = s.pose == 0 || s.pose == 5 && abs(s.way) < 3; let z = walks ? s.z + s.way * (t - 214) : s.z; if z < cam.o.z - 4 || abs(z - 2600) < 7 { continue }
+    let x = quay_x(z, s.side) + s.side * s.d; let y = s.d < 5.2 ? quay_y(z) + (s.d < 1 ? .26 : .02) : height(x, z) + .02; let into = inland(z, s.side)
+    let yaw = walks ? along_quay(z, s.side) + (s.way < 0 ? 180° : 0) : into + s.way * 1°; person((x, s.pose == 4 ? y - .42 : y, z), yaw, s.pose == 5 && !walks ? 1 : s.pose, s.way * t * 4.4 + i, .96 + .12 * rnd(i, 1, 956), s.coat, 20 + i) }
+  // they look at the evening over the river. One of them turns to it when the bells begin; a child runs along the quay, a dog behind the child
+  let b = (river_x(2640), 0, 2640.0); let z = 2549.0; let x = quay_x(z, -1) - .9; let look_ = atan2(b.x - x, b.z - z); let k = smooth(213.4, 214.6, t); person((x, quay_y(z) + .26, z), mix(-100°, look_, k), 1, 0, 1.36, 0, 61); person((x - 1.5, quay_y(z) + .02, z + 1.2), look_ + 8°, 1, 0, 1.34, 4, 63); lit_lamp((x - 1.0, quay_y(z) + 1.18, z + 1.75), 400)
+  if t > 210 { let run = 2519 + 26 * smooth(211, 219, t) + 0.0; let v = 26 / 8.0; let cx = quay_x(run, -1) - 1.9; let on = t < 218.8; person((cx, quay_y(run) + .02, run), on ? along_quay(run, -1) : atan2(b.x - cx, b.z - run), on ? 7 : 1, 11 * t, .94, 12, 62); dog((cx - 1.3, quay_y(run) + .02, run - 2.2), along_quay(run - 2, -1), on ? 13 * t : 0, 6) }
+  // three near our way: an old man who has stopped mending his net, his wife with the lantern, the grandchild on the coping
+  if t > 208 && t < 219 { let g = 2511.0; let e = quay_x(g, -1); let turn_ = atan2(b.x - e, b.z - g); person((e - 1.1, quay_y(g) + .30, g), turn_ + 10°, 1, 0, 1.36, 0, 64); person((e - 2.5, quay_y(g) + .02, g + 1.5), turn_, 1, 0, 1.32, 12, 65); person((e - .45, quay_y(g) + .27, g + 1.7), turn_, 1, 0, .95, 4, 66); lit_lamp((e - 1.9, quay_y(g) + .24, g + .7), 404) }
+  cyclist(on_quay(2438 + 3.4 * (t - 212), -1, 4.7), along_quay(2450, -1), 3.4 * t, 4, 3); cyclist(on_quay(2560 - 3.1 * (t - 212), 1, 4.4), along_quay(2500, 1) + 180°, 3.1 * t, 7, 5)
+  // on the bridge: a couple, a man with a barrow of fish, the boy with his rod over the pier
+  for q, i in [(-24.0, .9, 1), (-23.0, .9, 4), (18, -1.0, 6), (30, .8, 2)] { let dx = q.x + q.y * (t - 218); person((span_x + dx, span_top(span_x + dx) + .02, span_z - 2.6 + .8 * (i % 2)), q.y > 0 ? 90° : -90°, 0, 4.4 * t + i, 1, int(q.z), 70 + i) }
+  for q, i in [(-3.6, 1, 0), (-2.5, 2, 4), (-1.2, 1, 12)] { let bx = span_x + q.x; person((bx, span_top(bx) + .42, span_z - span_half + .75), 180° - 12° * i, int(q.y), 0, i == 2 ? .98 : 1.34, int(q.z), 74 + i) } lit_lamp((span_x - 3.05, span_top(span_x - 3) + 1.50, span_z - span_half + .05), 401)          // three on the step behind the parapet look down the river
+  let r = (span_x - 11.4, span_top(span_x - 11.4) + 1.10, span_z - span_half + .02); person(r - (0, .56, 0), 180° + 14°, 4, 0, 1.12, 0, 72); let tip = r + (-1.3, 1.7 + .06 * sin(1.7 * t), -3.2); line(r + (0, .52, -.35), tip, .035, wood.half, Pen(min: .7, taper: true)); let fl = (tip.x - .4, water_level(span_z) + .03 * sin(2 * t), tip.z - .8 + .3 * sin(.5 * t)); line(tip, fl, .012, foam.half, Pen(min: .45, fade: .35)); lump(fl, .10, part_of(1, 1), around: 6, down: 4)
+}
+fn on_quay(z: float, side: int, d: float) -> vec3 = (quay_x(z, side) + side * d, quay_y(z) + .02, z)
+// ---- the hands of the clock: two minutes past seven as the bells ring, and they go as slowly as in life
+thing clock_hands() { let min_ = 2 + (t - 213) / 60; for n in [(1.0, 0, 0), (0.0, 0, -1), (-1.0, 0, 0), (0.0, 0, 1)] { let s = (-n.z, 0, n.x); let c = (church_at.x, church_y + 14, church_at.y) + n * 4.18; for h in [(6.0 * min_, 1.38, .07), (30 * (7 + min_ / 60), .92, .11)] { let a = h.x * 1°; let d = s * sin(a) + (0, cos(a), 0); slab(c + d * (h.y * .42), d * (h.y * .58), norm(cross(n, d)) * h.z, n * .03, Black_(id: 50)) } } }
+
+// ---- along the viaduct and on the plain
+fn road_place(way, metres: float) -> vec4 { let w = road_ways[int(way)]; var left = metres; for k in 1..w.count { let d = len(w[k] - w[k - 1]); if left < d { let u = left / d; let m = mix(w[k - 1], w[k], u); let e = (w[k] - w[k - 1]) / d; return (m.x, m.y, e.x, e.y) } left -= d } let e = w[w.count - 1]; return (e.x, e.y, 0, 1) }
+thing cart_on(way, metres, speed: float, load, id: int) {              // ox or horse before it, somebody walks beside
+  let q = road_place(way, metres + abs(speed) * (t - 190)); let sign = speed < 0 ? -1.0 : 1.0; let yaw = atan2(q.z * sign, q.w * sign); let p = (q.x, height(q.x, q.y) + .18, q.y); if !seen(p, 6) { return }
+  cart_(p, yaw, 0, abs(speed) * t / .72, load, 860 + 6 * id); let f = p + (sin(yaw), 0, cos(yaw)) * 3.3; ox((f.x, height(f.x, f.z) + .16, f.z), yaw, 3.4 * t, id); person((p.x + 1.7 * cos(yaw), height(p.x, p.z) + .16, p.z - 1.7 * sin(yaw)), yaw, 0, 4.4 * t, 1, 1 + id, 80 + id)
+}
+thing plain_folk() {
+  if here(184, 192) {
+    let g = on_land(field_gate.x - .62, field_gate.y + .3); person(g, 84° + 40° * smooth(186.5, 188, t), t > 188 ? 3 : 2, 0, 1.38, 0, 90); lit_lamp(on_land(field_gate.x + .1, field_gate.y - 1.95) + (0, 1.95, 0), 402); dog(on_land(field_gate.x + 1.4, field_gate.y - 1.6), 50°, 0, 0)          // the farmer looks over his field, then up at the train
+    for i in 0..3 { let hop = abs(sin(4.4 * t + 2 * i)); let p = on_land(83 + 1.7 * i, 1919 + 2.2 * (i % 2)); let up = t > 187.8; person(p + (0, .22 * hop * (i < 2 ? 1 : 0), 0), up ? 60° : 200° + 90° * i, up && i > 0 ? 3 : i < 2 ? 1 : 6, 0, .92 + .10 * i, [1, 4, 0][i], 93 + i) }             // children in the puddles; then the train
+    let r = 1931 + 3.4 * (t - 186); dog(on_land(86 + 1.5 * sin(1.4 * t), r), 8° * sin(2 * t), 14 * t, 9); person(on_land(66.5, 1945), 250°, 5, 0, 1, 5, 97); person(on_land(74, 1937.5), 300°, 1, 0, 1, 2, 98); person(on_land(105.6, 1869), 160°, 3, 0, 1, 3, 99)          // two look at the broken oak; the line walker's wife waves
+  }
+  if here(188, 206) { let x = pier_x(4); person((x + .6, 111.65, line_z + 5.9), 0° + 180°, 1, 0, 1.02, 9, 100); revolve((x + 1.0, 112.3, line_z + 6.2), [(.10, 0), (.12, .24), (0, .30)], Lamp_e(2, id: 9), sides: 6) }          // the line walker in his refuge
+  if here(184, 216.4) { cart_on(0, 118, 1.2, 1, 1); cart_on(1, 60, -1.0, 0, 2); cart_on(2, 210, 1.2, 1, 3); cart_on(2, 330, -1.1, 0, 0) }
+  if here(196, 216.4) { for f, i in farms { if i < 6 { person((f.x + 3, height(f.x + 3, f.z - 4), f.z - 4), 60° * i, i % 2 == 0 ? 5 : 1, 0, 1, 1 + i, 104 + i) } } }
+}
+thing folk_now() {
+  if t < 182 || t > 226 { return }
+  plain_folk(); if t < 212 { mill_sails() } ditch_mist()
+  if t > 196 { let z = 2296 + 1.5 * (t - 206); barge((river_x(z) + 9, water_level(z), z), atan2(river_x(z + 6) - river_x(z - 6), 12), true, 211, 1); person((river_x(z) + 9.6, water_level(z) + 1.0, z - 10.9), 0, 1, 0, 1, 3, 101) }
+  if t < 204 { return }
+  barge((quay_x(2540, 1) - 3.4, water_level(2540), 2540), along_quay(2540, 1), false, 212, 2); barge((quay_x(2428, -1) + 3.4, water_level(2428), 2427), along_quay(2428, -1), false, 210.5, 3)
+  let far = 2648 + 1.6 * (t - 214); barge((river_x(far) + 22, water_level(far), far), 0, true, 213, 4)
+  souls_now(); berths_now(); gulls(); tower_pigeons(); clock_hands(); for r, i in reeks { if r.z > cam.o.z - 6 { reek((r.x, r.y, r.z), i) } }
+  storks(stork_place); for w in wash_places { wash_line((w.x, w.y, w.z - 2.9), (w.x, w.y + .3, w.z + 2.9), int(w.w)) }
+}
+let wash_places: [vec4] = [for_yard(2412, 1), for_yard(2430, 2), for_yard(2452, 3), for_yard(2470, 4), for_yard(2482, 5), for_yard(2562, 6), for_yard(2574, 7)]
+fn for_yard(z: float, i: int) -> vec4 { let x = quay_x(z, -1) - 25.5; return (x, height(x, z) + 5.2, z, i) }

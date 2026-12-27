@@ -1,0 +1,177 @@
+// overcast: a closed ceiling of cloud from overhead to the horizon. How to use it: GUIDE.md
+// One wide surface round the camera. Its weight comes from the paint: folds, rolls and bellies are a formula of the
+// place, which goes with the wind, and of the time, in which each part turns over.
+
+use wind
+
+// Its colours where it is thin, on the flank of a fold, and in the dark bellies; a row `overcast_tones ...` in the
+// film's look sets them. They come from the look; what darkens them is gloom, not the sky of a mood
+export ink overcast_tones = pale(look.sky[1], 1.04) | pale(look.sky[2], .84) | pale(look.sky[3], .78)
+// The colour of a flash behind it
+export dial overcast_flash: colour = rgb(.80, .74, 1)
+fn bright(c: colour) -> float = .3 * c.r + .6 * c.g + .1 * c.b
+// a cool grey as bright as the sky there, with a little of its colour
+fn pale(c: colour, light: float) -> colour {
+  let b = bright(c) * light
+  return mix(c * light, rgb(min(.92 * b, 1), min(.94 * b, 1), min(1.26 * b + .02, 1)), .80)
+}
+
+// A ceiling of cloud over all the land
+export thing overcast(cover: float = 1, base: float = 1200, gloom: float = .5, grown: float = 1, gone: float = 0,
+  flash: float = 0, wind: vec3 = wind, seed: int = 0, pace: float = 2) {
+//   cover: 0 to 1, how much of the sky it closes, below 1 it opens in ragged gaps; base: how high it hangs, in metres
+//   gloom: 0 a pale ceiling, 1 a storm; grown: 0 to 1, it draws together; gone: 0 to 1, it tears open and goes
+//   flash: 0 to 1, light behind it; wind: metres a second, it goes along; seed: another ceiling
+//   pace: how quickly it goes along and turns over: 1 as in nature, 4 a storm
+  let closed = clamp(cover, 0, 1) * clamp(grown, 0, 1) * (1 - clamp(gone, 0, 1))
+  if closed <= 0 || base <= cam.o.y { return }
+  let run = (wind_blown((0, base, 0), 0, wind) + wind * shot.start) * pace; let speed = hypot(wind.x, wind.z)
+  // two ceilings of one shot need two ids: from 97 on the seeds give the same shapes again, under other ids
+  let own = seed % 97; let first = 97 * (div(seed, 97) % 100)
+  let c = Kind(base, 1.0 * base, closed, clamp(gloom, 0, 1), clamp(flash, 0, 1), run.x, run.z,
+    speed > .5 ? atan2(wind.z, wind.x) : .5, (shot.start + t) * pace / 18 + 20, own, first)
+  ceiling(c, 18)
+  if closed > .55 {                                    // shreds that hang below it, darker and quicker
+    var low = c; low.base = base * .70; low.fold = .42 * base
+    low.x *= 1.5; low.z *= 1.5
+    low.gloom = c.gloom + .4; low.closed = .30 * smooth(.55, 1, closed)
+    low.seed = (seed + 77) % 97
+    ceiling(low, 11, shreds: true)
+  }
+}
+struct Kind { base, fold, closed, gloom, flash, x, z, way, clock: float; seed, first: int }
+// The surface: pieces of 15 degrees round the camera, of rows that lie evenly in the picture. reach: in heights
+thing ceiling(c: Kind, reach: float, shreds: bool = false) {
+  let up = c.base - cam.o.y; let last = atan(1 / reach)
+  let bands = 3; let wide = 6
+  let light = int(200 * c.gloom + .5) + .99 * c.flash                   // two in one number
+  for piece in 0..24 { for band in 0..bands {
+    var points: [vec3] = []; var marks: [vec3] = []; var middle = (0, 0, 0); var far = 0.0
+    var near = 1e9; var most = 0.0                                      // how far away, in folds
+    for n in 0..13 * (wide + 1) {
+      let row = (div(n, wide + 1) + 12 * band) / (12.0 * bands)
+      let round = 15° * (piece + n % (wide + 1) / float(wide))
+      // it ends before the horizon, now nearer, now farther: there the light comes in
+      let end = last * (.55 + .9 * noise_at((2.5 * cos(round) + 30, 2.5 * sin(round) + 30, .1 * c.clock), 331))
+      let high = mix(89.5°, end, pow(row, .8)); let r = up / tan(high)
+      let p = (cam.o.x + r * cos(round), c.base, cam.o.z + r * sin(round))
+      // only the large bellies, and only where a cell is much smaller than they: else one sees its teeth
+      let hangs = .30 * c.fold * heavy(c.fold, c.way, c.clock, c.seed, p.x - c.x, p.z - c.z)
+        * smooth(5 * c.base, 2 * c.base, r)
+      points += [(p.x, p.y - hangs, p.z)]
+      near = min(near, r / c.fold); most = max(most, r / c.fold)
+      marks += [(p.x - c.x, p.z - c.z, 0)]; middle += p / (13.0 * (wide + 1))
+    }
+    for p in points { far = max(far, len(p - middle)) }
+    if !seen(middle, far) || shreds && (most < 2.5 || near > 18) { continue }
+    if shreds {
+      mesh(wide, points, Shred(id: c.first + c.seed, fold: c.fold, closed: c.closed, light: light, way: c.way,
+        clock: c.clock), marks)
+    } else if c.closed >= 1 {
+      mesh(wide, points, Closed(id: c.first + c.seed, fold: c.fold, light: light, way: c.way,
+        clock: c.clock), marks)
+    } else {
+      mesh(wide, points, Ceiling(id: c.first + c.seed, fold: c.fold, closed: c.closed, light: light, way: c.way,
+        clock: c.clock), marks)
+    }
+  } }
+}
+// How far it hangs down here, 0 to 1: rolls across the wind, and bellies on them. All of it is bent, so that nothing
+// repeats, and each belly turns over in its own time
+fn folds(fold, way, clock: float, seed: int, x, z: float) -> float {
+  let u = (x * cos(way) + z * sin(way)) / fold; let v = (z * cos(way) - x * sin(way)) / fold
+  let a = u + 1.1 * (noise_at((.45 * u + 50, .45 * v + 50, .5 * clock), seed + 301) - .5)
+  let b = v + 1.5 * (noise_at((.40 * u + 90, .40 * v + 90, .5 * clock), seed + 302) - .5)
+  // the small ones go a little faster than the large ones: it is no sheet
+  let large = bellies(1.25 * a + 60, .55 * b + 60, seed + 303, .6 * clock)
+  let small = bellies(2.9 * (a - .05 * clock) + 80, 2.1 * b + 80, seed + 304, .8 * clock)
+  return clamp(.50 * large + .46 * small * (.4 + .6 * large), 0, 1)
+}
+// The smallest, of which only the paint tells
+fn ripples(fold, way, clock: float, seed: int, x, z: float) -> float {
+  let u = (x * cos(way) + z * sin(way)) / fold; let v = (z * cos(way) - x * sin(way)) / fold
+  return .16 * (domes(6.3 * (u - .10 * clock) + 80, 5.2 * v + 80, seed + 310, 360° * clock) - .75)
+}
+// The large ones alone
+fn heavy(fold, way, clock: float, seed: int, x, z: float) -> float {
+  let u = (x * cos(way) + z * sin(way)) / fold; let v = (z * cos(way) - x * sin(way)) / fold
+  let a = u + 1.1 * (noise_at((.45 * u + 50, .45 * v + 50, .5 * clock), seed + 301) - .5)
+  let b = v + 1.5 * (noise_at((.40 * u + 90, .40 * v + 90, .5 * clock), seed + 302) - .5)
+  return bellies(1.25 * a + 60, .55 * b + 60, seed + 303, .6 * clock)
+}
+// Bellies pressed against each other, 0 to 1. Each wanders, swells and draws back, once in every 1 of clock
+fn bellies(x, y: float, seed: int, clock: float) -> float {
+  let a = floor(x); let b = floor(y); var best = 0.0
+  for i in a - 1..a + 2 { for k in b - 1..b + 2 {
+    let turn = 360° * (clock * (.75 + .5 * rnd(i, k, seed + 4)) + rnd(i, k, seed + 3))
+    let r = .72 + .22 * rnd(i, k, seed + 2) + .24 * sin(turn)
+    let d = (i + .2 + .6 * rnd(i, k, seed) + .14 * cos(turn) - x, k + .2 + .6 * rnd(i, k, seed + 1) - y)
+    best = max(best, 1 - dot(d, d) / (r * r))
+  } }
+  return sqrt(best)
+}
+// Wide lighter and darker parts
+fn broad(fold, clock: float, seed: int, x, z: float) -> float =
+  noise_at((x / (5.5 * fold) + 70, z / (5.5 * fold) + 70, .35 * clock), seed + 309) - .5
+// How whole it is here: below 0 there is a gap. Long, ragged gaps along the wind, never round holes
+fn whole(fold, way, clock, closed: float, seed: int, x, z: float) -> float {
+  let u = (x * cos(way) + z * sin(way)) / fold; let v = (z * cos(way) - x * sin(way)) / fold
+  let n = .60 * noise_at((.26 * u + 30, .48 * v + 30, .30 * clock), seed + 305)
+    + .28 * noise_at((.80 * u + 30, 1.5 * v + 30, .6 * clock), seed + 306)
+    + .12 * noise_at((3.1 * u + 30, 5.2 * v + 30, 1.2 * clock), seed + 307)
+  return n - mix(.80, -.05, closed) + .25 * smooth(.8, 1, closed)      // closed: no gap at all
+}
+material Ceiling 1 (fold, closed, light, way, clock: float) {
+  traits = [.noedge, .nocrease]; nib = 7; length = 9; gap = 0; haze = .5
+  flow = across_it(fold, way); paint = tone_here(fold, closed, light, way, clock, spot.id % 97)
+  fade = smooth(.10, -.06, whole(fold, way, clock, closed, spot.id % 97, spot.local.x, spot.local.y)
+    + .10 * spot.luck) }
+// The same without a gap: nothing to see through, which is much quicker to draw
+material Closed 2 (fold, light, way, clock: float) {
+  traits = [.noedge, .nocrease]; nib = 7; length = 9; gap = 0; haze = .5
+  flow = across_it(fold, way); paint = tone_here(fold, 1, light, way, clock, spot.id % 97) }
+// Shreds hang in the middle distance: hardly any right overhead, or where they would be a thin line
+material Shred 3 (fold, closed, light, way, clock: float) {
+  traits = [.noedge, .nocrease]; nib = 7; length = 9; gap = 0; haze = .5
+  flow = across_it(fold, way)
+  paint = toned(.02 - .16 * floor(light) / 200.0 + .06 * spot.luck
+    + .20 * noise(spot.local.x / (.5 * fold) + 70, spot.local.y / (.5 * fold) + 70, 312),
+    floor(light) / 200.0, .6 * (light - floor(light)))
+  fade = smooth(.10, -.06, whole(fold, way, clock, closed, spot.id % 97, spot.local.x, spot.local.y)
+    + .10 * spot.luck - .45 * smooth(6.7, 2.3, far_off() / fold)
+    - .8 * smooth(13, 20, far_off() / fold)) }
+fn far_off() -> float = hypot(spot.p.x - cam.o.x, spot.p.z - cam.o.z)
+// Strokes along the rolls, bent as these are
+fn across_it(fold, way: float) -> Course {
+  let x = spot.local.x; let z = spot.local.y; let u = x * cos(way) + z * sin(way); let v = z * cos(way) - x * sin(way)
+  let bend = .9 * fold * (noise_at((.35 * u / fold + 20, .5 * v / fold + 20, 1), 308) - .5)
+  return Course(s: v, t: u + bend, seed: spot.id)
+}
+fn tone_here(fold, closed, light, way, clock: float, seed: int) -> colour {
+  let away = far_off() / fold                                          // in heights
+  let gloom = floor(light) / 200.0; let flash = light - floor(light)
+  let x = spot.local.x; let z = spot.local.y; let h = folds(fold, way, clock, seed, x, z)
+  let tiny = ripples(fold, way, clock, seed, x, z)
+  // light comes in from the horizon: the far side of each belly has it, the side towards us is dark
+  let out = (spot.p.x - cam.o.x, 0, spot.p.z - cam.o.z); let step = .16 * fold / max(len(out), 1)
+  let on = folds(fold, way, clock, seed, x + step * out.x, z + step * out.z)
+  let edge = closed >= 1 ? 1 : whole(fold, way, clock, closed, seed, x, z)
+  let wide = broad(fold, clock, seed, x, z)
+  // horizon-facing flanks and near-gap edges are brighter; low bellies and creases are dark; streaks lie along the wind
+  let u = (x * cos(way) + z * sin(way)) / fold; let v = (z * cos(way) - x * sin(way)) / fold
+  let streak = noise_at((1.3 * u + 40, 8 * v + 40, .5 * clock), seed + 312) - .5
+  var l = .07 - .12 * gloom + 1.7 * (h - on) - .45 * smooth(.55, .30, h) + .5 * tiny + .45 * wide + .42 * streak
+    + .34 * smooth(3, 22, away) + .45 * smooth(.16, .02, edge) + .08 * spot.luck - .06 * gloom
+  l = min(l, mix(.9, mix(.24, .9, smooth(1.2, 6, away)), min(1.4 * gloom, 1)))
+  let glow = smooth(-.1, .5, wide + .4 * (1 - h)) * .7
+  // far off the light from under the edge is warm
+  let warm = .45 * smooth(5, 16, away) * smooth(.10, .60, l)
+  return mix(toned(l, gloom, flash * glow), look.sky[0] * .88, warm)
+}
+fn toned(l, gloom, glow: float) -> colour {
+  let step_of = l > .52 ? 0 : l > .32 ? 1 : l > .14 ? 2 : l > -.05 ? 3 : 4
+  let base = tones[step_of] * mix(1, [.94, .88, .82, .76, .70][step_of], gloom)
+  return mix(base, overcast_flash, clamp(glow, 0, 1) * [1, .88, .74, .58, .42][step_of])
+}
+let tones = [overcast_tones.lit, mix(overcast_tones.lit, overcast_tones.half, .55), overcast_tones.half,
+  mix(overcast_tones.half, overcast_tones.shade, .55), overcast_tones.shade]

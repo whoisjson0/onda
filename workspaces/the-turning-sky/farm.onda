@@ -1,0 +1,150 @@
+// House and mill. All of it stands in world, for much of it moves.
+// the one window. In the blow it goes out for a third of a second, flickers twice, burns on
+let lamp = smooth(43.5, 45, t) * (wt > struck + .05 && wt < struck + .38 || wt > struck + .46 && wt < struck + .54 || wt > struck + .64 && wt < struck + .69 ? 0 : 1)
+let hit = wt >= struck; let since_hit = max(wt - struck, 0)
+let whole_from = -.4                                // from here on (metres along the house) the roof stands; the rest is broken in
+thing block(x, y, z, w, h, d: float, part: Part) { slab(at_home(x, y, z), east * w, (0, h, 0), north * d, part) }
+thing beam(a, b: vec3, wide: float, part: Part) {
+  let way = b - a; let x = norm(cross(way, (.13, .1, 1))); let z = norm(cross(x, way))
+  slab((a + b) / 2, x * wide, way / 2, z * wide, part)
+}
+thing board(a, b: vec3, wide: float, id: int) { beam(at_home(a.x, a.y, a.z), at_home(b.x, b.y, b.z), wide, Trim(id: id)) }
+thing rafters() {                                   // what is seen where the shingles were
+  for i in 0..13 { if hit && i < 6 { continue } let o = slope_middle + east * (-5.4 + .9 * i) + slope_up * .07; beam(o - slope_down * 2.7, o + slope_down * 2.7, .055, Trim(id: 290 + i)) }
+  for k in 0..5 { let o = slope_middle + slope_down * (-2.3 + 1.15 * k) + slope_up * .08; beam(o - east * (hit ? .1 + 1.3 * rnd(k, 1, 351) : 5.5), o + east * 5.5, .035, Trim(id: 305 + k)) }
+}
+fn lit_floor(c: colour) -> colour {                  // the porch floor under the lit window: its pale yellow close by, then amber, brown at the edge
+  if spot.n.y < .8 || spot.p.y > .7 || aside(spot.p) > -3.5 { return c }
+  let k = lamp_on(spot.p, spot.luck) * exp((aside(spot.p) + 3.6) / 3)
+  return mix(c, k > .62 ? rgb(1, .86, .46) : k > .34 ? rgb(.94, .66, .29) : rgb(.66, .42, .24), .92 * smooth(.02, .14, k))
+}
+fn by_light(i: Ink) -> colour {
+  let l = spot.light + .05 * spot.luck; let wet = .3 * smooth(.62, .8, noise((downwind(spot.p) - 46 * wt) / 7, spot.p.y / 2.5, 14) + .1 * spot.luck) * raging
+  return lit_floor(mix(spot.shadow && shadow_now > .5 + .9 * spot.luck ? i.shade : l > .15 ? mix(i.half, i.lit, smooth(.21, .35, l)) : mix(i.shade, i.half, smooth(-.05, .09, l)), rain.lit, wet))
+}
+material Wood  4 { ink = wood; traits = [.casts]; paint = by_light(wood) }
+material Trim 10 { ink = wood; paint = by_light(wood); nib = 9 }
+material Roof  5 { ink = roof; traits = [.casts]; paint = by_light(roof) }
+material Fallen 37 { ink = roof; nib = 9          // the tin that hangs in front of the wall: light only from above, wet, in its own shadow below
+  paint = mix(roof.shade * .62, roof.half * .85, clamp(smooth(1.3, 3.1, spot.p.y) * .8 + .5 * (spot.light - .2) + .22 * spot.luck, 0, 1)) }
+material Tile 11 { ink = roof; paint = spot.luck > .22 ? roof.half : mix(roof.half, roof.lit, smooth(-.02, .24, spot.light)); nib = 8 }
+material Bare 12 { ink = wood; paint = noise(spot.p.y * 5, 1, 15) > .55 ? iron.shade : mix(iron.shade, wood.shade, .5); nib = 8 }      // boards under the shingles
+material Iron  6 { ink = iron; paint = by_light(iron) }
+material Pane  9 (on: float) { glow = on * lamp > .5; paint = mix(mix(wood.shade, iron.shade, .6), room(), on * lamp) }
+fn room() -> colour {
+  let p = spot.p - home; let y = p.y - 1.55; let front = dot(p, east) < 5; let x = front ? dot(p, east) - 3.3 : dot(p, north) - .95
+  let d = hypot(x * 1.1, y) + .12 * spot.luck
+  return d < .25 ? rgb(1, .97, .78) : d < .55 ? rgb(1, .86, .46) : d < .8 ? rgb(.98, .70, .30) : rgb(.86, .48, .22)
+}
+thing house() {
+  if hit { block(1.3, 3, 0, 3.9, 3, 3.6, Wood(grain: .x, id: 1)); block(-3.9, 1.95, 0, 1.3, 1.95, 3.6, Wood(grain: .x, id: 1)); broken_half() } else { block(0, 3, 0, 5.2, 3, 3.6, Wood(grain: .x, id: 1)) }
+  let up = norm((0, 1, 0) + north * .85); let fall = norm((0, -.85, 0) + north)
+  let from = hit ? whole_from : -5.6; let mid = (from + 5.6) / 2; let half = (5.6 - from) / 2
+  slab(at_home(mid, 7.6, 2.0), east * half, up * .12, fall * 2.75, Roof(grain: .x, id: 2))
+  slab(slope_middle + east * mid, east * half, slope_up * .10, slope_down * 2.75, Bare(grain: .x, id: 3))
+  for side in [-1, 1] { let gable = hit && side < 0 ? whole_from + .15 : 5.2 * side
+    tri(at_home(gable, 6, -3.6), at_home(gable, 6, 3.6), at_home(gable, 9.1, 0), east * side, east * side, east * side, (0, 0, 0), (7, 0, 0), (3.5, 3, 0), Wood(grain: .x, id: 3))
+  }
+  chimney()
+  for i in 0..5 { if hit && i < 2 { continue } block(-5 + i * 2.5, 1.45, -6.7, .09, 1.45, .09, Wood(grain: .y, id: 6)) }
+  block(0, .2, -5.2, 5.2, .2, 1.7, Wood(grain: .x, id: 7))
+  for x in [-3.4, 0, 3.4] { if hit && x < -1 { continue } block(x, 4.6, -3.62, .5, .75, .05, Pane(0, id: 10 + int(x))) }
+  for x in [-3.2, 3.2] { block(x, 1.7, -3.62, .75, .9, .05, Pane(x > 0 ? 1 : 0, id: 20 + int(x))) }
+  for y in [1.7, 4.6] { block(5.22, y, .9, .05, .8, .5, Pane(y < 2 ? 1 : 0, id: 25 + int(y))) }
+  block(0, 1.3, -3.62, .5, 1.1, .05, Roof(grain: .y, id: 24))
+  for z in [-3.62, 3.62] { board((5.24, .2, z), (5.24, 6, z), .08, 240) }
+  board((-5.24, .2, -3.62), (-5.24, hit ? 3.9 : 6, -3.62), .08, 241)
+  board((5.62, 9.18, 0), (5.62, 5.62, 4.2), .09, 242); board((5.62, 9.18, 0), (5.62, 5.62, -4.2), .09, 243)
+  for x in [-3.2, 3.2] { for k in [-.78, 0, .78] { board((x + k, .8, -3.70), (x + k, 2.6, -3.70), k == 0 ? .03 : .06, 225 + int(k * 3)) }
+    for h in [.8, 1.7, 2.6] { board((x - .8, h, -3.70), (x + .8, h, -3.70), h == 1.7 ? .03 : .06, 230 + int(h)) } }
+  for i in 0..13 { board((hit && i > 7 ? -2.6 : -5.2, .55 + i * .42, -3.635), (5.2, .55 + i * .42, -3.635), .012, 250 + i); board((5.235, .55 + i * .42, -3.55), (5.235, .55 + i * .42, 3.55), .012, 270 + i) }
+  board((5.2, 1.0, -6.7), (hit ? -.2 : -5, 1.0, -6.7), .035, 285)
+}
+thing broken_half() {                               // walls torn off at uneven heights, splintered rafters, the floor laid bare
+  let give = smooth(0, .3, since_hit)
+  block(-3.9, 3.95, 0, 1.25, .05, 3.5, Bare(grain: .x, id: 8)); block(-3.9, 5.0, 3.5, 1.3, 1.05, .06, Bare(grain: .x, id: 9))
+  for i in 0..10 {                                  // the front wall
+    let x = -5.06 + .27 * i; let tall = 4.1 + 1.7 * pow(i / 9.0, 1.6) + .7 * (rnd(i, 1, 352) - .4); let lean = give * .10 * (1 + rnd(i, 2, 352)) * (1.2 - i / 9.0)
+    let a = at_home(x, 3.85, -3.56); let b = at_home(x + .12 * give * (rnd(i, 3, 352) - .5), tall, -3.56 - (tall - 3.8) * lean * 2)
+    slab((a + b) / 2, east * .125, (b - a) / 2, north * .035, Trim(grain: .y, id: 320 + i))
+  }
+  for i in 0..13 {                                  // the windward wall: lowest where the trunk lies
+    let z = -3.4 + .56 * i; let tall = 3.95 + 2.0 * smooth(.6, 3.2, abs(z + 1.4)) + .6 * (rnd(i, 1, 353) - .4)
+    let a = at_home(-5.16, 3.85, z); let b = at_home(-5.16 + give * .35 * (rnd(i, 2, 353) - .1), max(tall, 3.95), z); slab((a + b) / 2, north * .26, (b - a) / 2, east * .035, Trim(grain: .y, id: 335 + i))
+  }
+  for i in 0..13 {                                  // rafters, snapped: they spring up and tremble in the wind
+    let at_ridge = i % 3 == 0; let o = at_ridge ? at_home(whole_from - .1, 6.4 + .22 * i, -2.9 + .24 * i) : at_home(-5.0 + .36 * i, 4.6 + .10 * i, i % 2 == 0 ? -3.3 : 3.2)
+    let a = (25° + 60° * rnd(i, 1, 354)) * smooth(0, .16, since_hit) + 2.5° * sin(wt * (17 + i) + i) * tremble
+    let d = at_ridge ? norm(-east * cos(a) + (0, sin(a), 0) + north * (.5 * (rnd(i, 2, 354) - .5))) : norm((0, sin(a) + .3, 0) + north * ((i % 2 == 0 ? .5 : -.5) * cos(a)) + east * (.7 * (rnd(i, 3, 354) - .3)))
+    beam(o, o + d * (.9 + 1.5 * rnd(i, 4, 354)), .05, Trim(id: 350 + i))
+  }
+  for i in 0..2 {                                   // two posts of the porch, pushed over by what fell on them
+    let a = 78° * min(since_hit * since_hit * 5, 1); let o = at_home(-5 + 2.5 * i, .4, -6.7); let d = (0, cos(a), 0) - north * (sin(a) * .9) + east * (sin(a) * (.3 + .3 * i)); beam(o, o + norm(d) * 2.4, .09, Wood(grain: .y, id: 365 + i))
+  }
+}
+thing chimney() {                                   // it stands for a moment, tips over and goes through the roof
+  let d = max(since_hit - .22, 0); let a = 105° * min(d * d * 2.6, 1); let sunk = 9 * max(d - .42, 0) * max(d - .42, 0) + .5 * smooth(0, .3, since_hit); if sunk > 5 { return }
+  let o = at_home(-2.4, 8.5 - sunk, .3); let up = east * sin(a) + (0, cos(a), 0); let across = east * cos(a) - (0, sin(a), 0)
+  slab(o + up * 1.1, across * .45, up * 1.1, north * .45, Roof(grain: .y, id: 4))
+}
+// ---- the shutters: two hold, one beats against the wall
+let shutter_goes = 15.0                             // in the lull of 1:30
+thing shutters() {
+  for x, k in [-3.4, 0, 3.4] { for side in [-1, 1] {
+    let loose = k == 2 && side == 1; let f = force_at(3, -4, wt); let beat = abs(sin(wt * 8.5 + 2.2 * wander(wt * 2, 91)))
+    let a = loose ? 172° * (1 - beat * beat) * min(f * 1.6, 1) : k == 1 && side == -1 ? 24° * min(f, 1) * abs(sin(wt * 19)) : 0        // 0: flat on the wall
+    if loose && wt > shutter_goes || hit && k == 0 { continue }
+    let hinge = at_home(x + side * .56, 4.6, -3.70); let way = east * (side * cos(a)) - north * (sin(a) + .02)
+    slab(hinge + way * .27, way * .26, (0, .76, 0), norm(cross(way, (0, 1, 0))) * .025, Roof(grain: .y, id: 60 + k * 2 + (side + 1 >> 1)))
+  } }
+}
+// ---- the slope that faces us: rows of shingles. They lift, clatter, and go in a chain from the windward edge
+let slope_up = norm((0, 1, 0) - north * .85); let slope_down = norm((0, -.85, 0) - north); let slope_middle = at_home(0, 7.6, -2.0)
+let tile_rows = 9; let tile_columns = 26
+fn tile_at(row, column: int) -> vec3 = slope_middle + east * (-5.6 + 11.2 * (column + .5 + .5 * (row % 2) - .25) / tile_columns) + slope_down * (-2.75 + 5.5 * row / tile_rows) + slope_up * .12
+fn tile_goes(row, column: int) -> float {           // when; 99: it holds
+  let nest = noise(column / 3.6, row / 2.6, 95)
+  if nest < .36 && rnd(row, column, 96) < .8 { return -5.6 + 11.2 * column / tile_columns < whole_from ? struck + .10 * rnd(row, column, 99) : 99 }
+  let k = staged(4.4 + 5.6 * column / tile_columns + 2.4 * (1 - nest) + .7 * rnd(row, column, 97) - (row == 0 ? .6 : 0)); return -5.6 + 11.2 * column / tile_columns < whole_from ? min(k, struck + .10 * rnd(row, column, 99)) : k
+}
+let tile_times = [tile_goes(div(n, tile_columns), n % tile_columns) for n in 0..tile_rows * tile_columns]
+thing shingles() {
+  for n in 0..tile_rows * tile_columns {
+    let row = div(n, tile_columns); let column = n % tile_columns; let goes = tile_times[n]; if wt >= goes { continue }
+    let o = tile_at(row, column); let s = -5.6 + 11.2 * column / tile_columns
+    let f = force_at(s, -2, wt); let loose = smooth(goes - 1.6, goes, wt)
+    let a = 3° + f * (4° + 9° * abs(sin(wt * 23 + 1.7 * column + row)) * (.4 + rnd(row, column, 98))) + 55° * loose * loose * (.6 + .4 * sin(wt * 37 + n))
+    let down = slope_down * cos(a) + slope_up * sin(a); let up = slope_up * cos(a) - slope_down * sin(a)
+    slab(o + down * .36, east * .205, up * .016, down * .38, Tile(grain: .y, id: n % 97))
+  }
+}
+// ---- the porch roof: three lengths of tin on boards, nailed to the wall. They heave, and go, the windward one first
+let porch_goes = [99.0, staged(10.05), staged(10.75)]
+fn porch_swing_made() -> [[float]] = [swung(-4 + 3.4 * i, -5, 11, .13, 101 + i, .8) for i in 0..3]
+let porch_swing = porch_swing_made()
+thing porch_roof() {
+  for i in 0..3 {
+    if i == 0 && since_hit > .08 {                  // it comes down with the tree and hangs from the wall
+      let d = since_hit - .08; let down = min(5 + 560 * d * d, 74) * 1° - 3° * exp(-d * 4) * sin(d * 24) - 2° * sin(wt * 13) * tremble
+      let out = -north * cos(down) - (0, sin(down), 0); let side = norm(east * 1.73 - (0, .25, 0))
+      var o = at_home(-3.47, 2.95, -3.6)
+      for part in 0..3 {                            // buckled twice where the posts were
+        let a = down + [-17°, 15°, 5°][part] * smooth(.05, .3, d); let way = -north * cos(a) - (0, sin(a), 0); let up = norm(cross(side, way)); let long = [.5, .62, .55][part]
+        slab(o + way * long, side * 1.73, up * .03, way * long, Fallen(grain: .y, id: 370 + part))
+        for k in 0..8 { slab(o + way * long + side * (-1.68 + .48 * k), side * .03, up * .075, way * long, Fallen(grain: .y, id: 374 + k)) }
+        o += way * (2 * long)
+      }
+      continue
+    }
+    let goes = porch_goes[i]; let x = -3.47 + 3.47 * i; let loose = smooth(goes - 1.4, goes, wt)
+    let a = (5° + 14° * loose) * kept(porch_swing[i], wt) * (.6 + .5 * sin(wt * 15 + i)) + 40° * loose * loose * loose
+    if wt < goes {
+      let hinge = at_home(x, 2.95, -3.6); let out = -north * cos(a) + (0, sin(a), 0); let up = norm(cross(east, out)); let tilt = east * cos(.12 * loose) + (0, -sin(.12 * loose), 0)
+      slab(hinge + out * 1.65, tilt * 1.73, up * .08, out * 1.7, Roof(grain: .x, id: 70 + i))
+    } else {                                        // it turns over as it goes, up and over the wash
+      let d = wt - goes; let p = at_home(x + 30 * d * d / (.35 + d), 3.6 + 7.5 * d - 5.5 * d * d, -5.4 - 3.5 * d); let q = 40° + 420° * d
+      if p.y < 0 { continue }
+      slab(p, norm(east * cos(q) + (0, -sin(q), 0)) * 1.73, norm(east * sin(q) + (0, cos(q), 0)) * .08, norm(north + (0, .3 * sin(3 * d), 0)) * 1.7, Roof(grain: .x, id: 70 + i))
+    }
+  }
+}

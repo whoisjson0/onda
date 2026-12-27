@@ -1,0 +1,56 @@
+// chip.onda: what a stroke or a pixel may do, for it is worked out on the graphics chip: numbers, places,
+// colours, structs of these, short lists, and reading lists of the top.
+use system
+
+fn check_chip(p: int, who: text) {
+  let all = uses_from(p, false)
+  if !check_chip_piece(p, who, all, -1) { return }
+  for u, i in all {
+    let d = u.decl; let name = name_of(decls[d].word)
+    if decls[d].kind != .function {
+      if is_read_on_chip(decls[d].type) { continue }
+      tell_node(u.node, "{runs_on_chip(who, all, u.by)} only lists of numbers, places, \
+        colours and structs of these can be read; {name} is {a_type(decls[d].type)}")
+      return
+    }
+    decls[d].on_chip = true
+    if may_need_itself[d] && uses(d, d, false) {
+      tell_token(nodes[node_of(d)].token,
+        "{runs_on_chip(who, all, u.by)} {name} cannot call itself. Use a loop")
+      return
+    }
+    if decls[d].own && nodes[node_of(d)].b == 0 {
+      if name in on_the_chip { continue }
+      tell_node(u.node, "{runs_on_chip(who, all, u.by)} the engine has no {name}. {work_it_out()}")
+      return
+    }
+    if !check_chip_piece(decls[d].piece, who, all, i) { return }
+  }
+}
+fn calls_to(all: [Use], last: int) -> text {       // the functions on the way there; "" for the stroke itself
+  var names: [text] = []; var i = last
+  while i >= 0 { names = [name_of(decls[all[i].decl].word)] + names; i = all[i].by }
+  return join(names, ", that calls ")
+}
+fn runs_on_chip(who: text, all: [Use], last: int) -> text {            // the beginning of a message
+  let way = calls_to(all, last)
+  let chip = "runs on the graphics chip, once for every stroke or pixel, and there"
+  return way == "" ? "{who} {chip}" : "{who} calls {way}. All of this {chip}"
+}
+fn work_it_out() -> text = "Work it out before: {spelled_as(.let_)} x = ... at the top of the file"
+// What the engine lends to paints and passes.
+let on_the_chip = ["rnd", "hash", "noise", "wander", "darker", "to_camera", "seen", "placed", "turned"]
+  + [spelled_as(w) for w in
+  [Word.colour_at, .distance_at, .stroke_size, .camera_near, .seen_ever, .ground_normal, .path_at, .path_dir,
+    .no_kind]]
+fn check_chip_piece(p: int, who: text, all: [Use], last: int) -> bool {
+  for q in whole_piece(p) {
+    if pieces[q].not_on_chip.count == 0 { continue }
+    let r = pieces[q].not_on_chip[0]
+    tell_node(r.node, "{runs_on_chip(who, all, last)} it cannot be that {r.why}. {work_it_out()}")
+    return false
+  }
+  return true
+}
+fn is_read_on_chip(t: int) -> bool =
+  is_simple(t) || is_listed(t) && is_simple(types[t].of) || is_struct(t, .plan_type)

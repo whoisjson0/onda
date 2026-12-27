@@ -1,0 +1,888 @@
+=== if_assign W
+let a = 3
+if a = 3 { print("x") }
+--- 2:6: two values are compared with ==
+=== equals_text W
+if "a" is "b" { print("x") }
+--- 1:8: a { should stand here, not is. Blocks always have { }
+=== if_then W
+let a = 3
+if a == 3 then { print("x") }
+--- 2:11: a block stands in { }: leave out then
+=== if_colon W
+let a = 3
+if a == 3:
+  print("x")
+--- 2:10: a block stands in { }, not behind a :
+=== if_no_braces W
+let a = 3
+if (a == 3) print("x")
+--- 2:13: a { should stand here, not print. Blocks always have { }
+=== elif W
+let a = 3
+if a == 3 { print("x") } elif a == 4 { print("y") }
+--- 2:26: write else if
+=== for_c W
+for (int i = 0; i < 10; i++) { print("{i}") }
+--- 1:5: a loop is written for i in 0..n { }
+=== for_range W
+for i in range(10) { print("{i}") }
+--- 1:10: nothing here is called range. Do you mean 0..n?
+=== for_in_n W
+for i in 10 { print("{i}") }
+--- 1:1: a loop over numbers needs both ends: for i in 0..n
+=== for_swift W
+for i in 0..<10 { print("{i}") }
+--- 1:13: a..b ends before b already: leave out <
+=== for_swift3 W
+for i in 0...10 { print("{i}") }
+--- 1:11: a range is written a..b, or a..=b with its end
+=== for_enum W
+let xs = [1, 2]
+for i, x in enumerate(xs) { print("{i}") }
+--- 2:13: nothing here is called enumerate. Do you mean for x, i in xs?
+=== for_step W
+for i in 0..10 step 2 { print("{i}") }
+--- 1:16: a step is said with by: 0..10 by 2
+=== while_do W
+do { print("x") } while (true)
+--- 1:1: a loop is for i in 0..n { }, or while c { }
+=== switch W
+let a = 3
+switch a { case 3: print("x") }
+--- 2:1: one of many is chosen with if a { } else if b { }
+=== match W
+let a = 3
+match a { 3 => print("x") }
+--- 2:1: one of many is chosen with if a { } else if b { }
+=== plus_plus W
+var a = 3
+a++
+--- 2:2: there is no ++: write += 1 or -= 1
+=== let_colon_eq W
+a := 3
+print("{a}")
+--- 1:3: a new name begins with let: let a = ...
+=== const W
+const a = 3
+print("{a}")
+--- 1:1: a name begins with let, or with var if it changes: let a = ...
+=== int_decl W
+int a = 3
+print("{a}")
+--- 1:1: a name begins with let, or with var if it changes: let a = ...
+=== float_decl W
+float a = 3.0;
+print("{a}")
+--- 1:1: a name begins with let, or with var if it changes: let a = ...
+=== vec_decl W
+vec3 p = vec3(0, 1, 0);
+--- 1:1: a name begins with let, or with var if it changes: let p = ...
+=== auto_decl W
+auto p = (0, 1, 0)
+--- 1:1: a name begins with let, or with var if it changes: let p = ...
+=== py_assign W
+a = 3
+print("{a}")
+--- 1:1: a is new here: write let a = ... (or var, if it changes)
+=== py_def T
+def f(x):
+    return x * 2
+--- 1:1: def cannot begin a line at the top of a file. Do you mean fn? There stand: let fn thing film ink look material dial mood ground scenery world casters light over shot pass use enum struct
+=== js_function T
+function f(x) { return x * 2 }
+--- 1:1: function cannot begin a line at the top of a file. Do you mean fn? There stand: let fn thing film ink look material dial mood ground scenery world casters light over shot pass use enum struct
+=== js_arrow W
+let f = (x) => x * 2
+--- 1:13: a function has a name and stands at the top of the file: fn f(x: float) -> float = ...
+=== swift_func T
+func f(x: Float) -> Float { return x * 2 }
+--- 1:1: func cannot begin a line at the top of a file. Do you mean fn? There stand: let fn thing film ink look material dial mood ground scenery world casters light over shot pass use enum struct
+=== rust_fn T
+fn f(x: f32) -> f32 { x * 2.0 }
+--- 1:9: there is no type f32. Do you mean float?
+--- 1:23: f has to give a value on every way through: the last statement must be return ...
+=== rust_mut W
+let mut a = 3
+a += 1
+--- 1:5: what changes is declared with var: var a = ...
+=== c_fn T
+float f(float x) { return x * 2; }
+--- 1:1: float cannot begin a line at the top of a file. Do you mean fn? There stand: let fn thing film ink look material dial mood ground scenery world casters light over shot pass use enum struct
+=== c_fn2 T
+fn f(float x) -> float { return x * 2; }
+--- 1:6: the name comes first, then its type: x: float
+=== c_static T
+static float f(float x) { return x * 2; }
+--- 1:1: static cannot begin a line at the top of a file. Do you mean let? There stand: let fn thing film ink look material dial mood ground scenery world casters light over shot pass use enum struct
+=== py_none W
+let a = None
+--- 1:9: there is no None: every value is there. What can fail has the type T? and is taken apart with else
+=== py_and W
+if true and not false { print("x") }
+--- 1:9: write &&
+=== py_len W
+let xs = [1, 2]
+print("{len(xs)}")
+--- 2:9: len works on vectors, and this is a list [int]. The number of things in a list is .count
+=== js_length W
+let xs = [1, 2]
+print("{xs.length}")
+--- 2:9: write .count
+=== py_append W
+var xs = [1, 2]
+xs.append(3)
+--- 2:1: a list grows with += : list += [x]
+=== py_neg_index W
+let xs = [1, 2]
+print("{xs[-1]}")
+--- 2:9: places are counted from 0, and none is below that. The last one is xs[xs.count - 1], the last three are xs[xs.count - 3..xs.count]
+=== py_slice W
+let xs = [1, 2, 3]
+print("{xs[1:].count}")
+--- 2:13: a part of a list is written xs[1..xs.count], from place 1 to the end
+=== py_slice2 W
+let xs = [1, 2, 3]
+print("{xs[0:2].count}")
+--- 2:13: a part of a list is written xs[1..xs.count], from place 1 to the end
+=== py_fstring W
+let a = 3
+print(f"{a}")
+--- 2:7: nothing stands before the " of a text: { } takes values in every one
+=== py_print_two W
+let a = 3
+print("a", a)
+--- 2:1: print takes one text: print("x = {x}")
+=== c_printf W
+let a = 3
+printf("%d\n", a);
+--- 2:1: nothing here is called printf. Do you mean print?
+=== js_console W
+console.log("x")
+--- 1:1: nothing here is called console. Do you mean print("...")?
+=== js_template W
+let a = 3
+print(`a ${a}`)
+--- 2:7: texts stand in "double quotes"
+=== text_plus W
+let a = 3
+let b = "a" + a
+--- 2:10: texts are joined in a text: "{a}{b}"; out += "..." makes one longer
+=== text_plus2 W
+let b = "a" + "b"
+--- 1:10: texts are joined in a text: "{a}{b}"; out += "..." makes one longer
+=== cast_c W
+let a = 3
+let b = (float)a / 2
+--- 2:9: a value becomes another kind of value by a function: float(...)
+=== cast_as W
+let a = 3
+let b = a as float
+--- 2:11: there is no `as`: write float(x) or int(x)
+=== pow_op W
+let a = 3.0 ** 2
+--- 1:14: a power is written pow(a, b)
+=== pow_caret W
+let a = 3.0 ^ 2
+--- 1:9: ^ works on whole numbers, not on a number with a fraction (float) and a whole number (int). A power is pow(a, b)
+=== int_div W
+let a = 7 // 2
+let b = 7 / 2
+--- 2:9: both sides are whole numbers. For a share write / 2.0, for whole steps div(a, b)
+=== ternary_py W
+let a = 3 if true else 4
+--- 1:11: one of two values is chosen with c ? a : b
+=== vec_ctor W
+line(vec3(0, 0, 0), Vec3(0, 1, 0), .1, grass.lit)
+--- 1:6: a vector is written (x, y, z)
+--- 1:21: nothing here is called Vec3. Do you mean vec3?
+=== vec_mul W
+let a = (1, 2, 3) * (1, 2, 3)
+--- 1:9: two vectors have several products: dot(a, b), cross(a, b), or part by part (a.x * b.x, a.y * b.y, a.z * b.z)
+=== vec_add_num W
+let a = (1, 2, 3) + 1
+--- 1:9: a vector and a number do not go together: write all its parts, p + (0, 1, 0)
+=== vec_index W
+let a = (1, 2, 3)
+print("{a[0]}")
+--- 2:9: a place or direction (vec3) has no numbered places
+=== colour_ctor W
+line((0, 0, 0), (0, 1, 0), .1, colour(1, 0, 0))
+--- 1:32: a colour is written rgb(r, g, b)
+=== colour_text W
+line((0, 0, 0), (0, 1, 0), .1, "red")
+--- 1:33: c of line wants a colour, and this is a text
+=== colour_ink W
+line((0, 0, 0), (0, 1, 0), .1, grass)
+--- 1:32: c of line wants one colour, and an ink has three: name.lit, name.half or name.shade
+=== ink_unknown W
+line((0, 0, 0), (0, 1, 0), .1, red.lit)
+--- 1:32: there is no ink red. Inks are declared with: ink red
+=== part_material W
+box((0, 0, 0), (1, 1, 1), Rock)
+--- 1:27: part of box wants a part made of this material: write Rock() or Rock(id: 1)
+=== part_ink W
+box((0, 0, 0), (1, 1, 1), grass)
+--- 1:27: part of box wants a Part, and this is an ink (three colours)
+=== part_missing W
+box((0, 0, 0), (1, 1, 1))
+--- 1:1: box needs part: Part
+=== arg_named_eq W
+box((0, 0, 0), half = (1, 1, 1), part = Rock())
+--- 1:16: a named value is written half: value
+=== arg_wrong_name W
+box((0, 0, 0), size: (1, 1, 1), part: Rock())
+--- 1:16: box has no size. It takes centre, half, part
+=== sin_deg W
+let a = sin(90deg)
+--- 1:13: degrees are written with the sign: 90°
+=== degrees W
+let a = 90 degrees
+--- 1:12: degrees are written with the sign: 90°
+=== pi W
+let a = 2 * PI
+--- 1:13: nothing here is called PI. Do you mean 180°?
+=== random W
+let a = random()
+--- 1:9: nothing here is called random. Do you mean rnd?
+=== rand W
+let a = rand() % 5
+--- 1:9: nothing here is called rand. Do you mean rnd?
+=== time W
+let a = time()
+--- 1:9: nothing here is called time. Do you mean t?
+=== struct_braces T
+struct A { x: int }
+let a = A { x: 3 }
+--- 2:11: a value of a struct is made with ( ): A(x: ...)
+=== struct_new T
+struct A { x: int }
+let a = new A(3)
+--- 2:9: there is no new: write A(...)
+=== struct_method T
+struct A { x: int
+  fn get() -> int { return x }
+}
+--- 2:3: a struct has only fields. A function stands at the top of the file and takes the struct: fn f(a: A)
+=== struct_c T
+struct A { int x; float y; };
+--- 1:12: the name comes first, then its type: x: int
+--- 1:19: the name comes first, then its type: y: float
+=== class T
+class A { x: int }
+--- 1:1: class cannot begin a line at the top of a file. Do you mean struct? There stand: let fn thing film ink look material dial mood ground scenery world casters light over shot pass use enum struct
+=== import T
+import math
+let a = 3
+--- 1:1: all .onda files of a folder see each other without a word: leave out import
+=== include T
+#include <math.h>
+let a = 3
+--- 1:1: there are no # lines. All files of a folder see each other; a constant is `let NAME = value`
+=== lambda W
+let f = lambda x: x * 2
+--- 1:16: the statement should end before x
+=== try W
+try { print("x") } catch { }
+--- 1:5: the statement should end before {
+=== null_check W
+var a = null
+if a != null { print("x") }
+--- 1:9: there is no null: every value is there. What can fail has the type T? and is taken apart with else
+--- (the same in line 2)
+=== return_type_missing T
+fn f(x: float) { return x * 2 }
+--- 1:18: this gives nothing back: a plain return ends it. A function that gives something says so: -> float
+=== arg_type_missing T
+fn f(x) -> float = x * 2
+--- 1:7: the type is missing: x: float
+=== dict W
+let d = {"a": 1}
+--- 1:13: the statement should end before :
+=== tuple_assign W
+let a, b = 1, 2
+--- 1:6: one name for each let: let a = 1; let b = 2
+=== swap W
+var a = 1; var b = 2
+a, b = b, a
+--- 2:2: one statement ends here. Two on one line are separated by ; (let a = 1; let b = 2)
+=== global_var T
+var counter = 0
+world { counter += 1 }
+--- 1:1: a film keeps nothing from one frame to the next. For the whole film write let; for one frame a dial, set by the shots; inside a function var is fine
+=== nested_fn W
+fn f(x: float) -> float = x
+--- 1:1: a fn stands at the top of the file, not inside another block
+=== single_quotes W
+print('x')
+--- 1:7: texts stand in "double quotes"
+=== semicolon_for W
+for i in 0..3; { print("x") }
+--- 1:14: a { should stand here, not ;. Blocks always have { }
+=== brace_next_line W
+if true
+{
+  print("x")
+}
+--- 1:8: a { should stand here, not the end of the line. Blocks always have { }
+=== comment_hash W
+# a comment
+print("x")
+--- 1:1: comments begin with // and go to the end of the line
+=== comment_block W
+/* a
+comment */
+print("x")
+--- 1:1: comments begin with // and go to the end of the line
+=== unclosed_text W
+print("x)
+print("y")
+--- 1:7: this text has no closing "
+=== unclosed_brace T
+world {
+  if true {
+    print("x")
+}
+--- 2:11: this { is never closed
+=== unclosed_round W
+print("{max(1, 2}")
+--- 1:12: this ( is never closed
+=== extra_brace W
+if true { print("x") } }
+--- 2:1: this } closes nothing
+=== wrong_case W
+Print("x")
+--- 1:1: nothing here is called Print. Do you mean print?
+=== typo_name W
+let height_of = 3
+print("{hieght_of}")
+--- 2:9: nothing here is called hieght_of. Do you mean height_of?
+=== typo_fn W
+lnie((0, 0, 0), (0, 1, 0), .1, grass.lit)
+--- 1:1: nothing here is called lnie. Do you mean line?
+=== number_f W
+let a = 3.0f + 1.f
+--- 1:9: numbers have no f: write 3.0
+--- 1:16: a number does not end with a point: write 1.0
+=== number_sep W
+let a = 1_000_000
+--- 1:9: a number is written without _
+=== hex_colour W
+line((0, 0, 0), (0, 1, 0), .1, 0xFFCC66)
+--- 1:32: c of line wants a colour, and that is written #FFCC66
+=== hex_colour3 W
+line((0, 0, 0), (0, 1, 0), .1, #FC6)
+--- 1:32: a colour after # has six signs: #ADCC52
+=== bool_py W
+let a = True
+--- 1:9: nothing here is called True. Do you mean true?
+=== not_py W
+if not true { }
+--- 1:4: write !
+=== mod_neg W
+let a = -1 % 12
+print("{a}")
+--- right
+=== compare_chain W
+let a = 3
+if 1 < a < 5 { print("x") }
+--- 2:4: comparisons do not chain: write a < b && b < c
+=== inc_expr W
+var a = 1
+let b = a += 1
+--- 2:11: the statement should end before +=
+=== shadow W
+let a = 1
+if true { let a = 2; print("{a}") }
+--- 2:15: a is in use here already (line 1): take another name
+=== unused_value W
+let a = 1
+a * 2
+--- 2:1: this value is made and not used. Is there a return missing?
+=== return_in_world W
+return 5
+--- 1:1: this gives nothing back: a plain return ends it. A function that gives something says so: -> float
+=== ink_wrong_everywhere T
+fn a() -> colour = gras.lit
+fn b() -> colour = gras.half
+fn c() -> colour = gras.shade
+world { line((0, 0, 0), (0, 1, 0), .1, a()); line((0, 0, 0), (0, 1, 0), .1, b()); line((0, 0, 0), (0, 1, 0), .1, c()) }
+--- 1:20: there is no ink gras. Do you mean grass? Inks are declared with: ink gras
+--- (the same in line 2, line 3)
+=== type_wrong_used T
+struct A { x: flot; y: int }
+let a = A(1, 2)
+let b = a.x + 1
+let c = [a.x, 2]
+world { line((a.x, b, 0), (0, c[0], 0), .1, grass.lit) }
+--- 1:15: there is no type flot. Do you mean float?
+=== let_wrong_used T
+let a = foo(3)
+let b = a + 1
+let c = [a, b]
+world { for x in c { line((x, 0, 0), (0, 1, 0), .1, grass.lit) } }
+--- 1:9: nothing here is called foo. Do you mean floor?
+=== fn_wrong_head T
+fn a(x: float -> float = x
+let b = a(3)
+let c = a(4) + b
+--- 1:5: this ( is never closed
+=== fn_wrong_body T
+fn a(x: float) -> float { let y = ; return y * 2 }
+let b = a(3)
+let c = a(4) + b
+--- 1:35: a value should stand here, not ;
+=== struct_wrong_line T
+struct A { x: int; y int; z: int }
+let a = A(1, 2, 3)
+let b = a.y
+--- 1:20: the name comes first, then its type: int: y
+=== enum_wrong T
+enum A { one, two three }
+let a = A.one
+let b: A = .two
+--- 1:19: a comma is missing before three
+=== look_missing_ink F
+film "A" { }
+ink grass, stone, red
+look day {
+  grass .5 .7 .3 | .3 .5 .3 | .1 .2 .4
+  sky 1 .9 .6 | 1 .8 .6 | .9 .8 .7 | .6 .8 .9 | .3 .7 .9 | .2 .5 .9 | .1 .4 .8
+  sun 1 1 .8; haze .6 .7 .9; under .9 .4 .2
+}
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 3:6: look day has no colours for stone, red. Give them, or take them over: rest from ANOTHER_LOOK
+=== look_row_short F
+film "A" { }
+ink grass
+look day {
+  grass .5 .7 .3 | .3 .5 .3
+  sky 1 .9 .6 | 1 .8 .6 | .9 .8 .7
+  sun 1 1; haze 256 200 100; under .9 .4 .2
+}
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 4:3: grass needs 3 colours (lit | half | shade), here are 2
+--- 5:3: sky needs 7 colours (horizon to zenith), here are 3
+--- 6:7: a colour is three numbers (red green blue, 0 to 1), and one of sun has 2
+--- 6:17: colours go from 0 to 1, and haze has 256
+=== look_commas F
+film "A" { }
+ink grass
+look day {
+  grass = (.5, .7, .3) | (.3, .5, .3) | (.1, .2, .4)
+  sky 1 .9 .6 | 1 .8 .6 | .9 .8 .7 | .6 .8 .9 | .3 .7 .9 | .2 .5 .9 | .1 .4 .8
+  sun: 1 1 .8; haze .6 .7 .9; under .9 .4 .2
+}
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 4:9: a colour in a look stands right behind its name: grass .68 .80 .32
+--- 6:6: a colour in a look stands right behind its name: sun .68 .80 .32
+=== shot_no_length T
+shot "One" { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 1:12: a shot needs its length: shot "One" 4s { ... }
+=== shot_no_name T
+shot One 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 1:6: the name of the shot should stand here, in quotes
+=== shot_camera_words T
+shot "One" 2s { camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 1:17: a dial is set as a whole: camera = Camera(from: (0, 2, -9), to: (0, 1, 0), angle: 40°)
+=== shot_camera_two T
+shot "One" 2s { camera.from = (0, 2, -9); camera.to = (0, 1, 0) }
+--- 1:17: a dial is set as a whole: camera = Camera(from: (0, 2, -9), to: (0, 1, 0), angle: 40°)
+=== shot_draws T
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)); box((0, 0, 0), (1, 1, 1), Rock()) }
+--- 1:67: here only dials are set. What this shot draws goes into its own world { ... }
+=== shot_if T
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)); if t > 1 { stars = 1 } }
+--- 1:67: here stand only let, dial = value, use, world { }, scenery { } and casters { }. Work the value out in a block: name = { ...; return x }
+=== shot_colon T
+shot "One" 2s { camera: Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 1:17: a value is given with = here: camera = ...
+=== shot_dial_typo T
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)); shadow_siz = 3; star = 1 }
+--- 1:67: there is no dial shadow_siz. Do you mean shadow_size?
+--- 1:83: there is no dial star. Do you mean stars?
+=== shot_missing_brace T
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0))
+shot "Two" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 1:15: this { is never closed
+=== world_missing_brace T
+world {
+  for i in 0..3 {
+    line((0, 0, 0), (0, 1, 0), .1, grass.lit)
+}
+fn f(x: float) -> float = x
+let a = f(3)
+--- 2:17: this { is never closed
+=== extra_brace_mid T
+world {
+  line((0, 0, 0), (0, 1, 0), .1, grass.lit) }
+}
+fn f(x: float) -> float = x
+let a = f(3)
+--- 3:1: this } closes nothing
+=== round_missing T
+world {
+  line((0, 0, 0), (0, 1, 0, .1, grass.lit)
+  line((0, 0, 0), (0, 1, 0), .1, grass.lit)
+}
+fn f(x: float) -> float = x
+let a = f(3)
+--- 2:7: this ( is never closed
+=== round_missing_let T
+fn f(x: float) -> float {
+  let a = (x + 3 * 2
+  let b = a + 1
+  return b
+}
+let a = f(3)
+--- 2:11: this ( is never closed
+=== quote_missing T
+let a = "hello
+let b = "world"
+world { print("{a} {b}") }
+--- 1:9: this text has no closing "
+=== quote_missing_call T
+world {
+  print("hello)
+  line((0, 0, 0), (0, 1, 0), .1, grass.lit)
+}
+fn f(x: float) -> float = x
+let a = f(3)
+--- 2:9: this text has no closing "
+=== quote_missing_begin T
+world {
+  print(hello")
+  line((0, 0, 0), (0, 1, 0), .1, grass.lit)
+}
+let a = 3
+--- 2:14: this " ends a text that has no beginning
+=== comma_missing T
+world { line((0, 0, 0) (0, 1, 0), .1, grass.lit) }
+--- 1:24: a comma is missing before (
+=== comma_missing2 T
+world { line((0, 0, 0), (0 1, 0), .1, grass.lit) }
+--- 1:28: a comma is missing before 1
+=== operator_missing T
+let a = 3 4
+--- 1:11: the statement should end before 4
+=== operator_two T
+let a = 3 + * 4
+--- 1:13: a value should stand here, not *
+=== paint_moves T
+material Lamp 9 { paint = rgb(1, 0, 0) + spot.p }
+--- 1:27: a place and a colour do not go together
+=== material_no_number T
+material Lamp { ink = grass }
+world { box((0, 0, 0), (1, 1, 1), Lamp()); box((0, 0, 0), (1, 1, 1), Lamp(id: 2)) }
+--- right
+=== material_same_number T
+material Lamp 3 { ink = grass }
+--- 1:10: the number 3 belongs to Rock (p.onda:0). It is the seed of the strokes: give this one a new number
+=== material_field_typo T
+material Lamp 9 { ink = grass; tratis = [.soft]; colour = grass }
+--- 1:32: a material has no field tratis. Do you mean traits? It has ink traits nib length gap outline haze along across model shadow_only ragged paint glow plain fade flow
+--- 1:50: a material has no field colour. It has ink traits nib length gap outline haze along across model shadow_only ragged paint glow plain fade flow
+=== trait_typo T
+material Lamp 9 { ink = grass; traits = [.sot, .cast] }
+--- 1:42: Trait has no .sot. Do you mean .soft?
+--- 1:48: Trait has no .cast. Do you mean .casts?
+=== trait_no_list T
+material Lamp 9 { ink = grass; traits = .soft }
+--- 1:41: traits wants a list: write [ ] round it
+=== trait_or T
+material Lamp 9 { ink = grass; traits = .soft | .casts }
+--- 1:41: traits are a list: [.soft, .casts], and + joins two lists
+=== ground_no_material F
+film "A" { }
+ink grass
+look day {
+  grass .5 .7 .3 | .3 .5 .3 | .1 .2 .4
+  sky 1 .9 .6 | 1 .8 .6 | .9 .8 .7 | .6 .8 .9 | .3 .7 .9 | .2 .5 .9 | .1 .4 .8
+  sun 1 1 .8; haze .6 .7 .9; under .9 .4 .2
+}
+ground { fn height(x, z: float) -> float = 0 }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 8:1: the ground needs a material with the number 1: material Ground 1 { ink = ... }. Or leave ground { } out: then there is none
+=== ground_head T
+ground { fn height(x: float) -> float = 0; fn kind(p: vec3) -> Ink = grass }
+--- 1:13: height has another head than the engine expects: height(x, z: float) -> float
+--- 1:47: kind has another head than the engine expects: kind(p, n: vec3) -> Ink
+=== ground_unknown T
+ground { fn height(x, z: float) -> float = 0; fn hump(x: float) -> float = 0 }
+--- 1:50: the ground knows no hump. It takes height(x, z: float) -> float,  kind(p, n: vec3) -> Ink,  lie(here: Ink) -> Lie,  hole(a, b, c, d: vec3, cell: float) -> bool,  path_x(z: float) -> float,  path_y(z: float) -> float. Other functions stand outside the block
+=== height_no_ground T
+world { line((0, height(0, 0), 0), (0, 1, 0), .1, grass.lit) }
+--- 1:18: height is asked of the ground, and this film has none with it: ground { fn height(x, z: float) -> float ... }
+=== use_t_param T
+thing bird(t: float) { line((t, 0, 0), (0, 1, 0), .1, grass.lit) }
+world { bird(t) }
+--- 1:12: t is the time and is simply there. Leave it out here; the caller writes `f(...) at t - .1` for another moment
+=== twenty_same T
+fn f(a: Foo, b: Foo) -> Foo { let c: Foo = a; return c }
+let x = f(1, 2)
+let y = f(x, 3)
+--- 1:9: there is no type Foo
+=== many_args T
+world { line((0, 0, 0), (0, 1, 0), .1, grass.lit, 3, 4, 5) }
+--- 1:54: line does not take so many values. It takes a: vec3, b: vec3, width: float, c: colour, pen: Pen
+=== world_twice T
+world { }
+world { }
+--- 2:1: there is a world already (p.onda:1). A film has one; put what you need there, or into a thing that it calls
+=== name_twice T
+fn f() -> int = 3
+fn f() -> int = 4
+let f = 5
+let a = f()
+--- 2:4: f is there already (p.onda:1)
+=== capital_let T
+let Speed = 3
+fn Wave(x: float) -> float = x * Speed
+let a = Wave(2)
+--- 1:5: Speed: only structs, enums and materials begin with a capital: speed
+--- 2:4: Wave: only structs, enums and materials begin with a capital: wave
+=== small_struct T
+struct bird { x: int }
+let a = bird(3)
+let b = a.x
+--- 1:8: bird: the names of structs, enums and materials begin with a capital: Bird
+=== enum_no_point T
+enum Side { left, right }
+fn f(s: Side) -> int = s == left ? 1 : 2
+let a = f(right)
+--- 2:29: a name of an enum is written with a point: .left or Side.left
+--- 3:11: a name of an enum is written with a point: .right or Side.right
+=== enum_int T
+enum Side { left, right }
+fn f(s: Side) -> int = s == 1 ? 1 : 2
+let a = f(0)
+--- 2:24: a Side and a whole number (int) cannot be compared
+--- 3:11: s of f wants a Side, and this is a whole number (int)
+=== scenery_moves_twice T
+let speed = 3 * t
+fn far() -> float = speed + 1
+scenery { box((far(), 0, 0), (1, 1, 1), Rock()); box((speed, 0, 0), (1, 1, 1), Rock()); box((t, 0, 0), (1, 1, 1), Rock()) }
+--- 3:94: scenery stands still for the whole shot, and this leans on t. What moves belongs in world; one moment is chosen with: ... at 0s
+=== camera_missing T
+shot "One" 2s { stars = 1 }
+shot "Two" 2s { stars = 1 }
+--- 1:7: the shot has no camera: camera = Camera(from: (0, 2, -9), to: (0, 1, 0), angle: 40°)
+--- (the same in line 2)
+=== list_mixed T
+let a = [1, "a", 2]
+let b = a[0]
+--- 1:14: a list holds things of one kind: a whole number (int) and a text
+=== list_type_float T
+let a: [float] = [1, 2, "x"]
+--- 1:26: a list holds things of one kind: a whole number (int) and a text
+=== let_type_wrong T
+let a: float = "x"
+let b = a * 2
+let c: int = 2.5
+let d = c + 1
+--- 1:17: a wants a number with a fraction (float), and this is a text
+--- 3:14: c wants a whole number (int), and this may have a fraction (float): floor(x), round(x) or int(x)
+=== if_number T
+let n = 3
+world { if n { print("x") } }
+--- 2:12: if wants a yes or no (bool), and this is a number: write x != 0
+=== not_number T
+let n = 3
+world { if !n { print("x") } }
+--- 2:13: ! wants a yes or no (bool), and this is a number: write x != 0
+=== thrown S
+fn f(n: int) -> [int] { print("f{n}"); return [n, n] }
+fn g() -> text? { return "x" }
+export fn go() { let _ = f(1); let _ = f(2); for _ in 0..2 { let _ = f(3) } let xs = [7 for _ in 0..3]; print("{xs[2]}"); for _, i in xs { print("{i}") } for x, _ in xs { print("{x}") }
+  let _ = g() else _ { return }
+  let _: float = 3; let _ = "a{xs[0]}"; print("end") }
+--- right
+=== thrown_read S
+export fn go() { let _ = 3; print("{_}") }
+--- 1:37: _ stands for what was thrown away and cannot be read. Give it a name: let x = ...
+=== thrown_set S
+fn f() -> int = 3
+export fn go() { _ = f() }
+--- 2:18: a value is thrown away with let _ = ...
+=== thrown_var S
+fn f() -> int = 3
+export fn go() { var _ = f() }
+--- 2:18: what is thrown away does not change: let _ = ...
+=== thrown_top S
+let _ = 3
+export fn go() { }
+--- 1:1: _ stands only in functions and in what draws. At the top of a file give the value a name: let x = ...
+=== thrown_param S
+fn f(_: int) -> int = 3
+export fn go() { let a = f(1) }
+--- 1:6: _ stands for what is thrown away, and here a name is needed
+=== thrown_fn S
+fn _() -> int = 3
+export fn go() { }
+--- 1:4: _ stands for what is thrown away, and here a name is needed
+=== thrown_shot F
+film "x" { let _ = 3 }
+--- 1:12: _ stands only in functions and in what draws. Among settings give the value a name: let x = ...
+=== thrown_field S
+struct A { _: int }
+export fn go() { }
+--- 1:12: _ stands for what is thrown away, and here a name is needed
+=== not_used S
+fn f() -> int = 3
+export fn go() { f() }
+--- 2:18: the value of f is made and not used. If you do not need it: let _ = f(...)
+=== thrown_nothing S
+fn f() { print("a") }
+export fn go() { let _ = f() }
+--- 2:18: this gives no value
+=== thrown_each_twice S
+export fn go() { let a = [[1 for _ in 0..2] for _ in 0..3]; print("{a.count} {a[2].count}") }
+--- right
+=== lang3_wish T
+fn f(x: float) -> float { x * 2 }
+--- 1:27: this value is made and not used. Is there a return missing?
+=== no_return T
+fn f(x: float) -> float { let a = x * 2 }
+--- 1:27: f has to give a value on every way through: the last statement must be return ...
+=== no_return2 T
+fn f(x: float) -> float { if x > 1 { return 2 } }
+--- 1:27: f has to give a value on every way through: the last statement must be return ...
+=== do_nothing T
+fn f(x: float) { return x }
+--- 1:18: this gives nothing back: a plain return ends it. A function that gives something says so: -> float
+=== short_print T
+fn f(x: float) = print("{x}")
+--- 1:18: this gives no value, so it stands in { } and not behind =
+=== short_thing T
+thing f(x: float) = lump((0, 0, 0), x, Rock())
+--- 1:21: this gives no value, so it stands in { } and not behind =
+=== colon_or_comma T
+world { lump((0, 0, 0) 1, Rock(id 3)) }
+--- 1:24: a comma is missing before 1
+=== colon_missing T
+world { lump((0, 0, 0), 1, Rock(grain .y, id: 3)) }
+--- 1:33: a : is missing: grain: .y
+=== comma_vec T
+world { let p = (0, 1, 0); box(p (1, 1, 1), Rock()) }
+--- 1:32: p is a value and no function
+=== world_no_curly T
+shot "Two" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)); world lump((0, 0, 0), 1, Rock()) } }
+--- 1:73: a { should stand here, not lump. Blocks always have { }
+=== else_if_no_curly T
+fn f(x: float) -> float {
+  if x > 1 { return 2 } else return 3
+}
+--- 2:30: a { should stand here, not return. Blocks always have { }
+=== for_no_curly T
+fn f(x: float) -> float {
+  var s = 0.0
+  for i in 0..3
+    s += i
+  }
+  return s
+}
+--- 3:16: a { should stand here, not the end of the line. Blocks always have { }
+=== range_dot T
+world { for i in 0.count { } }
+--- 1:18: a range is written 0..count
+=== range_dot2 T
+world { for i in 0.3 { } }
+--- 1:18: for wants a range 0..n, a list, a table or a text, and this is a number with a fraction (float)
+=== let_block T
+let a =
+  var s = 0.0
+  for i in 0..3 { s += i }
+  return s
+}
+--- 1:7: after = a value is missing. One of several lines stands in { }
+=== head_gone T
+let a = 3
+  let b = 4
+  return b
+}
+fn g() -> float = 3
+--- 4:1: this } closes nothing: line 2 stands in no block
+=== hex T
+material Lamp 4 (tint: colour = rgb(1, 1, 1)) { paint = tint }
+world { box((0, 0, 0), (1, 1, 1), Lamp(tint: 0xFFCC66)) }
+--- 2:46: tint of Lamp wants a colour, and that is written #FFCC66
+=== short_stop T
+fn f() = stop("no")
+--- 1:10: stop(...) stands on a line of its own: if x < 0 { stop("...") }
+=== short_value T
+fn f() = 3
+--- 1:10: this gives nothing back: a plain return ends it. A function that gives something says so: -> float
+=== short_print_2 T
+fn f() = print("a")
+--- 1:10: this gives no value, so it stands in { } and not behind =
+=== return_value T
+fn f() { return 3 }
+--- 1:10: this gives nothing back: a plain return ends it. A function that gives something says so: -> float
+=== return_none T
+fn f(x: float) -> float? { if x > 1 { return none }; return x }
+--- 1:46: none says why there is no value: none("too small")
+=== table T
+world { var m: [text: int] = ["a": 1, "b": 2] }
+--- 1:34: a table begins empty, with [:], and is filled after that: m["a"] = 1
+=== table2 T
+world { let m = ["a": 1, "b": 2] }
+--- 1:21: a table begins empty, with [:], and is filled after that: m["a"] = 1
+=== short_unknown T
+fn f() = foo(3)
+--- 1:10: nothing here is called foo. Do you mean floor?
+=== text_two_lines W
+print("a
+b")
+print("c")
+--- 1:7: a text goes on in the next line if a \ is the last sign of this one
+=== text_three_lines W
+print("a {t}
+b
+c {t}", 1)
+let x: int = "c"
+--- 1:7: a text goes on in the next line if a \ is the last sign of this one
+=== text_two_lines_more W
+let a = max(1, 2); print("a
+  b"); let y: int = "c"
+print("{a}")
+--- 1:26: a text goes on in the next line if a \ is the last sign of this one
+=== text_open_twice W
+let a = "one
+let b = "two
+let c = 3
+--- 1:9: this text has no closing "
+--- (the same in line 2)
+=== text_open_once W
+let a = "one
+let b = "two"
+let c: int = "x"
+--- 1:9: this text has no closing "
+=== text_open_then_comment W
+let a = "one
+// a comment that isn't "quoted
+let c: int = "x"
+--- 1:9: this text has no closing "
+=== text_open_at_end W
+print("a
+--- 1:7: this text has no closing "
+=== text_two_lines_hole W
+print("a {t} and {
+t} b")
+--- 1:7: a text goes on in the next line if a \ is the last sign of this one
+=== text_two_lines_title F
+film "Small
+film" { }
+--- 1:6: a text goes on in the next line if a \ is the last sign of this one
+=== text_four_lines W
+print("a
+b
+
+c
+
+d")
+--- 1:7: a text goes on in the next line if a \ is the last sign of this one
+=== list_65_kept T
+material Lamp 9 { paint = many()[0] > 0 ? rgb(1, 1, 1) : rgb(0, 0, 0) }
+fn many() -> [float; 65] = [i * 1.0 for i in 0..65]
+world { box((0, 0, 0), (1, 1, 1), Lamp()) }
+--- 2:28: the paint of Lamp calls many. All of this runs on the graphics chip, once for every stroke or pixel, and there it cannot be that a list [float; 65] is kept, which is longer than 64. Work it out before: let x = ... at the top of the file

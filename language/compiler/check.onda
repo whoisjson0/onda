@@ -1,0 +1,482 @@
+// check.onda: goes through all that was read: first what everything is called and which type it has, then
+// what stands inside.
+use system
+
+fn says_system() -> bool {
+  var use_ = 0; var shows = 0                     // what shows that it is a film all the same
+  for n in tops {
+    if nodes[n].kind == .use_system && use_ == 0 && library_of(n) == 0 { use_ = n }
+    if nodes[n].kind in [.film, .shot] && shows == 0 { shows = n }
+  }
+  if use_ == 0 || shows == 0 { return use_ > 0 }
+  let name = "{spelled_as(.use)} {spelled_as(.system)}"
+  tell_node(use_,
+    "{name} is for programs that draw no film, and here is one ({where_is(shows)}): leave it out")
+  return false
+}
+fn check() {
+  film.system = says_system()
+  declare_all()
+  head_state = [0 for d in decls]
+  tell_endless()
+  if film.system { refuse_film_words() } else { gather_film() }
+  check_film_facts()
+  check_enums()
+  for kind in with_heads { for d in all_of(kind) { know_head(d) } }
+  check_lets()
+  for kind in [Kind.struct_, .fields, .function] { check_left_out(kind) }
+  check_functions()
+  check_exports()
+  if film.system { finish_system() } else { check_film() }
+}
+var goes_on = false                               // explain also looks at a film with mistakes
+var first_wrong = 0                               // then: how many mistakes there were before it went on
+fn is_over() -> bool {
+  if first_wrong == 0 { first_wrong = wrong_ones }
+  return is_wrong() && !goes_on
+}
+fn check_film() {
+  check_dials()
+  check_inks()
+  check_materials()
+  check_blocks()
+  check_settings_blocks()
+  check_ground()
+  check_looks()
+  tell_mood_rings()
+  if is_over() { return }
+  tell_missing()
+  tell_bare_materials()
+  find_handed()
+  check_lent_parts()
+  find_leans()
+  tell_rings()
+  if is_over() { return }
+  find_reached()
+  gather_shots()
+  if is_over() { return }
+  find_when()
+  if !is_wrong() { check_rules() }
+  if !is_wrong() { note_glides(); give_places() }
+}
+fn tell_missing() {                               // a film has a name, a look and at least one shot
+  var first = 0
+  for t, i in tokens { if i > 0 && !files[t.file].own { first = i; break } }
+  if first == 0 { return }                        // only the files of Onda itself were read
+  if film.node == 0 { tell_token(first, "the film needs its name: {spelled_as(.film)} \"My film\" \{ }") }
+  if film.shots.count > 0 { return }              // then check_looks has told it
+  if film.looks.count == 0 && !is_lost(.look) { tell_token(first, no_look()) }
+  let shot_ = "{spelled_as(.shot)} \"One\" 4{spelled_as(.seconds)}"
+  tell_token(film.node > 0 ? nodes[film.node].token : first,
+    "the film needs a shot: {shot_} \{ {sample_camera("(0, 2, -9)", "(0, 1, 0)")} }")
+}
+fn finish_system() {
+  if is_wrong() { return }
+  find_handed()
+  check_lent_parts()
+  find_leans()
+  tell_rings()
+  if is_wrong() { return }
+  check_changes()
+  find_when()
+  find_used()
+}
+fn node_of(d: int) -> int = decls[d].node
+fn all_of(kind: Kind) -> [int] = [i for d, i in decls if i > 0 && d.kind == kind]     // in decls
+
+// ---- heads ----
+// The types in the heads of structs, functions, dials, materials and moods are looked for when somebody asks,
+// as those of lets are: the length of a list in one of them may need another. So the order is free.
+let with_heads = [Kind.struct_, .fields, .function, .dial, .material, .mood]
+var head_state: [int] = []                        // by the number of the declaration: 1: in work, 2: known
+struct Aside { now: Here; names: [int] }          // what was being checked when something else was asked for
+
+fn know_head(d: int) {
+  let kind = decls[d].kind; let n = node_of(d)
+  if head_state[d] == 2 || !(kind in with_heads) { return }
+  if head_state[d] == 1 { tell_node(n, needs_itself(d)); return }
+  head_state[d] = 1
+  let aside = step_aside()
+  if kind == .function { decls[d].piece = new_piece() }
+  begin(n, decls[d].piece)
+  if kind == .function { check_head(n, d) }
+  else if kind == .dial { decls[d].type = kept_in_list(nodes[n].a, written_type(nodes[n].a)) }
+  else if kind == .material { check_values_of_part(n) }
+  else if kind == .mood { check_values_of_mood(n) }
+  else {
+    for k in kids_of(n) { if nodes[n].mark == .extern_ { check_field_of_c(d, k) } else { check_field(k) } }
+    tell_twice(n, "fields")
+  }
+  step_back(aside)
+  head_state[d] = 2
+}
+fn needs_itself(d: int) -> text = "{name_of(decls[d].word)} needs itself to be worked out"
+fn step_aside() -> Aside {
+  let aside = Aside(now, scope)
+  for l in scope { local_named[locals[l].word] = 0 }
+  scope = []
+  return aside
+}
+fn step_back(aside: Aside) {
+  leave_scope(0)
+  now = aside.now; scope = aside.names
+  for l in scope { local_named[locals[l].word] = l }
+}
+
+// ---- structs and enums ----
+fn check_enums() {
+  for d in all_of(.enum_) {
+    for k in kids_of(node_of(d)) {
+      if begins_big(nodes[k].word) {
+        tell_node(k,
+          "{name_of(nodes[k].word)}: names of values begin small: {with_small(name_of(nodes[k].word))}")
+      }
+    }
+    tell_twice(node_of(d), "names")
+  }
+}
+fn check_field(k: int) {
+  let t = written_type(nodes[k].a); let name = name_of(nodes[k].word)
+  if begins_big(nodes[k].word) { tell_node(k, "{name}: names of values begin small: {with_small(name)}") }
+  nodes[k].type = t
+  if form_of(t) in [.maybe, .function, .nothing, .never] {
+    tell_node(k, "a field cannot be {shown_type(t)}")
+    nodes[k].type = wrong_type
+  }
+  if nodes[k].mark == .var_ { tell_node(k, no_var_in_struct()) }
+  if nodes[k].b > 0 { nodes[k].piece = new_piece() }
+}
+fn no_var_in_struct() -> text =
+  "a field changes if the name that holds it is a {spelled_as(.var_)}: leave it out here"
+// Of a struct that C declares. Its names are C's own, whatever they begin with. A field may lead to
+// something that lies elsewhere: scene: &Scene, or tris: [Tri; n_tris] with a field that says how many.
+fn check_field_of_c(d, k: int) {
+  let a = nodes[k].a; let count = count_of_run(d, a)
+  let t = count > 0 ? list_of(written_type(nodes[a].a)) : written_type(a)
+  let of = count > 0 ? types[t].of : t
+  nodes[k].type = t
+  if nodes[k].b > 0 { nodes[k].piece = new_piece() }
+  if nodes[k].mark == .var_ { tell_node(k, no_var_in_struct()) }
+  if t == wrong_type { return }
+  if nodes[a].kind == .lend && !is_of_c(t) {
+    tell_node(k, "{spelled_as(.bits_and)} leads to a struct of C ({spelled_as(.extern_)} \
+      {spelled_as(.struct_)}), and this is {a_type(t)}")
+  } else if count > 0 && !(written_type(nodes[count].a) in [int_type, wrong_type]) {
+    tell_node(nodes[a].b, "{name_of(nodes[count].word)} says how many there are: it is an {spelled_as(.int)}")
+  } else if !is_kept_by_c(of) || count > 0 && form_of(of) == .fixed {
+    tell_node(k, "a struct of C holds numbers, places, colours, structs of C \
+      and lists of fixed length, and this is {a_type(t)}")
+  }
+}
+fn count_of_run(d, a: int) -> int {               // n_tris in [Tri; n_tris]: that field of d; 0: it is none
+  if nodes[a].kind != .type_fixed || nodes[nodes[a].b].kind != .name { return 0 }
+  let b = nodes[a].b
+  for k, i in kids_of(node_of(d)) {
+    if nodes[k].word != nodes[b].word { continue }
+    nodes[b].means = .field; nodes[b].decl = d; nodes[b].which = i
+    return k
+  }
+  return 0
+}
+fn is_kept_by_c(t: int) -> bool {
+  if form_of(t) == .fixed { return is_kept_by_c(types[t].of) }
+  return is_of_c(t) || form_of(t) in [.whole, .fraction, .yes_no, .byte, .short, .long, .vector, .colour]
+}
+fn tell_twice(n: int, what: text) {
+  var seen: [int: bool] = [:]
+  for k in kids_of(n) {
+    if nodes[k].word in seen {
+      tell_node(k, "{name_of(nodes[n].word)} has two {what} {name_of(nodes[k].word)}")
+    }
+    seen[nodes[k].word] = true
+  }
+}
+// A struct that contains itself has no end. The types as they are written show it, before any is looked up.
+fn tell_endless() {
+  for d in all_of(.struct_) {
+    let name = name_of(decls[d].word); let before = mistakes.count
+    var seen = [false for o in decls]
+    if is_inside(d, d, &seen) {
+      let how = nodes[node_of(d)].mark == .extern_ ? "in C it is a pointer, {spelled_as(.bits_and)}{name}"
+        : "hold the others in a list, [{name}]"
+      tell_node(node_of(d), "{with_a(name)} would contain itself without end: {how}")
+      head_state[d] = 2                           // its fields have no types
+    } else if mistakes.count > before { break }   // too deep: one of them is enough
+  }
+}
+fn is_inside(d, other: int, var seen: [bool], level: int = 0) -> bool {  // d in other?
+  if level == deepest {
+    tell_node(node_of(d),
+      "{with_a(name_of(decls[d].word))} holds structs that hold others, more than {deepest} deep")
+  }
+  if level >= deepest { return false }
+  let n = node_of(other)
+  now.own = is_own(n); now.library = library_of(n)
+  for k in kids_of(n) {
+    let is_run = nodes[n].mark == .extern_ && count_of_run(other, nodes[k].a) > 0  // that lies elsewhere
+    let inner = is_run ? 0 : struct_in(nodes[k].a)
+    if inner == 0 || seen[inner] || head_state[inner] == 2 { continue }
+    seen[inner] = true
+    if inner == d || is_inside(d, inner, &seen, level + 1) { return true }
+  }
+  return false
+}
+fn struct_in(n: int) -> int {                     // A and [A; 3] contain one; 0: none
+  var at_ = n
+  while nodes[at_].kind == .type_fixed { at_ = nodes[at_].a }
+  let d = nodes[at_].kind == .type_name ? find(nodes[at_].word, false) : 0
+  return d > 0 && decls[d].kind == .struct_ ? d : 0
+}
+
+// ---- heads of functions ----
+fn check_head(n, d: int) {
+  let name = name_of(nodes[n].word); let sign = nodes[n].sign
+  let mark = nodes[n].mark; var takes: [int] = []
+  for p in kids_of(n) {
+    let t = nodes[p].kind == .part ? part_type(n, p) : written_type(nodes[p].a)
+    nodes[p].type = t
+    if form_of(t) in [.nothing, .never] {
+      tell_node(p, "a value cannot be {shown_type(t)}")
+      nodes[p].type = wrong_type
+    }
+    if nodes[p].b > 0 && nodes[p].kind == .param {
+      nodes[p].piece = new_piece()
+      if nodes[p].mark == .var_ {
+        tell_node(p,
+          "{name_of(nodes[p].word)} is {handed_over()}, so it has no value of its own to begin with")
+      }
+    }
+    if nodes[p].kind == .param { takes += [nodes[p].type] }
+  }
+  let gives = kept(nodes[n].a, written_type(nodes[n].a))
+  let is_wrong = sign == .thing_ && gives != nothing_type || sign == .pass && gives == never_type
+  let result = is_wrong ? wrong_type : gives
+  decls[d].type = type_number(Type(.function, of: result, params: takes, draws: sign == .thing_))
+  if !now.own { check_kind_of_head(n, name, takes, gives) }
+  if mark == .given || mark == .export && film.system { check_border(n, name, gives, mark) }
+  if decls[d].ground { check_ground_head(n, name, takes, gives) }
+}
+fn check_kind_of_head(n: int, name: text, takes: [int], gives: int) {
+  let sign = nodes[n].sign; let arrow = spelled_as(.evenly); let pass_ = spelled_as(.pass)
+  if sign == .thing_ && gives != nothing_type {
+    tell_node(nodes[n].a, "a {spelled_as(.thing_)} draws and gives nothing back. \
+      What works something out is a {spelled_as(.fn_)}")
+  }
+  if sign != .pass {
+    if nodes[n].c > 0 { tell_node(nodes[n].c, "only a {pass_} says where it runs") }
+    return
+  }
+  if !film.system {
+    if nodes[n].c > 0 {
+      tell_node(nodes[n].c, "where a pass runs is the business of the engine: \
+        leave out `{spelled_as(.on)} {name_at(nodes[nodes[n].c].token)}`")
+    }
+    if nodes[n].number != 2 || takes.count != 2 || gives != colour_type && gives != wrong_type {
+      tell_token(nodes[n].token, "a pass of a film gives the new colour of one pixel: \
+        {pass_} {name}[x, y]() {arrow} {spelled_as(.colour)} \{ ... }")
+    }
+    return
+  }
+  if gives == never_type { tell_node(nodes[n].a, "a pass comes back when all its points are done") }
+  if nodes[n].c == 0 {
+    let on = spelled_as(.on)
+    tell_token(nodes[n].token, "a pass says where it runs: \
+      {pass_} {name}[...](...) {on} {spelled_as(.chip)}, or {on} {spelled_as(.cores)}")
+  }
+  for p in kids_of(n) {
+    if nodes[p].kind == .param && nodes[p].mark == .var_ {
+      tell_node(p, "a pass changes nothing that is handed over. \
+        A part of a list for every point: {spelled_as(.var_)} part: list {spelled_as(.by)} 64")
+    }
+  }
+}
+fn part_type(n, p: int) -> int {                  // var part: near by 64
+  let list = nodes[p].a; let name = name_of(nodes[list].word); let d = find(nodes[list].word, false)
+  if d == 0 || decls[d].kind != .top_var {
+    if d == 0 || decls[d].kind != .wrong {
+      tell_node(p,
+        "a part for every point comes from a list that is a {spelled_as(.var_)} at the top, \
+          and {name} is none")
+    }
+    return wrong_type
+  }
+  let t = let_type(d)
+  nodes[list].means = .top; nodes[list].decl = d
+  nodes[list].type = t; nodes[list].wanted = t
+  if form_of(t) != .list {
+    if t != wrong_type { tell_node(p, "a part for every point comes from a list, and {name} is {a_type(t)}") }
+    return wrong_type
+  }
+  for q in kids_of(n) {
+    if q == p { break }
+    if nodes[q].kind == .part && nodes[nodes[q].a].word == nodes[list].word {
+      tell_node(p, "{name} is given out twice")
+    }
+  }
+  return t
+}
+
+// ---- the border to C ----
+fn check_border(n: int, name: text, gives: int, mark: Word) {
+  if mark == .export && is_in_c(name) {
+    tell_token(nodes[n].token, "{name} is a name of C or its library already: give it another one")
+  }
+  for p in kids_of(n) {
+    if !crosses(nodes[p].type) || mark == .given && nodes[p].mark == .var_ {
+      tell_border(p, name, nodes[p].type)
+    }
+  }
+  if !(gives in [nothing_type, never_type]) && !crosses(gives) { tell_border(nodes[n].a, name, gives) }
+  let leads = what_leads_away(gives)
+  if mark == .export && leads != "" {
+    tell_node(nodes[n].a, "{name} would give away what {leads} leads to, and C only lends that: \
+      give what is needed of it")
+  }
+}
+fn tell_border(n: int, name: text, t: int) {
+  tell_node(n, "{name} crosses the border, and there only numbers, places, colours, \
+    structs of these and lists of fixed length pass, not {a_type(t)}")
+}
+fn is_in_c(name: text) -> bool {
+  let short = name.count > 1 ? name[0..name.count - 1] : ""
+  let last = name.count > 0 ? name[name.count - 1..name.count] : ""
+  return has_word(names_of_c, name) || has_word(math_of_c, name)
+    || last in ["f", "l"] && has_word(math_of_c, short)
+}
+fn has_word(lines: [text], word: text) -> bool {
+  for line in lines {
+    var from = 0
+    for i in 0..=line.count {
+      if i < line.count && line[i] != " " { continue }
+      if line[from..i] == word { return true }
+      from = i + 1
+    }
+  }
+  return false
+}
+let names_of_c = [
+  "auto char const double enum extern float goto inline int long register restrict short signed sizeof",
+  "static struct switch typedef typeof union unsigned void volatile asm NULL main abort abs atexit atof",
+  "atoi atol atoll bsearch calloc div exit free getenv labs ldiv llabs lldiv malloc mblen mbstowcs",
+  "mbtowc qsort rand realloc srand strtod strtof strtol strtold strtoll strtoul strtoull system",
+  "wcstombs wctomb memchr memcmp memcpy memmove memset strcat strchr strcmp strcoll strcpy strcspn",
+  "strdup strerror strlen strncat strncmp strncpy strpbrk strrchr strspn strstr strtok strxfrm clearerr",
+  "fclose feof ferror fflush fgetc fgetpos fgets fopen fprintf fputc fputs fread freopen fscanf fseek",
+  "fsetpos ftell fwrite getc getchar gets perror printf putc putchar puts remove rename rewind scanf",
+  "setbuf setvbuf snprintf sprintf sscanf tmpfile tmpnam ungetc vfprintf vprintf vsnprintf vsprintf",
+  "isalnum isalpha isblank iscntrl isdigit isgraph islower isprint ispunct isspace isupper isxdigit",
+  "tolower toupper asctime clock ctime difftime gmtime localtime mktime strftime time signal raise read",
+  "write open close dup dup2 pipe fork wait waitpid kill sleep usleep unlink rmdir mkdir chdir access",
+  "link select poll send recv socket bind listen accept connect mmap munmap index rindex y0 y1 yn j0 j1",
+  "jn gamma"]
+let math_of_c = [                                 // each also with f and l at its end
+  "acos acosh asin asinh atan atan2 atanh cbrt ceil copysign cos cosh erf erfc exp exp2 expm1 fabs fdim",
+  "floor fma fmax fmin fmod frexp hypot ilogb ldexp lgamma llrint llround log log10 log1p log2 logb",
+  "lrint lround modf nan nearbyint nextafter pow remainder remquo rint round scalbn sin sinh sqrt tan",
+  "tanh tgamma trunc"]
+
+// ---- lets and vars of the top ----
+var in_work: [int] = []                           // in decls: those whose type is being looked for
+
+fn check_lets() {
+  for d in all_of(.top_let) + all_of(.top_var) { let _ = let_type(d) }
+}
+fn let_type(d: int) -> int {                      // looked for when somebody asks: the order is free
+  if decls[d].piece > 0 && !(d in in_work) { return decls[d].type }
+  let n = node_of(d); let name = name_of(decls[d].word)
+  if d in in_work { tell_node(n, needs_itself(d)); return wrong_type }
+  if inside > 500 {
+    tell_node(n, "{name} is needed by a long row of others that stand before it. Put what is needed first")
+    return wrong_type
+  }
+  let aside = step_aside()
+  in_work += [d]
+  decls[d].piece = new_piece()
+  begin(n, decls[d].piece)
+  let t = check_top_let(n, d, name); let leads = nodes[n].mark == .no_word ? what_leads_away(t) : ""
+  if leads != "" {
+    tell_node(n, "{name} would live longer than what {leads} leads to, for C only lends that: \
+      keep what you need of it")
+  }
+  decls[d].type = t
+  if form_of(t) == .list && decls[d].kind == .top_let { decls[d].length = known_length(nodes[n].b) }
+  if decls[d].kind == .top_let { let _ = known_let(d) }                 // not later, through a long row
+  in_work = in_work[0..in_work.count - 1]
+  step_back(aside)
+  return t
+}
+fn check_top_let(n, d: int, name: text) -> int {
+  let a = nodes[n].a; let b = nodes[n].b; let said = a > 0 ? written_type(a) : wrong_type
+  if decls[d].kind == .top_var && !film.system && nodes[n].mark == .no_word {
+    tell_node(n, "a film keeps nothing from one frame to the next. \
+      For the whole film write {spelled_as(.let_)}; for one frame a {spelled_as(.dial)}, \
+      set by the shots; inside a function {spelled_as(.var_)} is fine")
+  }
+  if b == 0 {
+    if !crosses(said) {
+      tell_node(n, "C has no {shown_type(said)}: \
+        numbers, places, colours, structs of these and lists of fixed length cross the border")
+    }
+    return said
+  }
+  if a > 0 { need(b, said, name); return kept(a, said) }
+  let t = value(b)
+  return t != wrong_type && is_kept(n, t) ? t : wrong_type
+}
+
+// ---- values that may be left out: of parameters and fields ----
+fn check_left_out(kind: Kind) {
+  for d in all_of(kind) {
+    for p in kids_of(node_of(d)) {
+      if nodes[p].b == 0 || nodes[p].kind != .param { continue }
+      begin(node_of(d), nodes[p].piece)
+      need(nodes[p].b, nodes[p].type, name_of(nodes[p].word))
+    }
+  }
+}
+
+// ---- bodies of functions ----
+fn check_functions() {
+  for d in all_of(.function) { check_function(node_of(d), d) }
+}
+fn check_function(n, d: int) {
+  let gives = types[decls[d].type].of; let sign = nodes[n].sign
+  let b = nodes[n].b; let c = nodes[n].c
+  begin(n, decls[d].piece)
+  if nodes[c].kind == .leans_on { note_dial(find(nodes[c].word, false), n) }
+  if form_of(gives) == .maybe { no_chip(nodes[n].a, "something can fail") }
+  for p in kids_of(n) { if form_of(nodes[p].type) == .maybe { no_chip(p, "something can fail") } }
+  for p in kids_of(n) {
+    if nodes[p].kind != .part { continue }
+    nodes[p].piece = new_piece(); now.piece = nodes[p].piece
+    need(nodes[p].b, int_type, "the size of a part")
+    now.piece = decls[d].piece
+  }
+  for p in kids_of(n) {
+    let l = add_local(p, nodes[p].type, nodes[p].mark == .var_)
+    locals[l].lent = nodes[p].mark == .var_; locals[l].view = true
+  }
+  if b == 0 { return }
+  now.gives = gives == nothing_type ? .nothing : gives == never_type ? .no_end : .value
+  now.type = gives
+  now.draws = sign == .thing_ ? .thing_ : .no_word
+  check_body(b)
+  if gives in [nothing_type, maybe_of(nothing_type)] || sign == .thing_ || leaves(b) { return }
+  if gives == wrong_type && (sign == .pass || means_no_value(nodes[n].a)) { return }
+  if gives == never_type { tell_an_end(n, b) } else { tell_no_return(n, b, name_of(nodes[n].word)) }
+}
+fn means_no_value(type: int) -> bool =            // -> void, -> nevr
+  type > 0 && nearest_type(name_of(nodes[type].word)) in [spelled_as(.nothing), spelled_as(.never)]
+fn tell_an_end(n, b: int) {                       // of a function that never comes back
+  let what = "{name_of(nodes[n].word)} never comes back, so nothing may lead to its end: \
+    the last statement must be {spelled_as(.stop)}(...), or a call of another such function"
+  if nodes[b].count > 0 { tell_node(kid(b, nodes[b].count - 1), what) }
+  else { tell_token(nodes[n].token, what) }
+}
+fn tell_no_return(n, b: int, name: text) {
+  if nodes[b].count > 0 && is_unused(kid(b, nodes[b].count - 1)) { return }  // \{ x * 2 }
+  let what = "{name} has to give a value on every way through: \
+    the last statement must be {spelled_as(.return_)} ..."
+  if nodes[b].count > 0 { tell_node(kid(b, nodes[b].count - 1), what) }
+  else { tell_token(nodes[n].token, what) }
+}

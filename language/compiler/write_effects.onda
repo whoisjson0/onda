@@ -1,0 +1,313 @@
+// write_effects.onda: what working something out reads and changes. C works out the parts of an expression in
+// any order, Onda from left to right: where the order shows, the earlier part is saved in a variable first.
+use system
+
+struct CRoot {                    // whose place xs[3].p.x is
+  top: int = 0                    // in decls: a var of the top
+  local: int = 0                  // in locals
+}
+fn c_root_name(n: int) -> int {   // the node of the name itself
+  var k = n
+  while nodes[k].kind in [.field, .place, .lend] { k = nodes[k].a }
+  return k
+}
+fn c_root(n: int) -> CRoot {      // both 0: of nobody, it is a new value
+  let k = c_root_name(n)
+  if nodes[k].kind != .name { return CRoot() }
+  if nodes[k].means == .local { return CRoot(local: nodes[k].decl) }
+  if nodes[k].means == .top && decls[nodes[k].decl].kind == .top_var { return CRoot(top: nodes[k].decl) }
+  return CRoot()
+}
+fn c_same_root(a, b: int) -> bool {
+  let x = c_root(a); let y = c_root(b)
+  return x.top == y.top && x.local == y.local
+}
+fn c_all_below(n: int) -> [int] { // n and everything that hangs on it
+  var all = [n]; var next = 0
+  while next < all.count {
+    let node = nodes[all[next]]
+    if node.a > 0 { all += [node.a] }
+    if node.b > 0 { all += [node.b] }
+    if node.c > 0 { all += [node.c] }
+    if node.kind != .row { for i in 0..node.count { all += [kids[node.first + i]] } }
+    next += 1
+  }
+  return all
+}
+
+// The lets, vars and functions of the top that this node asks for. Four of the engine's functions ask the
+// ground of the film, so whoever names one asks all functions of that. No other may seem to do so: a let that
+// asks placed() would come after the lets that the ground asks for, also after one that leans on this let.
+let c_ask_ground = [Word.ground_normal, .path_at, .path_dir, .cells]
+fn c_asks(n: int) -> [int] {
+  let d = nodes[n]
+  if !(d.kind in [.name, .call]) || d.means != .top { return [] }
+  let to = decls[d.decl]
+  if !(to.kind in [.top_let, .top_var, .function]) { return [] }
+  if !to.own || !(as_word(to.word) in c_ask_ground) { return [d.decl] }
+  return [d.decl] + [i for f, i in decls if f.ground]
+}
+
+// ---- sets of vars of the top, a bit for each ----
+// An extern fn may read and change any extern var, and nobody here sees it. Two bits stand for that:
+// c_seen_by_c is among the reads of an extern fn and the changes of whoever changes such a var; c_set_by_c is
+// among the changes of the one and the reads of the other.
+let c_seen_by_c = 0
+let c_set_by_c = 1
+var c_var_numbers: [int] = []     // by decl
+fn c_put_in(var set: [long], i: int) {
+  while set.count <= div(i, 64) { set += [0] }
+  set[div(i, 64)] = set[div(i, 64)] | long(1) << (i % 64)
+}
+fn c_put_all(var set: [long], more: [long]) {
+  while set.count < more.count { set += [0] }
+  for bits, i in more { set[i] = set[i] | bits }
+}
+fn c_have_common(a, b: [long]) -> bool {
+  for i in 0..min(a.count, b.count) { if (a[i] & b[i]) != 0 { return true } }
+  return false
+}
+fn c_is_in(set: [long], i: int) -> bool =
+  div(i, 64) < set.count && (set[div(i, 64)] >> (i % 64) & 1) == 1
+fn c_has_var(set: [long], decl: int) -> bool = c_is_in(set, c_var_numbers[decl])
+fn c_changes_var(e: CEffects, decl: int) -> bool =
+  c_has_var(e.changes, decl) || c_is_open_to_c(decl) && c_is_in(e.changes, c_set_by_c)
+fn c_is_open_to_c(decl: int) -> bool =                 // an extern var, but no extern let: that stays
+  nodes[decls[decl].node].mark == .extern_ && !stays_in_c(decl)
+
+struct CEffects {
+  reads: [long] = []              // vars of the top that are named at all, also those that are only set
+  changes: [long] = []
+  resizes: [long] = []            // those of them of which a list may have another count afterwards
+  reads_own: [int] = []           // in locals
+  changes_own: [int] = []         // also those that are handed on, for they are empty afterwards
+  talks: bool = false             // prints or calls C: then the order shows outside
+  stops: bool = false  // may end the program: a place that is not there, a division by 0, a call without end
+}
+// by decl: what a function does, also through others; [0]: any function that is
+var c_functions: [CEffects] = []
+                                  // handed over to another one somewhere
+fn c_note_function(var all: CEffects, f: CEffects) {
+  c_put_all(&all.reads, f.reads)
+  c_put_all(&all.changes, f.changes)
+  c_put_all(&all.resizes, f.resizes)
+  all.talks = all.talks || f.talks
+  all.stops = all.stops || f.stops
+}
+fn c_is_owner(l: int) -> bool = !locals[l].view && !locals[l].lent && c_owns(locals[l].type)
+fn c_called_function(n: int) -> int =  // in decls; -1: none. A struct works out what is left out
+  nodes[n].kind != .call ? -1 : nodes[n].means == .local ? 0 : nodes[n].means == .top ? nodes[n].decl : -1
+
+fn c_effects(n: int) -> CEffects {
+  var all = CEffects()
+  if n == 0 { return all }
+  for k in c_all_below(n) {
+    c_note_node(&all, k)
+    let f = c_called_function(k)
+    if f >= 0 { c_note_function(&all, c_functions[f]) }
+  }
+  return all
+}
+fn c_note_node(var all: CEffects, k: int) {
+  let node = nodes[k]
+  if node.kind == .name && node.means == .local {
+    if !(node.decl in all.reads_own) { all.reads_own += [node.decl] }
+    let may_go = locals[node.decl].last == k && c_is_owner(node.decl) && !c_only_looks[k]
+    if may_go { all.changes_own += [node.decl] }
+  }
+  if node.kind == .name && node.means == .top && decls[node.decl].kind == .top_var {
+    c_put_in(&all.reads, c_var_numbers[node.decl])
+    if c_is_open_to_c(node.decl) { c_put_in(&all.reads, c_set_by_c) }
+  }
+  if node.kind == .call && node.means == .always && node.sign in [.print, .stop] { all.talks = true }
+  if c_may_stop(k) { all.stops = true }
+  if node.kind in [.set, .lend, .part] {               // .part: a pass whose points own a part of it each
+    let root = c_root(node.a)
+    if root.top > 0 {
+      c_put_in(&all.changes, c_var_numbers[root.top])
+      if c_is_open_to_c(root.top) { c_put_in(&all.changes, c_seen_by_c) }
+      if node.kind != .part && c_resizes(node.a) { c_put_in(&all.resizes, c_var_numbers[root.top]) }
+    }
+    if root.local > 0 { all.changes_own += [root.local] }
+  }
+}
+
+fn c_may_stop(n: int) -> bool {   // the node itself, not what hangs on it
+  if !c_knows_functions { return true }                // whether a place stays there, they decide
+  let node = nodes[n]; let sign = node.sign
+  if node.kind == .place && nodes[node.b].kind == .range { return true }
+  if node.kind == .place {
+    return types[nodes[node.a].type].form in [.list, .fixed, .text] && !c_is_place_in(node.b, node.a)
+  }
+  if node.kind == .two && sign == .modulo || node.kind == .set && sign == .keeps_rest {
+    return c_may_be_0(node.b)
+  }
+  if node.kind == .layer { return !known(node.a).known }              // there may be none like it
+  if node.kind == .range { return node.c > 0 && !known(node.c).known }                    // a step of 0
+  if node.kind == .call && node.means == .top {        // a pass over -1 points, cells without a size
+    let d = decls[node.decl]
+    return nodes[d.node].sign == .pass || d.own && as_word(d.word) == .cells
+  }
+  if node.kind != .call || node.means != .always { return false }
+  let all = kids_of(n)
+  if sign == .div { return c_may_be_0(nodes[all[1]].b) }
+  if sign in [.min, .max] && all.count == 1 || sign == .mix && all.count == 2 || sign == .pick {
+    return known_length(nodes[all[sign == .pick ? 1 : 0]].b) < 1                          // it may be empty
+  }
+  return sign in [.byte, .short]
+}
+
+fn c_may_be_0(n: int) -> bool {   // a whole number that something is divided by
+  if types[nodes[n].type].form == .long { return !c_is_not_0(n) }
+  if types[nodes[n].type].form == .fraction { return false }
+  let bounds = c_bounds(n)
+  return bounds.low <= 0 && bounds.high >= 0
+}
+
+// ---- rings: functions that call each other. What stands in a ring comes after what it calls outside ----
+fn c_rings(calls: [[int]]) -> [[int]] {
+  var rings: [[int]] = []
+  var number = [0 for c in calls]; var least = [0 for c in calls]  // least: the first one it reaches
+  var next = [0 for c in calls]; var is_open = [false for c in calls]
+  var open: [int] = []; var path: [int] = []; var count = 0
+  for start in 0..calls.count {
+    if number[start] == 0 { path += [start] }
+    while path.count > 0 {
+      let f = path[path.count - 1]
+      if number[f] == 0 { count += 1; number[f] = count; least[f] = count; open += [f]; is_open[f] = true }
+      if next[f] < calls[f].count {
+        let g = calls[f][next[f]]
+        next[f] += 1
+        if number[g] == 0 { path += [g] } else if is_open[g] { least[f] = min(least[f], number[g]) }
+        continue
+      }
+      path = path[0..path.count - 1]
+      if path.count > 0 { let by = path[path.count - 1]; least[by] = min(least[by], least[f]) }
+      if least[f] < number[f] { continue }
+      var from = open.count - 1
+      while open[from] != f { from -= 1 }
+      for g in open[from..open.count] { is_open[g] = false }
+      rings += [open[from..open.count]]
+      open = open[0..from]
+    }
+  }
+  return rings
+}
+
+var c_calls_itself: [bool] = []   // by decl: directly, or through others
+// What functions change decides which places are surely there, and that decides which functions may stop. So:
+// first what they change, and each of them may stop; then the places; then once more, now with who may stop.
+var c_knows_functions = false     // c_functions says at least what each changes
+fn c_effects_begin() {
+  c_know_nothing()
+  c_find_looks()
+  c_functions = [CEffects() for d in decls]; c_knows_functions = false
+  c_find_effects()
+  c_knows_functions = true
+  c_learn()
+  c_find_effects()
+}
+// Of all functions: what each does itself, and what comes in through its calls.
+fn c_find_effects() {
+  c_node_signs = []
+  c_var_numbers = [0 for d in decls]
+  var vars = 2; var has_open = false                   // is there an extern var?
+  for d, i in decls {
+    if d.kind != .top_var { continue }
+    c_var_numbers[i] = vars; vars += 1
+    has_open = has_open || c_is_open_to_c(i)
+  }
+  var functions = [CEffects() for d in decls]          // c_functions is still what was found before
+  c_calls_itself = [false for d in decls]
+  var calls: [[int]] = [[] for d in decls]; var names = calls  // names: also those that it hands on
+  var is_callee = [false for n in nodes]
+  for n in nodes { if n.kind == .call { is_callee[n.a] = true } }
+  for n, k in nodes {
+    if n.kind == .name && n.means == .top && decls[n.decl].kind == .function && !is_callee[k] {
+      calls[0] += [n.decl]
+    }
+  }
+  let exported = [i for d, i in decls if d.kind == .function && c_is_for_c(i)]
+  for i in 1..decls.count {
+    if !(decls[i].kind in [.function, .struct_, .material]) { continue }
+    for k in c_all_below(decls[i].node) {
+      c_note_node(&functions[i], k)
+      let f = c_called_function(k)
+      let named = nodes[k].kind == .name && nodes[k].means == .top ? nodes[k].decl : f
+      if f >= 0 && !(f in calls[i]) { calls[i] += [f] }
+      if named > 0 && decls[named].kind == .function && !(named in names[i]) { names[i] += [named] }
+    }
+    if decls[i].kind == .function && c_result(i) == never_type { functions[i].stops = true }
+    let mark = nodes[decls[i].node].mark
+    if mark == .extern_ || mark == .given {
+      functions[i].talks = true; calls[i] += [0] + exported      // C may call back what it was handed, too
+      if !has_open { continue }
+      c_put_in(&functions[i].reads, c_seen_by_c); c_put_in(&functions[i].changes, c_set_by_c)
+    }
+  }
+  for ring in c_rings(names) {
+    if ring.count == 1 && !(ring[0] in names[ring[0]]) { continue }
+    for f in ring { c_calls_itself[f] = true; functions[f].stops = true }
+  }
+  for ring in c_rings(calls) {
+    var all = CEffects()
+    for f in ring {
+      c_note_function(&all, functions[f])
+      for g in calls[f] { c_note_function(&all, functions[g]) }
+    }
+    for f in ring { functions[f] = all }
+  }
+  c_functions = functions
+  c_node_signs = []               // they were asked for before all of this was known
+}
+
+// ---- does the order show? ----
+let c_talks = 16; let c_stops = 64; let c_acts = 128; let c_sizes = 256
+// by node: which of the four sets of its effects are not empty (1, 2, 4, 8), and: it talks, it may stop, it
+// does more than give a value, some list may have another count afterwards (8 also counts the last look at a
+// name, which may take its memory along); 32 is always there
+var c_node_signs: [int] = []
+fn c_signs(n: int) -> int {
+  if n == 0 { return 0 }
+  while c_node_signs.count < nodes.count { c_node_signs += [0] }
+  if c_node_signs[n] == 0 {
+    var own = CEffects()
+    c_note_node(&own, n)
+    let f = c_called_function(n)
+    if f >= 0 { c_note_function(&own, c_functions[f]) }
+    let acts = own.changes.count > 0 || own.talks || nodes[n].kind in [.set, .lend]
+    let sizes = f >= 0 && c_functions[f].changes.count > 0
+      || nodes[n].kind in [.set, .lend] && !is_simple(nodes[nodes[n].a].type)
+    var signs = 32 | (own.reads.count > 0 ? 1 : 0) | (own.changes.count > 0 ? 2 : 0)
+      | (own.reads_own.count > 0 ? 4 : 0) | (own.changes_own.count > 0 ? 8 : 0)
+      | (own.talks ? c_talks : 0) | (own.stops ? c_stops : 0) | (acts ? c_acts : 0) | (sizes ? c_sizes : 0)
+    signs = signs | c_signs(nodes[n].a) | c_signs(nodes[n].b) | c_signs(nodes[n].c)
+    if nodes[n].kind != .row { for i in 0..nodes[n].count { signs = signs | c_signs(kid(n, i)) } }
+    c_node_signs[n] = signs
+  }
+  return c_node_signs[n]
+}
+fn c_order_shows(a, b: int) -> bool {                  // a comes before b
+  let x = c_signs(a); let y = c_signs(b)
+  let top = (x & 2) > 0 && (y & 3) > 0 || (x & 1) > 0 && (y & 2) > 0
+  let own = (x & 8) > 0 && (y & 4) > 0 || (x & 4) > 0 && (y & 8) > 0
+  if (x & c_talks) > 0 && (y & (c_talks | c_stops)) > 0 || (x & c_stops) > 0 && (y & c_talks) > 0 {
+    return true
+  }
+  if !top && !own { return false }
+  let p = c_effects(a); let q = c_effects(b)
+  if c_have_common(p.changes, q.reads) || c_have_common(p.changes, q.changes) { return true }
+  if c_have_common(p.reads, q.changes) { return true }
+  for l in q.changes_own { if l in p.reads_own { return true } }
+  for l in p.changes_own { if l in q.reads_own { return true } }
+  return false
+}
+fn c_does(n: int) -> bool = (c_signs(n) & c_acts) > 0              // more than give a value?
+fn c_shows(n: int) -> bool = (c_signs(n) & (c_acts | c_stops)) > 0  // would anybody miss it?
+fn c_changes_root(n: int, root: CRoot) -> bool {       // does anything in n change it?
+  let signs = c_signs(n)
+  if (signs & 10) == 0 { return false }
+  let e = c_effects(n)
+  return root.top > 0 && c_changes_var(e, root.top) || root.local > 0 && root.local in e.changes_own
+}
+fn c_is_simple(n: int) -> bool = n == 0 || nodes[n].kind in [.number, .hex, .letters, .dot, .empty_table]

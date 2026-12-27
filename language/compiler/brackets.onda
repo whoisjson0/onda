@@ -1,0 +1,240 @@
+// brackets.onda: which bracket closes which, and what is meant where one is missing or too many.
+//
+// Whoever reads the tokens always gets brackets that match: where one is missing, a closing one without width
+// is put in. The mistake is told once. Until it is sure again what belongs to what, the tokens are unclear:
+// nothing that is found wrong in them is told.
+use system
+
+struct Bracket { token, left, line: int }            // left: how far its statement is indented;
+                                                  // line: the byte at which its own line begins
+var open: [Bracket] = []                             // the first `depth` of them are open now
+var depth = 0
+var base = 0                                      // so many were open already where the hole of a text began
+
+struct Stretch { first, last: int }               // in tokens
+var unclear: [Stretch] = []
+var trouble = 0                                   // from this token on it is unclear here; 0: all is well
+var is_curly_trouble = false                      // then the next declaration is clear, not the next line
+
+struct Stray { token, marked: int }               // a } without its \{, and the token at which that was told
+var strays: [Stray] = []
+
+// What the lines look like, for the case that \{ and } do not come out even.
+var line_from = 0                                 // the byte at which this line begins
+var is_first = true                               // nothing stands before this place in its line
+var left = 0                                      // how far the line is indented
+var statement_left = 0                            // the same for the line where this statement begins
+var not_closed = 0                                // the first \{ whose } stands farther left than its line
+var guess = -1                                    // in mistakes: a \{ that a new declaration left open
+var guess_by = 0                                  // its } ; the first token of that declaration
+var too_early = 0                                 // the first } farther to the right than the line of its \{
+var loose_from = 0                                // the first token that is indented and stands in no block
+
+fn is_unclear(token: int) -> bool {
+  for s in unclear { if token >= s.first && token <= s.last { return true } }
+  return false
+}
+fn forget_brackets() {                            // before a file
+  depth = 0; base = 0
+  trouble = 0; is_curly_trouble = false
+  line_from = 0; is_first = true; left = 0
+  statement_left = 0; not_closed = 0; too_early = 0
+  guess = -1; loose_from = 0
+}
+fn begin_line() { line_from = here; is_first = true }
+fn note_first() {                                 // what comes next is the first thing in its line
+  left = here - line_from; is_first = false
+  if begins_statement() { statement_left = left }
+}
+fn last_token() -> Token = tokens[tokens.count - 1]
+fn begins_statement() -> bool {
+  let last = last_token()
+  return last.file != reading || last.shape == .line_end
+    || last.shape == .sign && last.word == int(Word.open_curly)
+}
+
+// ---- open and close ----
+fn open_bracket(token: int) {
+  let new = Bracket(token, statement_left, line_from)
+  if depth < open.count { open[depth] = new } else { open += [new] }
+  depth += 1
+}
+fn bracket(k: int) -> Word = as_word(tokens[open[k].token].word)
+fn is_curly_open() -> bool = depth > base && bracket(depth - 1) == .open_curly  // the innermost
+fn is_round_open() -> bool = depth > base && bracket(depth - 1) != .open_curly             // ( or [
+fn closer_of(sign: Word) -> Word =
+  sign == .open_round ? .close_round : sign == .open_square ? .close_square : .close_curly
+fn opener_of(sign: Word) -> Word =
+  sign == .close_round ? .open_round : sign == .close_square ? .open_square : .open_curly
+fn pair_up(token: int) {                          // it closes the innermost one
+  depth -= 1
+  let other = open[depth].token
+  tokens[token].partner = other; tokens[other].partner = token
+}
+fn close_bracket(sign: Word, start: int) {        // the sign stands from start to here
+  var k = depth - 1
+  while k >= base && bracket(k) != opener_of(sign) { k -= 1 }
+  if k >= base {
+    close_missing(k + 1)
+    add_token(.sign, start, int(sign))
+    if sign == .close_curly && left == start - line_from { compare_lines(open[k]) }
+    pair_up(tokens.count - 1)
+  } else if is_round_open() {                     // none of its kind is open, so another one was meant
+    let other = open[depth - 1].token; let its = spelled_as(bracket(depth - 1))
+    add_token(.sign, start, int(closer_of(bracket(depth - 1))))
+    tell_trouble(other, tokens.count - 1,
+      "this {spelled_as(sign)} does not close the {its} of line {place_of(other).line}")
+    pair_up(tokens.count - 1)
+  } else {
+    add_token(.wrong, start)
+    tell_stray(sign, tokens.count - 1)
+  }
+}
+fn compare_lines(o: Bracket) {                       // a } that begins its line, and its \{
+  if left < o.left && not_closed == 0 { not_closed = o.token }
+  if left > o.left && too_early == 0 { too_early = tokens.count - 1 }
+}
+fn tell_stray(sign: Word, me: int) {
+  let is_curly = sign == .close_curly; let is_new = is_curly && trouble == 0
+  let what = "this {spelled_as(sign)} closes nothing"
+  if is_new && guess >= 0 { guess_better(me); return }
+  if is_new { strays += [Stray(me, too_early > 0 ? too_early : me)] }
+  if is_new && too_early > 0 {
+    tell_trouble(too_early, too_early,
+      "there is one {spelled_as(sign)} too many, and by its place it is this one", true)
+  } else if is_new && loose_from > 0 {
+    tell_trouble(loose_from, me, "{what}: line {place_of(loose_from).line} stands in no block", true)
+  } else {
+    tell_trouble(trouble == 0 ? begin_of_statement(me) : me, me, what, is_curly)
+  }
+}
+fn take_back_stray(from: int) {                   // a \{ is missing here: the next lonely } is no news
+  for s in strays {
+    if s.token <= from { continue }
+    for k in from + 1..s.token { if tokens[k].shape == .name && begins_line(k) { return } }
+    take_back(s.marked)
+    return
+  }
+}
+fn begin_of_statement(token: int) -> int {        // in which this token stands
+  var from = token
+  while from > 1 && !ends_statement(from - 1) { from -= 1 }
+  return from
+}
+fn guess_better(last: int) {                      // there is the }: the declaration stands inside of its \{ }
+  let t = tokens[guess_by]
+  mistakes[guess] = Mistake(t.file, t.start, t.end,
+    "{with_a(words[t.word])} stands at the top of the file, not inside another block")
+  lines_told[guess] = place_of(guess_by).line
+  unclear += [Stretch(guess_by, last)]
+  guess = -1
+}
+fn ends_statement(token: int) -> bool {
+  let t = tokens[token]
+  return t.file != reading || t.shape == .line_end
+    || t.shape == .sign && as_word(t.word) in [.open_curly, .close_curly]
+}
+
+// ---- what is missing ----
+fn tell_trouble(from, marked: int, what: text, curly: bool = false) {
+  if trouble == 0 && (curly || told_near <= begin_of_statement(marked)) { tell_token(marked, what) }
+  be_unclear(from, curly)
+}
+fn be_unclear(from: int, curly: bool = false) {
+  trouble = trouble == 0 ? from : min(trouble, from)
+  is_curly_trouble = is_curly_trouble || curly
+}
+fn be_clear() {
+  if trouble > 0 { unclear += [Stretch(trouble, tokens.count - 1)] }
+  trouble = 0; is_curly_trouble = false
+}
+fn never_closed(token: int) -> text = "this {words[tokens[token].word]} is never closed"
+fn close_missing(count: int) {                    // so many stay open
+  if depth <= count { return }
+  let last = open[depth - 1].token
+  tell_trouble(open[count].token, last, never_closed(last), bracket(depth - 1) == .open_curly)
+  close_silently(count)
+}
+fn close_silently(count: int) {
+  while depth > count {
+    let place = last_token().end
+    tokens += [Token(.sign, int(closer_of(bracket(depth - 1))), file: reading, start: place, end: place)]
+    pair_up(tokens.count - 1)
+  }
+}
+fn end_silently() {                               // the statement, if nothing has ended it yet
+  let last = last_token()
+  if last.shape != .line_end { tokens += [Token(.line_end, file: reading, start: last.end, end: last.end)] }
+}
+
+// Before something that begins at `here`: does it show that a ( or [ was not closed? c: its first byte.
+fn look_for_missing(c: byte) {
+  let w = is_letter(c) ? word_ahead(here) : .no_word
+  if is_first && base == 0 {
+    note_first()
+    if depth == 0 && c != "}" {
+      if left == 0 { loose_from = 0 }
+      else if loose_from == 0 && begins_statement() { loose_from = tokens.count }
+    }
+    if left == 0 && begins_declaration(w) { begin_afresh(); return }
+  } else { is_first = false }
+  if !is_round_open() { return }
+  let is_new = left == here - line_from && is_letter(c) && !(w in [.in_, .at_, .else_, .for_, .by])
+  if shows_missing(c, w, is_new) {
+    var count = depth - 1
+    while count > base && bracket(count - 1) != .open_curly { count -= 1 }
+    close_missing(count)
+  } else if is_new && ends_value() {
+    var count = depth
+    while count > base && bracket(count - 1) != .open_curly && left <= open[count - 1].left { count -= 1 }
+    close_missing(count)
+  } else { return }
+  if is_new { end_silently(); statement_left = left }
+}
+fn shows_missing(c: byte, w: Word, is_new: bool) -> bool {  // such a thing never stands in ( ) or [ ]
+  if w in [.let_, .while_, .return_, .break_, .continue_] { return is_new || ends_value() }
+  if c == "\{" { return ends_value() }
+  return c == ";" && bracket(depth - 1) == .open_round && !is_loop_of_c()
+}
+fn is_loop_of_c() -> bool {                       // for (int i = 0; ...
+  let before = tokens[open[depth - 1].token - 1]
+  return before.shape == .name && before.word == int(Word.for_)
+}
+fn ends_value() -> bool {                         // may the last token be the end of a value?
+  let last = last_token(); let w = as_word(last.word)
+  if last.shape == .name { return spelled[int(w)].sort != .reserved && w != .by || w in [.true_, .false_] }
+  return last.shape in [.number, .hex, .letters]
+    || last.shape == .sign && w in [.close_round, .close_square, .close_curly] || is_percent()
+}
+fn word_ahead(i: int) -> Word = as_word(word_number(part_of_file(i, end_of_name(i))))
+
+// ---- the next declaration: there all is clear again ----
+fn begins_declaration(w: Word) -> bool {
+  let i = next_in_line(end_of_name(here)); let c = byte_at(i)
+  if depth == 0 { return int(w) in int(Word.film)..=int(Word.fields) || w in [.let_, .var_, .fn_, .thing_] }
+  if w in [.ground, .over] { return c == "\{" && !is_operator(last_token()) }    // for x in over \{
+  if w == .fn_ && depth == 1 && is_ground(tokens[open[0].token - 1]) { return false }
+  let begins = [Word.fn_, .thing_, .shot, .film, .ink, .look, .material, .dial, .mood, .pass, .struct_,
+    .enum_, .extern_, .given, .export]
+  return w in begins && (is_letter(c) && spelled[int(word_ahead(i))].sort != .reserved || c == "\"")
+}
+fn is_operator(t: Token) -> bool = t.shape in [.sign, .name] && spelled[int(as_word(t.word))].level > 0
+fn is_ground(t: Token) -> bool = t.shape == .name && t.word == int(Word.ground)
+fn next_in_line(from: int) -> int {               // the byte after some spaces
+  var i = from
+  while is_space(byte_at(i)) { i += 1 }
+  return i
+}
+fn begin_afresh() {                               // a declaration begins here, or the file ends
+  if depth > 0 {
+    let last = open[depth - 1].token; let is_curly = is_curly_open()
+    let o = is_curly && not_closed > 0 ? not_closed : last
+    let count = mistakes.count
+    tell_trouble(o, o, never_closed(o), true)
+    close_silently(0)
+    end_silently()
+    if mistakes.count > count && is_curly { guess = count; guess_by = tokens.count }
+  }
+  be_clear()
+  not_closed = 0; too_early = 0; statement_left = 0
+}

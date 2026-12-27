@@ -1,0 +1,367 @@
+// bodies: things with weight. They fall, tip, roll, hang on pins, tear off, tumble in the wind, strike and break.
+// The way of a body is worked out once a shot, in a `let` at the top; every picture then reads its moment:
+//   let crate = bodies_run((4, 9, 10), half: (.6, .6, .6), turn: 20°)
+//   world {
+//     let b = bodies_now(crate)
+//     place (b.p, turn: b.turn, axis: b.axis) { box((0, 0, 0), crate.half, BodiesWood()) }
+//   }
+// It strikes the film's ground, and the walls, the water and the other bodies that it is told of.
+
+use wind
+use walls
+
+// What a body is. A barrel lies along its y; `half` of it: radius, half its length, radius. Of a ball: its radius
+export enum BodiesShape { box, barrel, ball }
+// When and where it struck, metres a second
+export struct BodiesHit { time: float; p: vec3; speed: float }
+// Where it is and how it is turned, for place (p, turn: turn, axis: axis)
+export struct BodiesPose { p, axis: vec3; turn: float }
+// One moment. q, s: how it is turned (a quaternion); v, w: its speed and its turning
+export struct BodiesMoment { p, q: vec3; s: float; v, w: vec3 }
+// The whole way of a body: what bodies_run gives and all others read.
+//   from: when it started; freed: when it came off its pins, 1e9: never
+export struct BodiesWay { all: [BodiesMoment]; hits: [BodiesHit]; from, freed: float; half: vec3 }
+
+// What it may strike in this step: a wall, or another body on its way
+struct Block { b: BodiesMoment; half: vec3; gable: float = 0 }
+// What does not change on its way. slow: 1 / inertia about x, y, z; spots: where it may touch;
+//   full: cubic metres
+struct Kind { half, slow: vec3; full, mass, bounce, rub: float; spots: [vec3]; ball: bool }
+
+let kept = 48                                         // moments kept in a second
+let fine = 5                                          // steps between two of them
+
+// ---- turning and pushing
+
+// From the body to the world, and back
+fn turned(b: BodiesMoment, v: vec3) -> vec3 = v + cross(b.q, cross(b.q, v) + v * b.s) * 2
+fn unturned(b: BodiesMoment, v: vec3) -> vec3 = v + cross(b.q, cross(b.q, v) - v * b.s) * 2
+// The turning that a twist l gives
+fn eased(b: BodiesMoment, k: Kind, l: vec3) -> vec3 {
+  let o = unturned(b, l)
+  return turned(b, (o.x * k.slow.x, o.y * k.slow.y, o.z * k.slow.z))
+}
+// A push j at r, from its middle
+fn shove(var b: BodiesMoment, k: Kind, r, j: vec3) {
+  b.v += j / k.mass
+  b.w += eased(b, k, cross(r, j))
+}
+// How heavy it feels to a push along n at r
+fn weight_of(b: BodiesMoment, k: Kind, r, n: vec3) -> float =
+  1 / (1 / k.mass + dot(cross(eased(b, k, cross(r, n)), r), n))
+fn speed_at(b: BodiesMoment, r: vec3) -> vec3 = b.v + cross(b.w, r)
+
+fn kind(half: vec3, shape: BodiesShape, heavy, bounce, rub: float) -> Kind {
+  let h = half
+  var spots: [vec3] = []
+  var full = 8 * h.x * h.y * h.z
+  var a = (h.y * h.y + h.z * h.z, h.x * h.x + h.z * h.z, h.x * h.x + h.y * h.y) / 3
+  if shape == .box { for i in 0..8 { spots += [corner(h, i)] } }
+  if shape == .barrel {
+    for i in 0..32 { spots += [(h.x * cos(22.5° * i), i < 16 ? -h.y : h.y, h.x * sin(22.5° * i))] }
+    let side = h.x * h.x / 4 + h.y * h.y / 3
+    full = 6.283 * h.x * h.x * h.y
+    a = (side, h.x * h.x / 2, side)
+  }
+  if shape == .ball {
+    spots = [(0, 0, 0)]
+    full = 4.189 * h.x * h.x * h.x
+    a = (1, 1, 1) * (.4 * h.x * h.x)
+  }
+  let m = max(full * heavy, 1e-5)
+  return Kind(h, (1 / (m * a.x), 1 / (m * a.y), 1 / (m * a.z)), full, m, bounce, rub, spots, shape == .ball)
+}
+fn corner(h: vec3, i: int) -> vec3 = ((i & 1) == 0 ? -h.x : h.x, (i & 2) == 0 ? -h.y : h.y, (i & 4) == 0 ? -h.z : h.z)
+
+// ---- what acts on it
+
+// Which way out of a box, and how far; w is 0 outside. gable: of the walls, how far that stands up on it
+fn inside(q, half: vec3, gable: float = 0) -> vec4 {
+  if gable > 0 && q.y > 0 { return under_roof(q, half, gable) }
+  let x = half.x - abs(q.x)
+  let y = half.y - abs(q.y)
+  let z = half.z - abs(q.z)
+  if x <= 0 || y <= 0 || z <= 0 { return (0, 0, 0, 0) }
+  if y <= x && y <= z { return (0, q.y < 0 ? -1 : 1, 0, y) }
+  if x <= z { return (q.x < 0 ? -1 : 1, 0, 0, x) }
+  return (0, 0, q.z < 0 ? -1 : 1, z)
+}
+fn under_roof(q, half: vec3, gable: float) -> vec4 {
+  let x = half.x - abs(q.x)
+  let z = half.z - abs(q.z)
+  let up = norm((0, half.z, q.z < 0 ? -gable : gable))
+  let y = up.y * (half.y + gable - q.y) - abs(up.z * q.z)
+  if x <= 0 || y <= 0 || z <= 0 { return (0, 0, 0, 0) }
+  if y <= x && y <= z { return (up.x, up.y, up.z, y) }
+  if x <= z { return (q.x < 0 ? -1 : 1, 0, 0, x) }
+  return (0, 0, q.z < 0 ? -1 : 1, z)
+}
+// One touch: it may not go in further, springs back by `bounce`, and rubs. Gives how fast it struck.
+//   n: away from what it touches; deep: how far it is in; goes: how fast that moves itself
+fn contact(var b: BodiesMoment, k: Kind, r, n: vec3, deep, d: float, first: bool, goes: vec3) -> float {
+  let into = dot(goes - speed_at(b, r), n)
+  let back = first && into > .8 ? k.bounce * into : 0
+  let j = (into + back + min(max(deep - .004, 0) * .15 / d, 1.5)) * weight_of(b, k, r, n)
+  if j <= 0 { return 0 }
+  shove(&b, k, r, n * j)
+  let side = speed_at(b, r) - goes
+  let along = side - n * dot(side, n)
+  let fast = len(along)
+  if fast > 1e-4 {
+    let way = along / fast
+    shove(&b, k, r, way * -min(k.rub * j, fast * weight_of(b, k, r, way)))
+  }
+  return max(into, 0)
+}
+// The air presses on each of the three faces that it meets, more on their windward half: that makes a board tumble.
+// Over what lies flat it sucks upwards, first at the windward edge: so tiles, boards and tin come off the ground.
+fn airflow(var b: BodiesMoment, k: Kind, air: vec3, lying: bool, d: float) {
+  let u = unturned(b, air - b.v)
+  let l = len(u)
+  if l < .01 { return }
+  for i in 0..3 {
+    let n = i == 0 ? (1, 0, 0) : i == 1 ? (0, 1, 0) : (0, 0, 1)
+    let h = k.half
+    let area = 4 * (i == 0 ? h.y * h.z : i == 1 ? h.x * h.z : h.x * h.y)
+    let lead = k.ball ? (0, 0, 0) : (h.x * u.x * (1 - n.x), h.y * u.y * (1 - n.y), h.z * u.z * (1 - n.z)) * (-.4 / l)
+    let r = turned(b, lead)
+    let way = turned(b, n)
+    let fast = dot(air - speed_at(b, r), way)
+    let push = .72 * area * abs(fast) * d
+    shove(&b, k, r, way * (push * fast / (1 + push / weight_of(b, k, r, way))))
+  }
+  if lying && !k.ball {
+    let h = k.half
+    let up = unturned(b, (0, 1, 0))
+    let flat = 4 * (abs(up.x) * h.y * h.z + abs(up.y) * h.x * h.z + abs(up.z) * h.x * h.y)
+    let blow = air - b.v
+    let fast = hypot(blow.x, blow.z)
+    let r = turned(b, (h.x * u.x, h.y * u.y, h.z * u.z) * (-.3 / l))
+    shove(&b, k, r, (0, .54 * flat * fast * fast * d, 0))
+  }
+  b.w *= 1 - min(d * (.15 + .02 * l), .5)
+}
+// The water carries each eighth of it by what of that is under water, and holds back what moves through it.
+//   Gives how much of the body is under water, 0 to 1
+fn floating(var b: BodiesMoment, k: Kind, water: fn(float, float, float) -> float, time, d: float) -> float {
+  let rises = (water(b.p.x, b.p.z, time) - water(b.p.x, b.p.z, time - d)) / d
+  let parts = k.ball ? 1 : 8
+  let area = 1.5 * pow(k.full, .667) / parts
+  let up = unturned(b, (0, 1, 0))
+  let high = k.ball ? k.half.x : max(.5 * (abs(up.x) * k.half.x + abs(up.y) * k.half.y + abs(up.z) * k.half.z), 1e-4)
+  var under = 0.0
+  for i in 0..parts {
+    let r = k.ball ? (0, 0, 0) : turned(b, corner(k.half, i) * .5)
+    let q = b.p + r
+    let share = clamp(.5 + (water(q.x, q.z, time) - q.y) / (2 * high), 0, 1)
+    if share <= 0 { continue }
+    under += share / parts
+    shove(&b, k, r, (0, 9810 * k.full / parts * share * d, 0))
+    let goes = speed_at(b, r) - (0, rises, 0)
+    let fast = len(goes)
+    if fast < 1e-4 { continue }
+    let push = (500 * fast + 600) * area * share * d
+    shove(&b, k, r, goes * (-push / (1 + push / weight_of(b, k, r, goes / fast))))
+  }
+  return under
+}
+// One step. Gives how fast it struck, and how hard the pins held, in weights of the body
+fn step(var b: BodiesMoment, k: Kind, blocks: [Block], pins, hooks: [vec3], air: vec3, lying: bool, d: float) -> vec2 {
+  b.v.y -= 9.81 * d
+  airflow(&b, k, air, lying, d)
+  var struck = 0.0
+  var held = 0.0
+  var stands = 0
+  let more = k.ball ? k.half.x : 0
+  for turn in 0..5 {
+    for pin, i in pins {
+      let r = turned(b, pin)
+      let miss = hooks[i] - b.p - r
+      for n in [(1, 0, 0), (0, 1, 0), (0, 0, 1)] {
+        let j = (dot(miss, n) * .2 / d - dot(speed_at(b, r), n)) * weight_of(b, k, r, n)
+        shove(&b, k, r, n * j)
+        held += abs(j)
+      }
+    }
+    for own in k.spots {
+      // a mast held at its foot may tip: its foot does not stem itself against the ground
+      var by_pin = false
+      for pin in pins { if len(own - pin) < .1 * len(k.half) { by_pin = true } }
+      if by_pin { continue }
+      let r = turned(b, own)
+      let q = b.p + r
+      let deep = height(q.x, q.z) - q.y + more
+      if deep > 0 {
+        stands += 1
+        let n = ground_normal(q.x, q.z, .5)
+        struck = max(struck, contact(&b, k, r - n * more, n, deep * n.y, d, turn == 0, (0, 0, 0)))
+      }
+      for o in blocks {
+        let w = inside(unturned(o.b, q - o.b.p), o.half + (more, more, more), o.gable)
+        if w.w <= 0 { continue }
+        let n = turned(o.b, (w.x, w.y, w.z))
+        let touch = r - n * more
+        stands += 1
+        struck = max(struck, contact(&b, k, touch, n, w.w, d, turn == 0, speed_at(o.b, b.p + touch - o.b.p)))
+      }
+    }
+    // the corners of a wall press into the body, too
+    if !k.ball { for o in blocks { for i in 0..8 {
+      let at_it = turned(o.b, corner(o.half, i))
+      let r = o.b.p + at_it - b.p
+      let w = inside(unturned(b, r), k.half)
+      if w.w > 0 {
+        struck = max(struck, contact(&b, k, r, turned(b, (-w.x, -w.y, -w.z)), w.w, d, turn == 0, speed_at(o.b, at_it)))
+      }
+    } } }
+  }
+  // On three corners or more it comes to rest. On an edge it does not: there it is about to tip
+  if (k.ball ? stands > 0 : stands >= 15) && len(b.v) < .12 && len(b.w) * len(k.half) < .12 {
+    b.v *= .9
+    b.w *= .9
+  }
+  b.p += b.v * d
+  let q = b.q + (b.w * b.s + cross(b.w, b.q)) * (.5 * d)
+  let s = b.s - .5 * d * dot(b.w, b.q)
+  let one = 1 / sqrt(dot(q, q) + s * s)
+  b.q = q * one
+  b.s = s * one
+  return (struck, held / (k.mass * 9.81 * d))
+}
+
+// ---- what one calls
+
+fn dry(x, z, time: float) -> float = -1e9
+// The whole way of a body through the shot.
+//   centre: of the body at the start
+//   half: half its width, height and depth. A barrel: radius, half its length, radius. A ball: its radius
+//   heavy: kilograms a cubic metre: straw 60, wood 600, stone 2500, iron 7800. Something hollow: its weight by its size
+//   turn, axis: how it stands at the start
+//   way, spin: metres and radians a second at the start
+//   from: until this second it stands still
+//   nail: it stands still until the wind at its place blows this hard, metres a second
+//   pins: places on the body, from its centre, that hang on the world
+//   lets_go, strong: the pins give at this second, or when they hold so many times its weight
+//   bounce: 0 to .8
+//   rub: .1 ice, .6 wood on grass
+//   airy: the share of the wind that it feels
+//   walls: what stands still and is struck
+//   others: bodies worked out before this one. It strikes them, they do not feel it: so the heavy one goes first
+//   water: how high it stands at x, z at that second, water: sea_height. Under 1000 kilograms a cubic metre it floats
+export fn bodies_run(centre: vec3, half: vec3 = (.5, .5, .5), shape: BodiesShape = .box, heavy: float = 600,
+    turn: float = 0, axis: vec3 = (0, 0, 1), way: vec3 = (0, 0, 0), spin: vec3 = (0, 0, 0), from: float = 0,
+    nail: float = 0, pins: [vec3] = [], lets_go: float = 1e9, strong: float = 1e9, bounce: float = .25,
+    rub: float = .6, airy: float = 1, walls: [Wall] = [], others: [BodiesWay] = [],
+    water: fn(float, float, float) -> float = dry) -> BodiesWay {
+  let k = kind(half, shape, heavy, bounce, rub)
+  let d = 1.0 / (kept * fine)
+  let a = norm(axis)
+  var b = BodiesMoment(centre, a * sin(turn / 2), cos(turn / 2), way, spin)
+  var all = [b]
+  var hits: [BodiesHit] = []
+  var last = -1.0                                     // when it struck last
+  let hooks = [centre + turned(b, pin) for pin in pins]
+  var on = pins
+  var freed = pins.count > 0 ? 1e9 : from
+  var hard = 0.0                                      // how hard the pins hold
+  var lying = false
+  var wet = 0.0                                       // how much of it is under water
+
+  var start = from
+  while nail > 0 && start <= shot.length && len(wind_then(centre, start)) < nail { start += 1.0 / kept }
+  if start > shot.length { return BodiesWay([b, b], [], 1e9, 1e9, half) }
+  let still = [Block(BodiesMoment(o.centre, norm(o.axis) * sin(o.turn / 2), cos(o.turn / 2), (0, 0, 0), (0, 0, 0)),
+    o.half, o.gable) for o in walls]
+
+  for i in 0..int((shot.length - start) * kept) + 2 {
+    for j in 0..fine {
+      let time = start + (i * fine + j) * d
+      if on.count > 0 && (time >= lets_go || hard > strong) {
+        on = []
+        freed = time
+      }
+      let air = wind_then(b.p, time)
+      let whirl = .22 * len(air) * wander(time * 2.3 + 7 * centre.x + 3 * centre.z, 5)      // up and down in gusts
+      let blocks = others.count > 0 ? still + [Block(moment(o, time), o.half) for o in others] : still
+      let level = water(b.p.x, b.p.z, time)
+      if level > -1e8 {
+        let speed = len(b.v)
+        let under = floating(&b, k, water, time, d)
+        if wet <= 0 && under > 0 && speed > .8 { hits += [BodiesHit(time, (b.p.x, level, b.p.z), speed)] }
+        wet = under
+      }
+      let was = step(&b, k, blocks, on, hooks, (air + (0, whirl, 0)) * airy, lying, d)
+      hard = mix(hard, was.y, .1)
+      lying = was.x > 0
+      if was.x > .8 && time - last > .08 { hits += [BodiesHit(time, b.p, was.x)] }
+      if was.x > .8 { last = time }
+    }
+    all += [b]
+  }
+  return BodiesWay(all, hits, start, freed, half)
+}
+
+fn moment(b: BodiesWay, time: float) -> BodiesMoment {
+  let x = clamp((time - b.from) * kept, 0, b.all.count - 1.001)
+  let i = int(x)
+  let o = b.all[i]
+  let n = b.all[i + 1]
+  let k = x - i
+  let same = dot(o.q, n.q) + o.s * n.s < 0 ? -1.0 : 1.0
+  let q = mix(o.q, n.q * same, k)
+  let s = mix(o.s, n.s * same, k)
+  let one = 1 / sqrt(dot(q, q) + s * s)
+  return BodiesMoment(mix(o.p, n.p, k), q * one, s * one, mix(o.v, n.v, k), mix(o.w, n.w, k))
+}
+fn pose(m: BodiesMoment) -> BodiesPose {
+  let l = len(m.q)
+  return l < 1e-6 ? BodiesPose(m.p, (0, 1, 0), 0) : BodiesPose(m.p, m.q / l, 2 * atan2(l, m.s))
+}
+// Where it is and how it is turned at a moment of the shot
+export fn bodies_then(b: BodiesWay, time: float) -> BodiesPose = pose(moment(b, time))
+// Where it is and how it is turned now, for place (p, turn: turn, axis: axis)
+export fn bodies_now(b: BodiesWay) -> BodiesPose = bodies_then(b, t)
+
+// The first blow of at least so many metres a second; its time is 1e9 if there is none. For dust, a shake, breaking
+export fn bodies_blow(b: BodiesWay, speed: float = 2) -> BodiesHit {
+  for h in b.hits { if h.speed >= speed { return h } }
+  return BodiesHit(1e9, (0, 0, 0), 0)
+}
+
+// It breaks at that moment, into nx * ny * nz pieces. Each goes on with the speed it had there, and a little apart.
+//   Draw the body before that moment, the pieces from then on: each is a box of half / (nx, ny, nz)
+//   apart: how fast they part, metres a second
+export fn bodies_broken(b: BodiesWay, time: float, nx: int = 3, ny: int = 1, nz: int = 2, apart: float = 1.5,
+    heavy: float = 600, seed: int = 0, walls: [Wall] = [], others: [BodiesWay] = [],
+    water: fn(float, float, float) -> float = dry) -> [BodiesWay] {
+  var all: [BodiesWay] = []
+  if time > shot.length { return all }
+  let m = moment(b, time)
+  let o = pose(m)
+  let h = (b.half.x / nx, b.half.y / ny, b.half.z / nz)
+  for i in 0..nx * ny * nz {
+    let own = ((2 * (i % nx) + 1) * h.x, (2 * (div(i, nx) % ny) + 1) * h.y, (2 * div(i, nx * ny) + 1) * h.z) - b.half
+    let r = turned(m, own)
+    let luck = (rnd(i, 1, seed) - .5, .6 * rnd(i, 2, seed), rnd(i, 3, seed) - .5) * (2 * apart)
+    all += [bodies_run(m.p + r, half: h, heavy: heavy, turn: o.turn, axis: o.axis, way: speed_at(m, r) + luck,
+      spin: m.w + (luck.z, luck.x, luck.y) * 3, from: time, walls: walls, others: others,
+      water: water)]
+  }
+  return all
+}
+
+// ---- wood, for crates, planks and masts
+
+// Lit, half, shade; a row `bodies_wood` in the look of the film counts instead
+export ink bodies_wood = by_hour(rgb(1, .80, .50)) | by_hour(rgb(.82, .52, .34)) | by_hour(rgb(.42, .25, .36))
+// A colour as it is by day, in the light of the look: red in the evening, blue and darker at night
+fn by_hour(c: colour) -> colour {
+  let night = smooth(.45, .27, .3 * look.sky[2].r + .6 * look.sky[2].g + .1 * look.sky[2].b)
+  let grey = rgb(1, 1, 1) * (.3 * c.r + .6 * c.g + .1 * c.b)
+  let pale = mix(c, grey, .45)
+  let red = smooth(.15, .4, look.sky[2].r - look.sky[2].g)
+  let evening = mix(c, pale * mix(look.sky[5], look.sky[1], clamp(1.7 * grey.r - .35, 0, 1)) * 1.3, red)
+  return mix(evening, mix(pale * look.sky[0] * 1.3, look.sky[1], .25), night)
+}
+// Wood for a body. Give each thing its own id; grain: the way of the boards
+export material BodiesWood { ink = bodies_wood; traits = [.nearsize, .casts, .local] }

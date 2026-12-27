@@ -1,0 +1,18 @@
+film "Night" { powder_ink = smoke; haze_range = Haze(near: 3000, far: 40000, most: .7) }
+use lightning
+ink grass, heath, smoke
+ground { size = 98304
+  fn height(x, z: float) -> float { let far = smooth(4000, 16000, hypot(x, z)); return 40 * noise(x / 900, z / 900, 1) + far * 700 * pow(noise(x / 5200, z / 5200, 2), 2) }
+  fn kind(p, n: vec3) -> Ink = noise(p.x / 340, p.z / 500, 7) > .58 ? heath : grass
+}
+material Ground 1 { ink = grass; traits = [.soft, .lifts]; gap = 0 }
+look night {
+  grass  .26 .34 .52 | .16 .22 .42 | .08 .11 .28
+  heath  .30 .32 .50 | .18 .20 .40 | .09 .10 .28
+  smoke  .50 .56 .80 | .30 .34 .60 | .16 .18 .40
+  sky    .26 .30 .52 | .18 .24 .50 | .13 .19 .45 | .10 .15 .39 | .07 .11 .33 | .05 .08 .27 | .04 .06 .21
+  sun    .94 .96 1; haze .20 .25 .46; under .34 .22 .46
+}
+let storm = (0, 1800, 7000)
+light(c) { return by_lightning(c, storm) }
+shot "Night" 8s { use thunderstorm(storm); strikes = [1, 5]; camera = Camera(from: (0, 60, 0), to: (0, 1900, 7000), angle: 56°); sun = (.6, .5, -.5); stars = 1; sun_size = .02 }

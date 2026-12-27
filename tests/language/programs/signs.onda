@@ -1,0 +1,62 @@
+// signs.onda: beside a byte, and where a byte is wanted, a text of one byte is its number: ";" is 59
+use system
+
+fn count_of(s: text, sign: byte) -> int { var n = 0; for i in 0..s.count { if s[i] == sign { n += 1 } }; return n }
+fn is_digit(c: byte) -> bool = c in "0"..="9"
+fn is_letter(c: byte) -> bool = c >= "a" && c <= "z" || c >= "A" && "Z" >= c || c == "_"
+fn shown(all: [byte]) -> text = join(["{c}" for c in all], " ")
+fn name_of(c: byte) -> text = c == "\n" ? "line end" : c == "\"" ? "quote" : c == "\\" ? "back" : c == "'" ? "tick"
+  : c == "\{" ? "curly" : c == " " ? "space" : c == "%" ? "percent" : c == "?" ? "ask" : "other"
+
+// = 2 1 0 3
+export fn compared() {
+  let s = "a;b;c, d  e"
+  print("{count_of(s, ";")} {count_of(s, ",")} {count_of(s, "x")} {count_of(s, " ")}")
+}
+// = true false false true | true true true false false
+export fn in_a_range() {
+  let s = "0a/9"; let t = "az_[1"
+  print("{is_digit(s[0])} {is_digit(s[1])} {is_digit(s[2])} {is_digit(s[3])} | \
+    {is_letter(t[0])} {is_letter(t[1])} {is_letter(t[2])} {is_letter(t[3])} {is_letter(t[4])}")
+}
+// = line end, quote, back, tick, curly, space, percent, ask, other
+export fn each_as_it_is() { let s = "\n\"\\'\{ %?x"; print(join([name_of(s[i]) for i in 0..s.count], ", ")) }
+// = true false true | false true | true false
+export fn in_a_list() {
+  let s = "(;a"; let ends: [byte] = [";", ","]; let mixed = [byte(40), "a", 59]
+  print("{s[0] in ["(", "["]} {s[2] in ["(", "["]} {s[2] in ["b", 97]} | {s[0] in ends} {s[1] in ends} | \
+    {"," in ends} {"x" in ends}")
+  let _ = mixed
+}
+// = 123 | 7 0 | 35 36 | 48
+export fn numbers_of_them() {
+  let s = "123x"; var all = 0; var i = 0
+  while is_digit(s[i]) { all = all * 10 + s[i] - "0"; i += 1 }
+  let seven = "7"; let hash: int = byte("#")
+  print("{all} | {seven[0] - "0"} {s[1] - "2"} | {hash} {byte("#") + 1} | {"a" - s[0]}")
+}
+struct Pair { open: byte = "("; close: byte }
+fn both(p: Pair, between: byte = "-") -> text = "{p.open} {between} {p.close}"
+fn either(first: bool) -> byte = first ? "<" : ">"
+var kept: byte = "k"
+var table: [text: byte] = [:]
+// = 40 45 41 | 91 47 93 | 60 62 | 107 113 | 46 42 | 45 45 43 | true false
+export fn where_a_byte_is_wanted() {
+  table["dot"] = "."; table["star"] = "*"
+  let dash: byte = "-"; var line: [byte] = [dash; 2]; line += ["+"]; var other: byte = "z"
+  let dot = table["dot"] else { return }; let star = table["star"] else { return }
+  let k = kept; kept = "q"; other = first_of(["a", other]) ? "[" : "]"
+  print("{both(Pair(close: ")"))} | {both(Pair("[", "]"), "/")} | {either(true)} {either(false)} | {k} {kept} | {dot} {star} | \
+    {shown(line)} | {other == (k == "k" ? "[" : "]")} {other != "["}")
+}
+fn first_of(all: [byte]) -> bool = all[0] == "a"
+let commas = count_of("a,b,c", ",")
+let is_known = "x"[0] == "x" && "x"[0] in ["y", "x"] && "7"[0] - "0" == 7
+// = 2 true
+export fn worked_out_beforehand() { print("{commas} {is_known}") }
+// = 0 3 | 65 90 | 97
+export fn also_beside_what_changes() {
+  let s = "AbcZ"; var last: byte = "A"; var out: [int] = []
+  for i in 0..s.count { let c = s[i]; if c in "A"..="Z" { out += [i]; last = c } }
+  print("{out[0]} {out[1]} | {s[0]} {last} | {s[0] + ("a" - s[0])}")
+}

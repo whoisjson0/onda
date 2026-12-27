@@ -1,0 +1,419 @@
+=== length_t T
+fn f(a: [int; t]) -> int = a[0]
+--- 1:15: the length of a fixed list must be known beforehand. A list that may grow is written [int]
+=== length_dial T
+dial k: int = 3
+fn f(a: [int; k]) -> int = a[0]
+--- 2:15: the length of a fixed list must be known beforehand. A list that may grow is written [int]
+=== length_dial_later T
+fn f(a: [int; k]) -> int = a[0]
+dial k: int = 3
+--- 1:15: the length of a fixed list must be known beforehand. A list that may grow is written [int]
+=== length_engine_dial T
+fn f(a: [int; wind]) -> int = a[0]
+--- 1:15: nothing here is called wind. Do you mean wander?
+=== length_ink T
+fn f(a: [int; grass]) -> int = a[0]
+--- 1:15: the length of a fixed list must be known beforehand. A list that may grow is written [int]
+=== length_look T
+fn f(a: [int; day]) -> int = a[0]
+--- 1:15: the length of a fixed list must be known beforehand. A list that may grow is written [int]
+=== length_material T
+fn f(a: [int; Rock]) -> int = a[0]
+--- 1:15: the length of a fixed list must be known beforehand. A list that may grow is written [int]
+=== length_shot T
+fn f(a: [int; shot.number]) -> int = a[0]
+--- 1:15: the length of a fixed list must be known beforehand. A list that may grow is written [int]
+=== length_shot_whole T
+fn f(a: [int; shot]) -> int = a[0]
+--- 1:15: the length of a fixed list must be known beforehand. A list that may grow is written [int]
+=== length_function T
+fn n() -> int = 3
+fn f(a: [int; n()]) -> int = a[0]
+--- 2:15: the length of a fixed list must be known beforehand. A list that may grow is written [int]
+=== length_function_name T
+fn n() -> int = 3
+fn f(a: [int; n]) -> int = a[0]
+--- 2:15: n is a function: call it with ( )
+=== length_enum T
+enum E { a, b }
+fn f(a: [int; E]) -> int = a[0]
+--- 2:15: E is an enum and no value
+=== length_enum_value T
+enum E { a, b }
+fn f(a: [int; E.b]) -> int = a[0]
+--- 2:15: the length of a fixed list must be known beforehand. A list that may grow is written [int]
+=== length_enum_dot T
+fn f(a: [int; .b]) -> int = a[0]
+--- 1:15: no enum has a name .b
+=== length_float T
+fn f(a: [int; 2.0]) -> int = a[0]
+let n = 3.0
+fn g(a: [int; n]) -> int = a[0]
+--- 1:15: the length of a fixed list is a whole number, from 1 to 100000000
+--- (the same in line 3)
+=== length_text T
+fn f(a: [int; "3"]) -> int = a[0]
+--- 1:16: the length of a fixed list must be known beforehand. A list that may grow is written [int]
+=== length_nothing T
+fn n() { }
+fn f(a: [int; n()]) -> int = a[0]
+--- 2:15: the length of a fixed list must be known beforehand. A list that may grow is written [int]
+=== length_let_of_t T
+let k = t
+fn f(a: [int; k]) -> int = a[0]
+--- 2:15: the length of a fixed list must be known beforehand. A list that may grow is written [int]
+=== length_let_of_dial T
+dial d: int = 3
+let k = d
+fn f(a: [int; k]) -> int = a[0]
+--- 3:15: the length of a fixed list must be known beforehand. A list that may grow is written [int]
+=== length_circle T
+let k = f([1, 2])
+fn f(a: [int; k]) -> int = a[0]
+--- 2:1: f needs itself to be worked out
+=== length_circle_struct T
+struct A { a: [int; k] }
+let k = A([1]).a.count
+--- 1:1: A needs itself to be worked out
+=== length_var S
+var k = 3
+fn f(a: [int; k]) -> int = a[0]
+export fn go() { let _ = f([1, 2, 3]) }
+--- 2:15: the length of a fixed list must be known beforehand. A list that may grow is written [int]
+=== length_param S
+fn f(k: int, a: [int; k]) -> int = a[0]
+export fn go() { let _ = f(3, [1, 2, 3]) }
+--- 1:23: nothing here is called k
+=== length_local W
+let k = 3
+let a: [int; k] = [1, 2, 3]
+--- 2:14: the length of a fixed list must be known beforehand. A list that may grow is written [int]
+=== length_local_t W
+let a: [int; t] = [1, 2, 3]
+--- 1:14: the length of a fixed list must be known beforehand. A list that may grow is written [int]
+=== length_local_dial W
+let a: [int; wind] = [1, 2, 3]
+--- 1:14: nothing here is called wind. Do you mean wander?
+=== length_list_count T
+let xs = [1, 2, 3]
+fn f(a: [int; xs.count]) -> int = a[0]
+world { print("{f(xs)}") }
+--- 3:19: a of f wants a list [int; 3], and this is a list [int], which may have any length: write let xs: [int; 3] = ...
+=== length_choice T
+let n = 3
+fn f(a: [int; n > 2 ? 2 : 3]) -> int = a[0]
+--- 2:15: the length of a fixed list must be known beforehand. A list that may grow is written [int]
+=== length_minus T
+fn f(a: [int; -1]) -> int = a[0]
+fn g(a: [int; 0]) -> int = 1
+--- 1:15: the length of a fixed list is a whole number, from 1 to 100000000
+--- (the same in line 2)
+=== length_huge T
+fn f(a: [int; 100000001]) -> int = a[0]
+fn g(a: [int; 3000000000]) -> int = a[0]
+--- 1:15: the length of a fixed list is a whole number, from 1 to 100000000
+--- 2:15: the largest whole number is 2147483647
+=== length_given_plan T
+fn f(a: [int; plan]) -> int = a[0]
+fn g(a: [int; cam]) -> int = a[0]
+fn h(a: [int; spot]) -> int = a[0]
+fn i(a: [int; picture]) -> int = a[0]
+--- 1:15: the length of a fixed list must be known beforehand. A list that may grow is written [int]
+--- (the same in line 2, line 3, line 4)
+=== let_with_a_wrong_part T
+material Lamp 9 (warm: float) { ink = stone; paint = stone.lit * warm }
+let l = Lamp("x", id: 1)
+world { box((0, 0, 0), (1, 1, 1), l) }
+--- 2:15: warm of Lamp wants a number with a fraction (float), and this is a text
+=== let_with_a_missing_value T
+material Lamp 9 (warm: float) { ink = stone; paint = stone.lit * warm }
+let l = Lamp(id: 1)
+world { box((0, 0, 0), (1, 1, 1), l) }
+--- 2:9: Lamp needs warm: float
+=== struct_after_use T
+struct A { a: [int; rows.count] }
+let rows = [B(1), B(2)]
+struct B { x: float }
+let a = A([1, 2])
+world { print("{rows[1].x / 2} {a.a[1]}") }
+--- right
+=== struct_after_use_wrong T
+struct A { a: [int; rows.count] }
+let rows = [B(1), B("x")]
+struct B { x: float }
+let a = A([1, 2])
+world { print("{rows[1].x / 2} {a.a[1]}") }
+--- 2:22: x of B wants a number with a fraction (float), and this is a text
+=== function_after_use T
+struct A { a: [int; rows.count] }
+let rows = [f(1), f("x")]
+fn f(x: float) -> float = x
+let a = A([1, 2])
+world { print("{rows[1] / 2} {a.a[1]}") }
+--- 2:22: x of f wants a number with a fraction (float), and this is a text
+=== function_after_use_right T
+struct A { a: [int; rows.count] }
+let rows = [f(1), f(2)]
+fn f(x: float) -> float = x
+let a = A([1, 2])
+world { print("{rows[1] / 2} {a.a[1]}") }
+--- right
+=== dial_after_use T
+dial d: [int; 3] = [1, 2, 3]
+fn f(a: [int; d.count]) -> int = a[2]
+world { print("{f(d)}") }
+--- right
+=== shot_in_length T
+fn f(a: [int; shot.number]) -> int = a[2]
+--- 1:15: the length of a fixed list must be known beforehand. A list that may grow is written [int]
+=== mood_in_length T
+mood m(k: float) { stars = k }
+fn f(a: [int; m]) -> int = a[2]
+--- 2:15: m is a mood and no value
+=== pass_in_length S
+pass p[i](a: [int; n]) -> int on cores { return a[i % 3] }
+let n = xs.count
+let xs = [B(1), B(2), B(3)]
+struct B { x: float }
+export fn go() { let a = p[2](a: [1, 2, 3]); print("{a[0]} {xs[1].x / 2}") }
+--- right
+=== tempo_before_lengths F
+film "Small" { tempo = 60 }
+ink a
+look day { a 1 1 1 | 1 1 1 | 1 1 1
+  sky 1 .9 .6 | 1 .8 .6 | .9 .8 .7 | .6 .8 .9 | .3 .7 .9 | .2 .5 .9 | .1 .4 .8; sun 1 1 .8; haze .6 .7 .9; under .9 .4 .2 }
+let n = int(4beats)
+fn f(x: [int; n]) -> int = x[0]
+world { print("{f([1, 2, 3, 4])}") }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- right
+=== tempo_from_a_let F
+film "Small" { tempo = quick }
+ink a
+look day { a 1 1 1 | 1 1 1 | 1 1 1
+  sky 1 .9 .6 | 1 .8 .6 | .9 .8 .7 | .6 .8 .9 | .3 .7 .9 | .2 .5 .9 | .1 .4 .8; sun 1 1 .8; haze .6 .7 .9; under .9 .4 .2 }
+let quick = most([60, 30])
+fn most(xs: [float]) -> float = max(xs)
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 1:16: tempo must be known beforehand. It is a plain number, in beats a minute
+=== tempo_from_a_known_let F
+film "Small" { tempo = quick * 2 }
+ink a
+look day { a 1 1 1 | 1 1 1 | 1 1 1
+  sky 1 .9 .6 | 1 .8 .6 | .9 .8 .7 | .6 .8 .9 | .3 .7 .9 | .2 .5 .9 | .1 .4 .8; sun 1 1 .8; haze .6 .7 .9; under .9 .4 .2 }
+let quick = 30
+fn f(x: [int; int(4beats)]) -> int = x[0]
+world { print("{f([1, 2, 3, 4])}") }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- right
+=== tempo_in_beats F
+film "Small" { tempo = 60beats }
+ink a
+look day { a 1 1 1 | 1 1 1 | 1 1 1
+  sky 1 .9 .6 | 1 .8 .6 | .9 .8 .7 | .6 .8 .9 | .3 .7 .9 | .2 .5 .9 | .1 .4 .8; sun 1 1 .8; haze .6 .7 .9; under .9 .4 .2 }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 1:16: tempo is a plain number above 0, in beats a minute
+=== tempo_from_beats F
+film "Small" { tempo = k }
+ink a
+look day { a 1 1 1 | 1 1 1 | 1 1 1
+  sky 1 .9 .6 | 1 .8 .6 | .9 .8 .7 | .6 .8 .9 | .3 .7 .9 | .2 .5 .9 | .1 .4 .8; sun 1 1 .8; haze .6 .7 .9; under .9 .4 .2 }
+let k = 4beats * 45
+world { print("{k}") }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 1:16: tempo is a plain number above 0, in beats a minute
+=== rate_from_frames F
+film "Small" { rate = int(24frames * 24) }
+ink a
+look day { a 1 1 1 | 1 1 1 | 1 1 1
+  sky 1 .9 .6 | 1 .8 .6 | .9 .8 .7 | .6 .8 .9 | .3 .7 .9 | .2 .5 .9 | .1 .4 .8; sun 1 1 .8; haze .6 .7 .9; under .9 .4 .2 }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 1:16: rate is a whole number from 12 to 60
+=== tempo_from_a_dial F
+film "Small" { tempo = d }
+dial d: float = 90
+ink a
+look day { a 1 1 1 | 1 1 1 | 1 1 1
+  sky 1 .9 .6 | 1 .8 .6 | .9 .8 .7 | .6 .8 .9 | .3 .7 .9 | .2 .5 .9 | .1 .4 .8; sun 1 1 .8; haze .6 .7 .9; under .9 .4 .2 }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 1:16: tempo must be known beforehand. It is a plain number, in beats a minute
+=== order_part_in_a_let T
+let lamps = [Lamp(2, id: i) for i in 0..3]
+material Lamp 9 (warm: float, cold: float = 1) { ink = stone; paint = stone.lit * warm * cold }
+world { for l, i in lamps { box((i * 2, 0, 0), (1, 1, 1), l) } }
+--- right
+=== order_part_in_a_let_wrong T
+let lamps = [Lamp(grass.lit, id: i) for i in 0..3]
+let more = Lamp(1, "x")
+let last_ = Lamp(1, warm: 2)
+let none_ = Lamp()
+material Lamp 9 (warm: float, cold: float = 1) { ink = stone; paint = stone.lit * warm * cold }
+--- 1:19: warm of Lamp wants a number with a fraction (float), and this is a colour
+--- 2:21: cold of Lamp wants a number with a fraction (float), and this is a text
+--- 3:21: warm is given twice
+--- 4:13: Lamp needs warm: float
+=== order_structs T
+fn f(a: [int; many]) -> int = a[many - 1]
+let many = all.count + deep[0].b.xs.count
+let all = [Outer(Inner([1, 2]), 1), Outer(b: Inner([3, 4]), k: 2)]
+let deep = [Outer(Inner([1, 2]), 1)]
+struct Outer { b: Inner; k: int }
+struct Inner { xs: [int; two] }
+let two = 1 + 1
+world { print("{f([1, 2, 3, 4])} {all[1].b.xs[1]}") }
+--- right
+=== order_functions T
+struct A { xs: [float; n] }
+let n = [g(half, 2), g(half, 4), 1].count
+fn half(x: float) -> float = x / 2
+fn g(f: fn(float) -> float, x: float) -> float = f(x)
+world { let a = A([1, 2, 3]); print("{a.xs[2]}") }
+--- right
+=== order_functions_wrong T
+struct A { xs: [float; n] }
+let n = [g(half, 2), g(third, "4"), 1].count
+fn half(x: float) -> float = x / 2
+fn third(x, y: float) -> float = x / 3
+fn g(f: fn(float) -> float, x: float) -> float = f(x)
+world { let a = A([1, 2, 3]); print("{a.xs[2]}") }
+--- 2:24: f of g wants fn(float) -> float, and this is fn(float, float) -> float
+--- 2:32: x of g wants a number with a fraction (float), and this is a text
+=== order_ground T
+struct A { xs: [float; n] }
+let n = [height(1, 2), 2].count
+ground { fn height(x, z: float) -> float = x * .1 }
+world { let a = A([1, 2]); print("{a.xs[1]}") }
+--- right
+=== order_dial_struct T
+struct A { xs: [float; 2] }
+dial a: A = A([1, 2])
+fn f(xs: [float; a.xs.count]) -> float = xs[1]
+world { print("{f([3, 4])}") }
+--- right
+=== order_dial_ring T
+dial a: [int; n] = [1, 2]
+let n = [a[0], 2].count
+--- 1:1: a needs itself to be worked out
+=== order_mood_ring T
+struct A { xs: [int; n] }
+let n = A([1, 2]).xs.count
+--- 1:1: A needs itself to be worked out
+=== order_two_rings T
+struct A { xs: [int; B([1]).ys.count] }
+struct B { ys: [int; A([1]).xs.count] }
+--- 1:1: A needs itself to be worked out
+=== order_length_of_own_struct T
+struct A { p: Plan; c: Camera; xs: [int; 2] }
+fn f(a: A) -> float = a.p.nearest + a.xs[1]
+--- 2:23: a Plan has no nearest. It has cams mid zoom
+=== order_hidden T
+let t2 = t
+fn f(t3: float, a: [int; 3]) -> float = t3 + a[2] + t2
+world { print("{f(1, [1, 2, 3])}") }
+--- right
+=== order_pass S
+pass p[i](a: [int; n]) -> int on cores { return a[i % 3] }
+let n = xs.count
+let xs = [B(1), B(2), B(3)]
+struct B { x: float }
+export fn go() { let a = p[2](a: [1, 2, 3]); print("{a[0]} {xs[1].x / 2}") }
+--- right
+=== order_long_row T
+struct A0 { xs: [int; n0] }
+struct A1 { xs: [int; n1] }
+struct A2 { xs: [int; n2] }
+let n2 = 3
+let n1 = A2([1, 2, 3]).xs.count - 1
+let n0 = A1([1, 2]).xs.count - 1
+world { print("{A0([5]).xs[0]}") }
+--- right
+=== shot_length_worked_out T
+let half = 3 / 2.0
+let root = sqrt(16)
+let many = [1, 2, 3].count
+fn twice(x: float) -> float = x * 2
+shot "A" half * 1s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "B" root { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "C" many * 1beats { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "D" min(2, root) + abs(-1) { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "E" twice(2) { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "F" half > 1 ? 2s : 3s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "G" 2s * 1.5 { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 9:10: the length of a shot must be known beforehand: 4s, 8beats, 50frames
+--- (the same in line 10)
+=== shot_length_of_a_dial T
+dial wind: float = 1
+shot "A" wind { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 2:10: the length of a shot must be known beforehand: 4s, 8beats, 50frames
+=== shot_length_nought T
+let gone = 2 - 2
+shot "A" gone { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 2:10: a shot lasts at least one frame, and there are 24 in a second: 4s, 8beats, 50frames
+=== fixed_length_worked_out T
+let n = 2
+let m = n * 2
+fn f(a: [int; m]) -> int = a[0]
+fn g(a: [int; n + 1]) -> int = a[2]
+world { print("{f([1, 2, 3, 4])} {g([1, 2, 3])}") }
+--- right
+=== fixed_length_moving T
+fn f(a: [int; t]) -> int = a[0]
+--- 1:15: the length of a fixed list must be known beforehand. A list that may grow is written [int]
+=== fixed_length_in_struct T
+let n = 3
+struct A { a: [int; n]; b: [float; 2] }
+let x = A([1, 2, 3], [.5, 1])
+world { print("{x.a[2]}") }
+--- right
+=== ring_inside_a_length T
+struct A { a: A; xs: [int; n] }
+let n = [A()].count
+--- 1:1: an A would contain itself without end: hold the others in a list, [A]
+=== ring_inside_a_length_2 T
+struct A { a: B; xs: [int; n] }
+struct B { a: A }
+let n = [A(1, [1])].count
+--- 1:1: an A would contain itself without end: hold the others in a list, [A]
+=== ring_inside_a_length_3 T
+struct B { a: A; k: int }
+struct A { a: B; xs: [int; n] }
+let n = [B(1, 2)].count
+fn f(b: B) -> int = b.k
+--- 1:1: a B would contain itself without end: hold the others in a list, [B]
+=== ring_plain T
+struct A { a: A }
+let n = A(1)
+--- 1:1: an A would contain itself without end: hold the others in a list, [A]
+=== ring_in_a_head T
+struct A { a: A; k: int }
+fn f(xs: [int; n]) -> int = xs[0]
+let n = [A(1, 2)].count
+--- 1:1: an A would contain itself without end: hold the others in a list, [A]
+=== ring_later T
+struct C { xs: [int; n] }
+struct A { a: A; k: int }
+let n = [A(1, 2)].count
+--- 2:1: an A would contain itself without end: hold the others in a list, [A]
+=== ring_only_by_name T
+struct Camera { p: Plan; k: int }
+fn f(c: Camera) -> int = c.k
+--- 3:26: camera wants the engine's Camera, and this is your own
+--- 3:33: Camera has no from. It takes p, k
+--- 3:51: Camera has no to. It takes p, k
+--- note 1:8: from here on Camera is your own; that of the engine cannot be reached any more
+=== ring_of_fixed_lists T
+struct A { xs: [[B; 2]; 3] }
+struct B { a: [A; 1] }
+--- 1:1: an A would contain itself without end: hold the others in a list, [A]
+=== ring_through_a_list T
+struct A { xs: [B]; k: int = 1 }
+struct B { a: A }
+let a = A([B(A([], 2))])
+world { print("{a.xs[0].a.k}") }
+--- right
+=== ring_of_a_name_that_is_none T
+struct A { a: C; b: grass; c: A2 }
+struct A2 { k: int }
+--- 1:15: there is no type C
+--- 1:21: there is no type grass

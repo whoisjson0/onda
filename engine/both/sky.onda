@@ -1,0 +1,107 @@
+// sky.onda: tones on things, and the sky with its bands, sun, clouds and stars.
+use system
+
+// ---- tones ----
+export fn tone_of(f: Frame, nl: float, shadow: bool, y, jn: float) -> int {
+  if y < f.sunline + jn * (f.sunline_rough * 7 / 26) { return nl > .45 ? 1 : 2 }
+  if shadow { return 2 }
+  return nl > f.lit_from ? 0 : nl > f.half_from ? 1 : 2
+}
+// How far the edge of the sunlight strays from its height here: wide waves and small ones.
+export fn sunline_strays(f: Frame, p: vec3) -> float {
+  let r = f.sunline_rough
+  if r <= 0 || f.sunline < -1e8 || abs(p.y - f.sunline) > r { return 0 } // it makes no difference
+  let wide = r * 21 / 26; let small = r * 5 / 26
+  return r * (noise(p.x / wide, p.z / wide, 93) - .5) +
+         r * 9 / 26 * (noise(p.x / small, p.z / small, 94) - .5)
+}
+
+// ---- sky ----
+let stars_by = 70.0                               // cells of the stars to a radian
+
+fn sky_noise(d: vec3, k: float, seed: int) -> float =
+  noise(d.x * k + d.y * k * .7 + 31, d.z * k - d.y * k * .5 + 17, seed)
+
+// Where the thing that now stands at az was before the sky went round by so much. If it is another
+// place, it lies in a turn that begins at the edge of a cell of the stars, number -220. So only the
+// last of the 440 columns is cut, to .82 of its width, and none of its 21 stars reaches that far.
+export fn gone_round(az, by: float) -> float {
+  let turn = 6.2832; let first = -220 / stars_by
+  if by == 0 { return az }
+  let rest = remainderf(by, turn)
+  if abs(rest) < 2e-5 { return az }               // whole turns, also of 2 pi
+  let was = az - rest
+  return was < first ? was + turn : was >= first + turn ? was - turn : was
+}
+// Is the angle with this cosine surely larger than that? 1 - cos(a) is never more than a * a / 2.
+fn is_farther(cosine, angle: float) -> bool = 1 - cosine > angle * angle * .5 + 1e-4
+
+// d: the direction before the clouds went round; the sun is taken back as far. cloud: is it one?
+export fn sky_colour(f: Frame, d: vec3, shift: float, var cloud: int) -> vec3 {
+  let tops: [float; 6] = [.035, .085, .16, .27, .42, .62] // of each band, radians
+  cloud = 0
+  var e = asin(clamp(d.y, -1, 1)) + shift * .5
+  var is_rough = f.sky.clouds != 0                // does it matter how rough the edges of the bands are?
+  for top in tops { if abs(e - top) < .03 { is_rough = true } }
+  if is_rough { e += .05 * (sky_noise(d, 3, 84) - .5) }
+  var band = 0
+  while band < 6 && e > tops[band] { band += 1 }
+  var c = f.sky.band[band]
+  var reach = .12                                 // how far from the sun it still changes anything
+  for i in 0..4 { reach = max(reach, f.sky.ring[i].size) }
+  var from_sun = 9.0; let back = gone_round(0, f.sky.drift)
+  var sun = f.sun
+  if back != 0 {
+    let x = sin(back); let z = cos(back)
+    sun = (sun.x * z + sun.z * x, sun.y, sun.z * z - sun.x * x)
+  }
+  if !is_farther(dot(d, sun), reach + abs(shift) * .6) {
+    from_sun = acos(clamp(dot(d, sun), -1, 1)) + shift * .6
+  }
+  for i in 0..4 {
+    if from_sun < f.sky.ring[i].size {
+      c = mix(c, f.sky.ring[i].c, f.sky.ring[i].amount)
+      break
+    }
+  }
+  if f.sky.clouds == 0 || e <= .04 || from_sun <= .12 { return c }
+  let u = sky_noise((d.x, 0, d.z), 2.2, 81)
+  var q = noise((e * 8 + u * 1.9 + d.x * 1.2) * 1.7, d.z * 1.3 + d.x * 1.5 + 9, 82) * .62
+  if q + .381 + shift * .4 < .62 { return c }     // the small waves cannot make a cloud of it
+  q = q + noise((e * 9 + u * 1.6 + d.x * 1.2) * 4.6, d.z * 2 + 4, 83) * .38 + shift * .4
+  cloud = q > .62 ? 1 : 0
+  return q > .70 ? f.sky.cloud[0] : q > .62 ? f.sky.cloud[1] : c
+}
+fn with_stars(f: Frame, c: vec3, az, el: float) -> vec3 {
+  let u = gone_round(az, f.sky.turn) * stars_by; let v = el * stars_by
+  let a = floor(u); let b = floor(v)
+  if rnd(a, b, 150) >= .20 || el <= .05 { return c }
+  let dx = u - a - .2 - .6 * rnd(a, b, 151); let dy = v - b - .2 - .6 * rnd(a, b, 152)
+  let r = .045 + .10 * pow(rnd(a, b, 153), 5)
+  return dx * dx + dy * dy < r * r ? mix(c, (1, .98, .92), f.sky.stars) : c
+}
+export fn sky(f: Frame, x, y: int, d: vec3) -> vec3 {
+  if f.inside != 0 { return f.sky.opening[d.y > .04 + .02 * wide_grain(x, y) ? 0 : 1] }
+  // strokes run round the sky, climbing by three rows a turn
+  let climb = SKY_ROWS * .030 / 6.2832; let unit = canvas.unit
+  let az = atan2(d.x, d.z); let el = asin(d.y)
+  let from = gone_round(az, f.sky.drift)
+  let s = from * .98511 + el * climb; let t = el * .98511 - from * climb
+  let k = sky_stroke_at(s, t)
+  let q = k.across / SKY_NIB
+  let t2 = t + k.across * .92
+  let s2 = s + k.along * 3.2 + k.across * (k.along / SKY_NIB) * 1.3 +
+           q * q * SKY_NIB * 2.6 * (k.along > 0 ? 1 : -1) // rounded stroke ends
+  let el2 = max(.002, t2 * .98511 + s2 * climb); let az2 = s2 * .98511 - t2 * climb
+  var c = f.sky.disc; var hidden = 1              // the stars, by a cloud or the disc
+  let to_sun = dot(d, f.sun)
+  if is_farther(to_sun, max(0, f.sky.disc_size + .005)) ||
+     acos(clamp(to_sun, -1, 1)) >=
+         f.sky.disc_size + .001 * mid_grain(int(x * 2 / unit), int(y * 2 / unit)) {
+    let d2 = (sin(az2) * cos(el2), sin(el2), cos(az2) * cos(el2))
+    c = sky_colour(f, d2, k.along * .35, &hidden)
+    if k.gap != 0 { c = mix(c, f.under, .30) }
+    c = c * k.ink
+  }
+  return f.sky.stars > 0 && (hidden == 0 || film.early != 0) ? with_stars(f, c, az, el) : c
+}

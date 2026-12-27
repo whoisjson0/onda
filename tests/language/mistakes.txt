@@ -1,0 +1,392 @@
+// Films with one mistake each. A line "MISTAKE words" begins a film: these words, and no other
+// mistake, must come from the compiler, for the place behind the @ (it is taken out). For "STOPS
+// words" the film is right for the compiler, but stops with these words while it is drawn; an @
+// marks the line. Each stands behind this beginning and before the shot at the end of this file.
+film "Small" { tempo = 120 }
+ink grass, stone
+look day {
+  grass .5 .7 .3 | .3 .5 .3 | .1 .2 .4
+  stone .8 .7 .5 | .5 .4 .4 | .3 .2 .4
+  sky 1 .9 .6 | 1 .8 .6 | .9 .8 .7 | .6 .8 .9 | .3 .7 .9 | .2 .5 .9 | .1 .4 .8
+  sun 1 1 .8; haze .6 .7 .9; under .9 .4 .2
+}
+material Rock 3 { ink = stone; traits = [.soft] }
+
+MISTAKE both sides are whole numbers. For a share write / 14.0, for whole steps div(a, b)
+world { for i in 0..3 { let share = @i / 14 } }
+MISTAKE numbers have no f: write 2
+fn wide(x: float) -> float = x * @2f
+MISTAKE degrees are written with the sign: 46°
+world { let d = @46deg }
+MISTAKE the angle of the camera is more than a full turn. Do you mean 46°?
+shot "First" 2s { camera = Camera(from: (0, 5, -9), to: (0, 0, 0), angle: @46) }
+MISTAKE the angle of the camera lies between 0° and 180°, and this is 200°
+let wide = 200°
+shot "First" 2s { camera = Camera(from: (0, 5, -9), to: (0, 0, 0), angle: @wide) }
+MISTAKE a layer is a whole number from -2, behind all others, to 2, before all others, and this is 3
+world { layer @3 { box((0, 1, 0), (1, 1, 1), Rock()) } }
+STOPS a layer is a whole number from -2 to 2, and this is 3
+world {
+  let k = int(t) + 3
+  layer k { box((0, 1, 0), (1, 1, 1), Rock()) } @
+}
+MISTAKE the { } with what lies in this layer is missing: layer -1 { ... }
+world { @layer -1; box((0, 1, 0), (1, 1, 1), Rock()) }
+MISTAKE a shot lasts at least one frame, and there are 24 in a second: 4s, 8beats, 50frames
+shot "First" @10ms { camera = Camera(from: (0, 5, -9), to: (0, 0, 0)) }
+MISTAKE lengths are plain numbers, in metres: write 3 for 3m
+world { let d = @3m }
+MISTAKE k is a whole number, because it began as one
+fn f() -> int {
+  var k = 1; @k += .5
+  return k
+}
+MISTAKE wants a yes or no (bool), and this is a number
+world { if @1 { } }
+MISTAKE write &&
+world { let d = 3; if d > 1 @and d < 2 { } }
+MISTAKE t is the time and is simply there
+fn b(x, @t: float) -> float = x
+MISTAKE nothing here is called Rok. Do you mean Rock?
+world { lump((0, 0, 0), 1, @Rok()) }
+MISTAKE grass is there already
+let @grass = 3
+MISTAKE y is new here: write let y =
+fn up() -> float {
+  @y = 3
+  return y
+}
+MISTAKE y keeps its value. To change it, declare it with var
+fn up() -> float {
+  let y = 3; @y += 1
+  return y
+}
+MISTAKE a film keeps nothing from one frame to the next
+@var count = 0
+MISTAKE part of lump wants a part made of this material: write Rock() or Rock(id: 1)
+thing stone_at(p: vec3) { lump(p, 1, @Rock) }
+MISTAKE lump has no bumps
+world { lump((0, 0, 0), 1, Rock(), @bumps: 1) }
+MISTAKE lump needs r
+world { @lump((0, 0, 0)) }
+MISTAKE rough of lump wants a number with a fraction (float), and this is a yes or no (bool)
+world { lump((0, 0, 0), 1, Rock(), rough: @true) }
+MISTAKE a colour is written rgb(1, 1, 0)
+material Sun 4 { paint = @(1, 1, 0) }
+MISTAKE an ink has three: name.lit, name.half or name.shade
+material Sun 4 { paint = @stone }
+MISTAKE a material has no field shine
+material Sun 4 { ink = stone; @shine = 2 }
+MISTAKE the ground cannot have fade: there is nothing behind it
+material @Ground 1 { ink = grass; fade = .5 }
+MISTAKE fade wants a number with a fraction (float), and this is a yes or no (bool)
+material Sun 4 { ink = stone; fade = @true }
+MISTAKE the number 3 belongs to Rock
+material @Sun 3 { ink = stone }
+MISTAKE spot is not there yet. A stroke is painted in paint, glow, plain, fade and light
+world { lump((@spot.luck, 0, 0), 1, Rock()) }
+MISTAKE spot (through lucky: film.onda:15) is not there yet
+fn lucky() -> bool = spot.luck > 0
+world { if @lucky() { lump((0, 0, 0), 1, Rock()) } }
+MISTAKE scenery stands still for the whole shot, and this leans on t
+scenery { lump((@t, 0, 0), 1, Rock()) }
+MISTAKE this leans on t (through far: film.onda:15). What moves belongs in world
+let far = t * 2
+scenery { lump((@far, 0, 0), 1, Rock()) }
+MISTAKE height belongs to the ground, which is built once
+ground { fn height(x, z: float) -> float = sin(x + @t) }
+material Ground 1 { ink = grass }
+MISTAKE a list grows with +=
+world { let xs = [1, 2]; @xs.push(3) }
+MISTAKE an empty list needs its type: xs: [float] = []
+world { @var xs = [] }
+MISTAKE a loop over numbers needs both ends: for i in 0..n
+world { @for i in 5 { } }
+MISTAKE this can fail. Say what happens then
+fn root(x: float) -> float? { return x }
+world { @let r = root(4) }
+MISTAKE the block after else must end with return
+fn root(x: float) -> float? { return x }
+world { @let r = root(4) else why { print(why) } }
+MISTAKE f has to give a value on every way through
+fn f(x: float) -> float { @let y = x * 2 }
+MISTAKE this value is made and not used. Is there a return missing?
+fn f(x: float) -> float { @x * 2 }
+MISTAKE this { is never closed
+world { if t > 1 @{
+MISTAKE stars is set already
+mood dim() { stars = 1; @stars = 2 }
+MISTAKE there is no dial star. Do you mean stars?
+mood dim() { @star = 1 }
+MISTAKE What this shot draws goes into its own world { ... }
+shot "Two" 1s { @lump((0, 0, 0), 1, Rock()) }
+MISTAKE the shot has no camera
+shot "@Two" 1s { stars = 1 }
+MISTAKE three numbers
+look night {
+  grass @1 1 | 0 0 0 | 0 0 0
+  rest from day
+}
+MISTAKE there is no look dusk
+look night { rest from @dusk }
+MISTAKE sky needs 7 colours (horizon to zenith), here are 1
+look night {
+  grass 1 1 1 | 1 1 1 | 0 0 0
+  sun 1 1 1; haze 1 1 1; under 0 0 0; @sky 1 1 1
+}
+MISTAKE this leans on t (through far: film.onda:15)
+fn far() -> float { if t > 1 { return 1 } return 2 }
+scenery { lump((@far(), 0, 0), 1, Rock()) }
+MISTAKE this leans on t
+scenery {
+  var x = 1.0
+  if @t > 1 { x = 2 }
+  lump((x, 0, 0), 1, Rock())
+}
+MISTAKE this leans on t
+fn push(var x: float, by: float) { x += by }
+scenery {
+  var x = 1.0; push(&x, @t)
+  lump((x, 0, 0), 1, Rock())
+}
+MISTAKE this leans on t
+scenery {
+  var n = 0
+  for i in 0..9 { if i > @t { break }; n += 1 }
+  lump((n, 0, 0), 1, Rock())
+}
+MISTAKE this leans on t
+scenery { for i in 0..3 { if @t > i { lump((i, 0, 0), 1, Rock()) } } }
+MISTAKE this leans on t
+scenery {
+  var x = 1.0
+  for i in 0..3 { lump((x, 0, 0), 1, Rock()); x += @t }
+}
+MISTAKE there is no [3]: the list has 3, counted from 0
+fn third(xs: [int]) -> int = @xs[3]
+let one = third([1, 2, 3])
+MISTAKE the lamp is too low
+fn lamp(h: float) -> float { if h < 5 { @stop("the lamp is too low") }; return h }
+let high = lamp(3)
+MISTAKE nothing here is called one
+fn a() -> float = @one
+fn b() -> float = a() + a()
+world { let k = b() * a(); lump((k, 0, 0), 1, Rock()) }
+MISTAKE nothing here is called one
+world { let k = @one; let m = k + 1; for i in 0..m { lump((m, k, i), k, Rock()) } }
+MISTAKE there is no type numbr
+fn a(x: @numbr) -> float = x * 2
+world { let k = a(1) + a((1, 2, 3)) }
+MISTAKE lump needs r: float, part: Part
+world { @lump((0, 0, 0)) }
+MISTAKE a { should stand here, not the end of the line
+world {
+  let d = 1
+  if d == 1@
+  { lump((0, 0, 0), 1, Rock()) }
+}
+MISTAKE a needs itself to be worked out
+@let a = b + 1
+let b = a * 2
+MISTAKE a Leaf would contain itself without end
+@struct Leaf { twig: Twig }
+struct Twig { leaf: Leaf }
+MISTAKE push changes x: write &x
+fn push(var x: float) { x += 1 }
+world { var x = 1.0; push(@x) }
+MISTAKE is given twice
+world { lump((0, 0, 0), 1, Rock(), @r: 2) }
+MISTAKE i keeps its value. for sets it anew
+world { for i in 0..3 { @i += 1 } }
+MISTAKE look night has no colours for stone
+look @night {
+  grass 1 1 1 | 1 1 1 | 0 0 0
+  sun 1 1 1; haze 1 1 1; under 0 0 0; sky 1 1 1 | 1 1 1 | 1 1 1 | 1 1 1 | 1 1 1 | 1 1 1 | 1 1 1
+}
+shot "Two" 1s { look = night; camera = Camera(from: (0, 5, -9), to: (0, 0, 0)) }
+MISTAKE here stands the number of the material, a whole one from 1 to 254, or none
+material Sand @1e-6 { ink = stone }
+MISTAKE the number of a material goes from 1 to 254
+material @Sand 255 { ink = stone }
+MISTAKE cam is given by the engine: take another name
+let @cam = 3
+MISTAKE at is a word of the language and cannot be a name
+let @at = 3
+MISTAKE there is a world already (film.onda:15)
+world { }
+@world { }
+MISTAKE the film has 2 looks, and this shot does not say which: look = day
+look night { rest from day }
+shot "@Two" 1s { camera = Camera(from: (0, 5, -9), to: (0, 0, 0)) }
+MISTAKE comparisons do not chain: write a < b && b < c
+let a = @1 < 2 < 3
+MISTAKE a glide has two ends: a ~> b
+world { let a = @1 ~> 2 ~> 3 }
+MISTAKE an int has 32 bits and a long 64, so << takes 0 to 31 here, not 32
+let a = @1 << 32
+MISTAKE the largest whole number is 2147483647
+let a = @4294967296
+MISTAKE this leans on w, which moves in the shot "Two"
+dial w: float = 0
+scenery { lump((@w, 0, 0), 1, Rock()) }
+shot "Two" 1s { look = day; w = 0 -> 1; camera = Camera(from: (0, 5, -9), to: (0, 0, 0)) }
+MISTAKE a dial cannot lean on plan
+dial w: int = @plan.cams.count
+MISTAKE w is being set here and cannot read itself
+dial w: float = 1
+shot "Two" 1s { w = @w + 1; look = day; camera = Camera(from: (0, 5, -9), to: (0, 0, 0)) }
+MISTAKE one call uses x and changes x: that may be the same place
+fn push(var a: float, var b: float) { a = b + 1 }
+world { var x = 1.0; @push(&x, &x) }
+MISTAKE a part of a list cannot be replaced as a whole
+world { var xs = [1, 2, 3]; @xs[0..2] = [4, 5] }
+MISTAKE there it cannot be that another moment is asked for with at
+dial w: float = 0
+material Sun 4 { paint = stone[spot.tone] * @(w at 1s) }
+MISTAKE a list is made whose length is not known beforehand, or is more than 64
+material Sun 4 { paint = { let xs = @[i for i in 0..65]; return stone.lit * xs[spot.id % 65] } }
+MISTAKE there f cannot call itself. Use a loop
+fn @f(n: int) -> int = n < 1 ? 0 : f(n - 1)
+material Sun 4 { paint = stone.lit * f(spot.id) }
+MISTAKE this part would cut a letter that has several bytes
+fn cut(s: text) -> text = @s[0..2]
+let a = cut("aé")
+MISTAKE a whole number is divided by 0
+let a = { let n = 0; return @7 % n }
+MISTAKE p is worked out already and stays the same at every moment
+fn late(p: float) -> float = (@p at t - .1)
+MISTAKE q cannot be worked out again for another moment: it was made from p, which changes
+world { var p = 1.0; p += 1; let q = p * t; let r = (@q at t - .1) }
+MISTAKE use system is for programs that draw no film, and here is one
+@use system
+MISTAKE spot.width is not known here: only flow has it
+material Ball 4 { ink = stone; traits = [.lifts]; paint = stone.lit * @spot.width }
+MISTAKE spot.s is not known here: its material needs .lifts among its traits, or flow
+material Ball 4 { ink = stone; paint = stone.lit * @spot.s }
+MISTAKE spot.dist is not known here: flow comes first and says how the strokes run
+material Ball 4 { ink = stone; flow = Course(@spot.dist, spot.p.y, (1, 0, 0), (0, 1, 0)) }
+MISTAKE flow says itself how the strokes run: leave out along and across
+material @Ball 4 {
+  ink = stone; along = (1, 0, 0); across = (0, 1, 0)
+  flow = Course(spot.p.x, spot.p.y, (1, 0, 0), (0, 1, 0))
+}
+MISTAKE take is a plain number from 0 to 1000
+shot "Two" 1s { take = @2000; camera = Camera(from: (0, 5, -9), to: (0, 0, 0)) }
+MISTAKE take belongs to one shot: set it in the shot itself
+mood low() { @take = 1 }
+shot "Two" 1s { use low(); camera = Camera(from: (0, 5, -9), to: (0, 0, 0)) }
+MISTAKE scenery is built once for the take of "Two" and "Three", and this leans on w
+dial w: float = 0
+scenery { lump((@w, 0, 0), 1, Rock()) }
+shot "Two" 1s { take = 1; w = 1; camera = Camera(from: (0, 5, -9), to: (0, 0, 0)) }
+shot "Three" 1s { take = 1; w = 2; camera = Camera(from: (0, 5, -9), to: (0, 0, 0)) }
+MISTAKE scenery is built once for the take of "Two" and "Three": put this into that of the film
+shot "Two" 1s { take = 1; camera = Camera(from: (0, 5, -9), to: (0, 0, 0)) }
+shot "Three" 1s {
+  take = 1; camera = Camera(from: (0, 5, -9), to: (0, 0, 0))
+  @scenery { lump((0, 0, 0), 1, Rock()) }
+}
+MISTAKE inside holds for a whole take, and it is not the same in "Two" and "Three"
+shot "Two" 1s { take = 1; camera = Camera(from: (0, 5, -9), to: (0, 0, 0)) }
+shot "Three" 1s { take = 1; inside = @true; camera = Camera(from: (0, 5, -9), to: (0, 0, 0)) }
+STOPS there is no [3]: the list has 3, counted from 0
+world {
+  let xs = [1, 2, 3]
+  for i in 0..4 { lump((xs[i], 0, 0), 1, Rock()) @}
+}
+STOPS Do you mean 46°?
+shot "Two" 2s { camera = Camera(from: (0, 5, -9), to: (0, 0, 0), angle: 46 + t) }
+STOPS calls itself without end
+fn f(n: int) -> int = f(n + 1) + 1 @
+world { let k = f(1) }
+STOPS the lamp is too low
+let lamp = 3
+world { if t > 1 && lamp < 5 { stop("the lamp is too low") @} }
+STOPS mesh, 3 columns: 10 places do not make rows of 4
+world { mesh(3, [(i, 0, 0) for i in 0..10], Rock()) }
+STOPS mesh: 3 marks for 8 places
+world { mesh(3, [(i % 4, div(i, 4), 0) for i in 0..8], Rock(), [(i, 0, 0) for i in 0..3]) }
+STOPS two parts of Lantern have the id 1 and carry different values
+material Lantern 9 (warm: float) { paint = stone.lit * warm }
+world { lump((0, 0, 0), 1, Lantern(1, id: 1)); lump((3, 0, 0), 1, Lantern(.5, id: 1)) }
+
+MISTAKE a step is said with by: 0..10 by 2
+world { for i in 0..10 @step 2 { } }
+MISTAKE this goes down, so its step is below 0: 10..0 by -2
+world { for i in @10..0 by 2 { } }
+MISTAKE a group says where it stands: group (x, z) { ... }
+scenery { group @{ box((0, 1, 0), (1, 1, 1), Rock()) } }
+MISTAKE nothing here is called group_begin. Do you mean group (x, z) { ... }?
+scenery { @group_begin() }
+MISTAKE this part of the shot ends before it begins
+shot "First" 2s { camera = Camera(from: (0, 5, (-9 ~> -5 @from 80% to 10%)), to: (0, 0, 0)) }
+MISTAKE 10% is a share of the shot and stands only in a glide: a ~> b from 10% to 80%. As a number it is 0.1
+world { let d = @10% }
+MISTAKE nib of a material is fixed for the whole film, and this leans on spot
+material Coat 4 { let wide = @spot.luck * 3; ink = stone; nib = wide }
+MISTAKE casters stands at the top of a file, in a shot or in a mood
+thing a() { @casters { } }
+MISTAKE lit is a tint, from 0 to 2, and here it has 255
+look night { rest from day; lit @255 250 240 | .8 .8 .9 | .5 .5 .7 }
+STOPS a step of 0 gets nowhere
+fn rounds(step: int) -> int { var n = 0; @for i in 0..9 by step { n += 1 }; return n }
+world { print("{rounds(int(t * 0))}") }
+MISTAKE the { } with what stands at this place is missing: place ((x, y, z)) { ... }
+thing hut() { box((0, 1, 0), (2, 1, 2), Rock()) }
+world { @place ((1, 2, 3)); hut() }
+MISTAKE a place says where it is: place ((x, y, z)) { ... }
+scenery { place @{ box((0, 1, 0), (1, 1, 1), Rock()) } }
+MISTAKE place has no at. It takes centre, turn, axis, size
+world { place (@at: (1, 2, 3)) { box((0, 1, 0), (1, 1, 1), Rock()) } }
+MISTAKE place draws, and here only values are worked out. What draws is a thing: thing hut(...) { ... }
+fn hut() -> int { @place ((1, 2, 3)) { print("a hut") }; return 1 }
+MISTAKE Course needs along and across, or neither: then the engine finds out by itself how the strokes run
+material Globe 11 { ink = stone; flow = @Course(s: spot.p.x, t: spot.p.y, along: (1, 0, 0)) }
+MISTAKE this list is empty: there is nothing to pick
+let hats: [colour] = []
+world { let hat = pick(.5, @hats) }
+MISTAKE mix goes between numbers, vectors, colours or looks, and this is a list [text]
+world { let word = @mix(["a", "b"], .5) }
+MISTAKE the stops of keys are pairs (x, value) in a list, [(0, 1), (2, 5)], and a value is a number, a vector or a colour. This is a list [int]
+world { let high = keys(t, @[3, 4]) }
+MISTAKE the stops of keys have values of one kind: a vec3 and a number
+world { let p = keys(t, [(0, (0, 52, -46)), @(2, 3)]) }
+MISTAKE how its thing is turned knows only a stroke of a material, in paint, glow, plain, fade and flow. light comes after them
+light (c) { return c * @turned((0, 1, 0)).y }
+STOPS two parts of Sheen have the id 0 and are turned differently: give each its own id
+material Sheen 9 { ink = stone; paint = stone.lit * turned((0, 1, 0)).y }
+world { for k in 0..2 { place ((k * 3, 0, 0), turn: k, axis: (1, 0, 0)) { box((0, 1, 0), (1, 1, 1), Sheen()) @} } }
+STOPS the size of a place is 0 or more
+world { place ((0, 1, 0), size: -1 - t) { box((0, 1, 0), (1, 1, 1), Rock()) } @}
+STOPS the axis of this place has no direction: axis: (x, y, z) is what it is turned round
+world { place (turn: 1, axis: (0, t, 0)) { box((0, 1, 0), (1, 1, 1), Rock()) } @}
+STOPS this list is empty: there is nothing to mix
+world { let xs = [1.0, 2]; let some = [x for x in xs if x > 5 + t]; line((0, 0, 0), (0, mix(some, .5), 0), .1, stone.lit) @}
+STOPS this would go round without end
+world { @for z in 0.0..1e30 / (t + 1e-30) by .5 { line((0, 0, z), (1, 0, z), .1, stone.lit) } }
+MISTAKE a list holds at most 2147483647 things, and this range has more
+world { let all = [i for i in @-2000000000..2000000000]; lump((0, 0, 0), all.count, Rock()) }
+STOPS these cells are too small: more than 2000000000 lie around the way of the camera
+scenery { @for c in cells(size: .001, reach: 100, seed: 1) { lump((c.x, 0, c.z), 1, Rock()) } }
+MISTAKE the size of a place is 0 or more, and this is -2
+world { place (size: @-2) { box((0, 1, 0), (1, 1, 1), Rock()) } }
+MISTAKE this axis has no direction: axis: (x, y, z) is what the place is turned round
+world { place (axis: @(0, 0, 0), turn: 90°) { box((0, 1, 0), (1, 1, 1), Rock()) } }
+MISTAKE pick takes a number from 0 to 1, from the first thing to the last, and this is 2. A thing by its number is hats[2]
+let hats = [#FF0000, #00FF00, #0000FF]
+world { let hat = pick(@2, hats) }
+MISTAKE a list cannot have -1 things
+let few = 3
+let wide: [float] = [0; @few - 4]
+MISTAKE a list of all of them is written [x for x in 0..5]
+world { let all = @[x in 0..5] }
+MISTAKE the stops of keys have values of one kind: a number and a vec3
+world { let high = keys(t, [(0, 1), @(1, (0, 0, 0))]) }
+MISTAKE fail never comes back, so nothing may lead to its end: the last statement must be stop(...), or a call of another such function
+fn fail(what: text) -> never { @print(what) }
+STOPS there is no way to -1
+fn bad(x: float) -> never { stop("there is no way to {x}") }
+fn way(x: float) -> float = x > 0 ? sqrt(x) : bad(x)
+world { box((way(t - 1), 0, 0), (1, 1, 1), Rock()) }
+END
+shot "One" 2s { look = day; camera = Camera(from: (0, 5, -9), to: (0, 0, 0)) }

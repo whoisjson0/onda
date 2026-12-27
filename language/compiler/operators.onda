@@ -1,0 +1,199 @@
+// operators.onda: what a + b and all its kin give.
+use system
+
+fn two_type(n, wanted: int) -> int {
+  let a = nodes[n].a; let b = nodes[n].b; let sign = nodes[n].sign
+  if sign == .both || sign == .either {
+    need(a, bool_type, spelled_as(sign))
+    now.perhaps += 1
+    need(b, bool_type, spelled_as(sign))
+    now.perhaps -= 1
+    return bool_type
+  }
+  if sign == .in_ { return in_type(n, a, b) }
+  if nodes[a].kind == .dot && nodes[b].kind != .dot && sign in [.same, .other] {          // .left == side
+    let y = value(b)
+    return operate(n, sign, a, b, value(a, y), y, 0)
+  }
+  if sign in [.same, .other] { compared += [a, b] }
+  let takes_signs = sign in [.same, .other, .below, .above, .at_most, .at_least, .minus]
+  if takes_signs && has_sign(a) && !has_sign(b) {                      // ";" == c
+    let y = value(b)
+    return operate(n, sign, a, b, value(a, y == byte_type ? y : 0), y, 0)
+  }
+  let hint = sign in [.plus, .minus] && form_of(wanted) in [.list, .traits] || wanted == long_type
+    ? wanted : 0
+  let x = value(a, hint); let from = touched.count; let calls = called.count
+  let is_hint = form_of(x) in [.enum_, .traits] || form_of(x) == .list && x != empty_list_type
+  let y = value(b, takes_signs && type_beside(a) == byte_type ? byte_type : is_hint ? x : 0)
+  stays_in_use(n, a, from, since(calls))
+  return operate(n, sign, a, b, x, y, wanted)
+}
+fn type_beside(a: int) -> int {                   // of what stands right before the sign: n + s[i] - "0"
+  let d = nodes[a]; let is_sum = d.kind == .two && !d.round && d.sign in [.plus, .minus]
+  return is_sum ? nodes[d.b].type : d.type
+}
+fn in_type(n, a, b: int) -> int {                 // a in b
+  var x = wrong_type; var y = wrong_type
+  var from = touched.count; var calls = called.count
+  compared += [a, b]
+  if nodes[b].kind == .list { compared += kids_of(b) }
+  if nodes[b].kind == .list && nodes[a].kind != .dot || has_signs(b) {
+    x = value(a)
+    from = touched.count; calls = called.count
+    let is_sought = x == byte_type && has_signs(b)
+    let of_list = form_of(x) == .enum_ && x != trait_type() || is_sought && nodes[b].kind == .list
+    y = value(b, of_list ? list_of(x) : is_sought ? x : 0)
+    stays_in_use(n, a, from, since(calls))
+  } else {
+    y = value(b)
+    let its_calls = since(calls)
+    x = value(a, form_of(y) == .table ? types[y].key : y == traits_type ? trait_type() : types[y].of)
+    stays_in_use(n, a, from, its_calls)
+  }
+  if x == wrong_type || y == wrong_type { return bool_type }
+  if y == traits_type { need(a, trait_type(), spelled_as(.in_)); return bool_type }
+  if !(form_of(y) in [.list, .fixed, .range, .table]) {
+    let more = form_of(y) == .text ? ". Write x {spelled_as(.in_)} [\"a\", \"b\"]" : ""
+    tell_node(b, "{spelled_as(.in_)} wants a list, a range or a table after it, and this is {a_type(y)}{more}")
+    return bool_type
+  }
+  if form_of(y) == .table { no_chip(n, "a table is read") }
+  let of = form_of(y) == .table ? types[y].key : y == range_type ? int_type : types[y].of
+  if y == range_type && x == float_type || y == empty_list_type { return bool_type }
+  if of == long_type && widen(a) == wrong_type { return bool_type }
+  if !fits(x, of) && !(is_small(of) && is_whole(x) && fits_small(a, of)) {
+    let where = y == range_type ? "a range of whole numbers" : "a list of {shown_type(of)}"
+    let sign = is_whole(x) && nodes[b].kind == .list && of == text_type ? number_of_sign(kid(b, 0), 0) : ""
+    tell_node(n, "{a_type(x)} cannot be in {where}{sign}")
+    return bool_type
+  }
+  settle(a, of)
+  tell_whole(n, x)
+  return bool_type
+}
+fn tell_whole(n, t: int) {
+  if form_of(t) in [.struct_, .list, .fixed, .look, .function, .table, .traits] {
+    tell_node(n, "{a_type(t)} cannot be compared as a whole: compare its parts")
+  }
+}
+
+// a and b have the types x and y. Says what comes out, and what each of them has to become for that.
+fn operate(n: int, sign: Word, a, b, x, y, wanted: int) -> int {
+  let compares = sign in [.same, .other, .below, .above, .at_most, .at_least]
+  if x == wrong_type || y == wrong_type { return compares ? bool_type : wrong_type }
+  if is_numeric(x) && is_numeric(y) {
+    if sign in [.bits_or, .bits_and, .bits_xor, .shift_left, .shift_right] {
+      return bits_type(n, sign, a, b, x, y, wanted)
+    }
+    if sign == .over_sign && is_whole(x) && is_whole(y) { tell_shares(n, b); return wrong_type }
+    let one = one_number(a, b, x, y)
+    return compares ? bool_type : one
+  }
+  if form_of(x) == .maybe || form_of(y) == .maybe {
+    tell_node(form_of(x) == .maybe ? a : b, can_fail())
+    return compares ? bool_type : wrong_type
+  }
+  if compares && x == byte_type && is_plain_text(b) { tell_node(b, no_sign(b, a)); return bool_type }
+  if compares && y == byte_type && is_plain_text(a) { tell_node(a, no_sign(a, b)); return bool_type }
+  let t = compares ? compare(n, sign, x, y) : combine(sign, a, b, x, y)
+  if t == wrong_type {
+    let whole = is_whole(x) || is_whole(y)
+    tell_node(n, "{no_match(sign, x, y)}{(whole && sign != .plus ? number_of_sign(a, b) : "")}")
+  }
+  return t
+}
+fn one_number(a, b, x, y: int) -> int {           // the type in which two numbers are worked out
+  let one = x == float_type || y == float_type ? float_type
+    : x == long_type || y == long_type ? long_type : int_type
+  if one == long_type && (widen(a) == wrong_type || widen(b) == wrong_type) { return wrong_type }
+  nodes[a].wanted = one; nodes[b].wanted = one
+  return one
+}
+fn tell_shares(n, b: int) {
+  let k = nodes[b].kind; let name = name_of(nodes[b].word)
+  let share = k == .number ? "{name}.0" : "{spelled_as(.float)}({(k == .name ? name : "b")})"
+  tell_node(n, "both sides are whole numbers. \
+    For a share write {spelled_as(.over_sign)} {share}, for whole steps {spelled_as(.div)}(a, b)")
+}
+fn bits_type(n: int, sign: Word, a, b, x, y, wanted: int) -> int {
+  if !is_whole(x) || !is_whole(y) {
+    let power = sign == .bits_xor ? ". A power is {spelled_as(.pow)}(a, b)" : ""
+    tell_node(n, "{spelled_as(sign)} works on whole numbers, not on {a_type(x)} and {a_type(y)}{power}")
+    return wrong_type
+  }
+  if !(sign in [.shift_left, .shift_right]) { return one_number(a, b, x, y) }
+  let k = known_whole(b); let most = x == long_type || wanted == long_type ? 63 : 31
+  if is_written_number(b) && k.known && (k.whole < 0 || k.whole > most) {
+    tell_node(n, "an {spelled_as(.int)} has 32 bits and a {spelled_as(.long)} 64, \
+      so {spelled_as(sign)} takes 0 to {most} here, not {k.whole}")
+    return wrong_type
+  }
+  let one = x == long_type ? long_type : int_type
+  nodes[a].wanted = one; nodes[b].wanted = int_type
+  return one
+}
+fn is_written_number(n: int) -> bool =
+  nodes[n].kind == .number || nodes[n].kind == .minus && is_written_number(nodes[n].a)
+
+fn compare(n: int, sign: Word, x, y: int) -> int {                     // 0 if the two cannot be compared
+  if !(sign in [.same, .other]) || !fits(x, y) && !fits(y, x) { return wrong_type }
+  tell_whole(n, x)
+  return bool_type
+}
+fn combine(sign: Word, a, b, x, y: int) -> int {                       // 0 if the two do not go together
+  let joins = sign == .plus || sign == .minus; let whole = x == colour_type || is_vector(x)
+  if joins && x == y && whole { return x }
+  if sign == .plus && x == traits_type && y == traits_type { return x }
+  if sign == .plus && is_listed(x) && is_listed(y) { return joined_list(a, b, x, y) }
+  if (sign == .times || sign == .over_sign) && whole && is_numeric(y) {
+    nodes[b].wanted = float_type
+    return x
+  }
+  if sign == .times && (y == colour_type || is_vector(y)) && is_numeric(x) {
+    nodes[a].wanted = float_type
+    return y
+  }
+  return sign == .times && x == colour_type && y == colour_type ? x : wrong_type
+}
+fn joined_list(a, b, x, y: int) -> int {
+  let of = types[x].of; let more = types[y].of
+  if of > 0 && more > 0 && of != more { return wrong_type }
+  let t = of == 0 && more == 0 ? empty_list_type : list_of(of > 0 ? of : more)
+  no_chip(b, "a list grows")
+  settle(a, t); settle(b, t)
+  return t
+}
+fn no_match(sign: Word, x, y: int) -> text {
+  let s = spelled_as(sign); let of_colour = x == colour_type || y == colour_type
+  let of_vector = is_vector(x) || is_vector(y)
+  if sign in [.same, .other] { return "{a_type(x)} and {a_type(y)} cannot be compared" }
+  if sign in [.below, .above, .at_most, .at_least] {
+    if form_of(x) == .enum_ && form_of(y) == .enum_ {
+      return "the names of an enum have no order: use {spelled_as(.same)} or {spelled_as(.in_)} [ ]"
+    }
+    return "{s} compares numbers, not {a_type(x)} and {a_type(y)}"
+  }
+  if sign in [.bits_or, .bits_and, .bits_xor, .shift_left, .shift_right] {
+    if traits_type in [x, y] || trait_type() in [x, y] {
+      return "traits are a list: [.soft, .casts], and {spelled_as(.plus)} joins two lists"
+    }
+    if x == bool_type && y == bool_type { return "write {s}{s}" }
+    return "{s} works on whole numbers, not on {a_type(x)} and {a_type(y)}"
+  }
+  if sign == .plus && text_type in [x, y] {
+    return "texts are joined in a text: \"\{a}\{b}\"; out {spelled_as(.adds)} \"...\" makes one longer"
+  }
+  if sign == .plus && form_of(x) == .list && !is_listed(y) {
+    return "write [ ] round it: list {spelled_as(.plus)} [x]"
+  }
+  if sign in [.plus, .minus] && of_colour && of_vector { return "a place and a colour do not go together" }
+  if sign in [.plus, .minus] && of_vector && (is_numeric(x) || is_numeric(y)) {
+    return "a vector and a number do not go together: write all its parts, p {spelled_as(.plus)} (0, 1, 0)"
+  }
+  if sign == .times && is_vector(x) && is_vector(y) {
+    return "two vectors have several products: {spelled_as(.dot_product)}(a, b), \
+      {spelled_as(.cross)}(a, b), or part by part (a.x * b.x, a.y * b.y, a.z * b.z)"
+  }
+  return "{a_type(x)} {s} {a_type(y)} does not go"
+}

@@ -1,0 +1,238 @@
+// film.onda: what the engine offers a film. The compiler reads names, types and defaults here, so this is
+// always right. A dial without a value is given by the engine or by the look; all others are set by film,
+// mood and shot.
+
+// ---- time and the shot (given)
+dial t: float                             // seconds into the shot; runs on when asked at a moment outside it
+dial shot: Shot
+struct Shot {
+  length: float                           // seconds
+  u, e: float                             // the time as 0 to 1: evenly, and with soft ends
+  start: float                            // seconds of the film before this shot, for clocks that run on
+  number, frame: int                      // of the shot in the film, from 1; of the frame in the film
+  pass: int                               // 1 shapes, 2 flat colour, 3 strokes, 4 finished
+}
+
+// ---- the camera
+dial camera: Camera = Camera(from: (0, 0, 0), to: (0, 0, 1))           // every shot sets it
+struct Camera {
+  from, to: vec3                          // where it is, where it looks
+  angle: float = 40°                      // angle of view from top to bottom
+  roll: float = 0                         // leans it to the side
+  shake: float = 0                        // trembles, about .2 to 1
+}
+dial cam: Cam                             // given: the camera in this frame
+struct Cam { o, ahead, right, up: vec3; zoom, cx, cy: float }          // o: its place; zoom in pixels
+//   looking towards +z, +x is on the right; y is up
+dial plan: Plan                           // given: the camera over the whole shot, known beforehand
+struct Plan { cams: [Cam]; mid: vec3; zoom: float }                    // 13 of them; the middle one's place
+fn to_camera(p: vec3) -> vec3 leans cam                // p seen from the camera: x right, y up, z ahead
+fn seen(p: vec3, r: float) -> bool leans cam           // is a ball at p in the picture now?
+fn seen_ever(p: vec3, r: float) -> bool leans plan     // ... at any time in the shot?
+fn camera_near(x, z: float) -> float leans plan        // the closest it ever comes, from above
+fn stroke_size(p: vec3) -> float leans plan            // width of one stroke unit at p, in metres
+
+// ---- light and colours
+dial look: Look                           // name, or mix(one, other, 0 to 1); with several each shot has one
+dial sun: vec3 = (.5, .6, -.4)            // direction to the light, any length
+dial sunline: float = -1000000000         // the sun reaches only what is above this height
+dial sunline_rough: float = 5             // how far that edge wanders up and down
+dial lit_from: float = .36                // spot.light from which a stroke is lit ...
+dial half_from: float = .06               // ... or half lit; else it is shade. Level ground has the height of
+//   the sun, .1 for (1, .1, 0): under a low one, or a lamp, set both lower
+dial shadows: bool = true
+dial shadow_at: vec3                      // middle of the small shadows; else what the camera looks at
+dial shadow_size: float = 230             // half their width; shows things down to 1/400 of it
+dial all_cast: bool = false               // everything in world throws a shadow, not only .casts; then
+//   casters { } is not asked
+dial inside: bool = false                 // for a whole shot: no ground, sun, sky or haze, as in a tunnel
+dial inside_light: vec3 = (.3, .8, .5)    // direction to the light there
+dial haze: colour                         // from the look, or set by the shot: far distance
+dial fog: Haze                            // how far one sees in this shot; else as the film's haze_range says
+dial under: colour                        // the same: the paper between strokes
+dial lit: [colour; 3]                     // tint for colours that a paint mixes itself, by tone
+
+// ---- the sky
+dial sky: [colour; 7]                     // from the look, or set by the shot: horizon to zenith
+dial sun_colour: colour                   // the same: the disc of the sun or moon
+dial sun_size: float = .045              // its radius, as an angle; at night it is the moon, where sun points
+dial rings: [Ring] = []                   // glow round the sun, up to 4, smallest first
+struct Ring { size: float; c: colour; amount: float = 1 }              // size: an angle
+dial clouds: bool = false
+dial cloud_light: colour                  // else paler than the sky
+dial cloud_dark: colour
+dial stars: float = 0                     // 0 to 1
+dial cloud_drift: float = 0               // how far clouds and the strokes of the sky have gone round by now,
+//   from +z towards +x: 360° * shot.u takes them round once, and a loop closes
+dial star_turn: float = 0                 // the same for the stars, round the point overhead
+dial opening: [colour; 2] = [rgb(0, 0, 0), rgb(0, 0, 0)]      // what shows past the end inside: up, down
+
+// ---- moments that need more
+dial velocity: vec3 = (0, 0, 0)           // how the camera travels, metres a second; blurs above 40
+dial punch: float = 0                     // begins zoomed out by this share and springs in
+dial flare: Flare = Flare(p: (0, 0, 0), core: rgb(0, 0, 0), warm: rgb(0, 0, 0), size: 0)
+struct Flare { p: vec3; core, warm: colour; size: float; turn: float = 0 }    // a star of light at p
+//   size: 0 to 1, a share of the largest: at 1 the radius of its core is 19/1080 of the picture's height
+dial flash: Flash = Flash(rgb(0, 0, 0), rgb(0, 0, 0), rgb(0, 0, 0), on: false)
+struct Flash { dark, mid, light: colour; on: bool = true }             // the picture in three colours
+dial focus: Focus = Focus(0)              // speed lines towards x, y of the picture
+struct Focus { amount: float; x: float = .5; y: float = .5; c: colour = rgb(0, 0, 0) }
+
+// ---- numbers that look like luck: the same for the same values, always
+fn rnd(a, b, c: int) -> float             // 0 to 1
+fn hash(a, b, c: int) -> int              // any whole number
+fn noise(x, y: float, seed: int) -> float              // 0 to 1, smooth, one bump per unit
+fn wander(x: float, seed: int) -> float   // -1 to 1, smooth, one turn per unit
+
+// ---- parts: Name(...) of a material makes one
+struct Part { id: int = 0; grain: Grain = .x; traits: [Trait] = []; material: Material }
+//   id: 0 to 65535; its last 4 bits choose one of 16 sets of strokes
+enum Grain { x, y, path }                 // which way strokes run on flat faces
+enum Trait {
+  nearsize, rides, casts, soft, local, steady, hazenow, noedge, nocrease, unsmeared, facets, ownlight,
+  gleams, even, lifts, through
+}
+//   on a part or a material: .nearsize strokes sized by the distance now, for what moves; .rides not
+//   smeared when the camera travels with it; .casts throws a shadow though it is in world
+//   on a material only: .soft round things, slanted strokes; .local strokes stick to the object, not
+//   the world; .steady the edges of a paint are exact; .hazenow haze by the distance now; .noedge no
+//   dark outline; .nocrease no dark line between faces; .unsmeared; .facets a lump gets flat faces;
+//   .ownlight always the lit tone; .gleams a flare runs down it; .even all strokes equally bright;
+//   .lifts strokes keep their size in the picture at every moment, however near and far the camera goes,
+//   for a long way in one shot or take. Give it to all materials, also to the ground; .through a veil
+//   (fade) is meant to pass through things, as rain and mist among trees do: onda sheet says nothing then
+
+// ---- shapes, in world, scenery and things. Sizes in metres; no face has a wrong side
+//   spot.local in a paint: lump: the place from its centre, before turn and squash; tri: what la, lb, lc
+//   say, blended; box, slab, quad, tree: the place in the world; for the others see shapes.onda
+thing box(centre, half: vec3, part: Part)              // half: half its width, height and depth
+thing slab(centre, x, y, z: vec3, part: Part)          // a turned box; x, y, z: its half sizes as directions
+thing quad(a, b, c, d, n: vec3, part: Part)            // four corners, going round; n: which way it faces
+thing tri(a, b, c, na, nb, nc, la, lb, lc: vec3, part: Part)  // corners, directions, places on the object
+thing lump(centre: vec3, r: float, part: Part, squash: float = 1, rough: float = 0, seed: int = 0,
+  turn: float = 0, axis: vec3 = (0, 1, 0), around: int = 8, down: int = 6)
+//   a ball or rock; squash: its height; rough: dents, 0 to 1; seed: which dents (the strokes
+//   follow the part's id); around, down: faces. turn, in radians, round axis: round (0, 1, 0) from z to x,
+//   that is clockwise seen from above; round (1, 0, 0) from y to z; round (0, 0, 1) from x to y
+thing tree(foot: vec3, tall: float, part: Part, seed: int = 0, sides: int = 7)             // a fir
+thing line(a, b: vec3, width: float, c: colour, pen: Pen = Pen())      // birds, ropes, grass; no part;
+//   hidden by what is nearer. Not drawn in passes 1 and 2, nor is powder. In scenery its colour may not lean
+//   on a look that moves: grass.lit does. Close to the lens it is a wide leaf: leave it out there,
+//   or hold it with Pen(most: 12)
+thing powder(centre: vec3, r, density: float, seed: int, turn: float = 0) leans t      // smoke, snow, dust
+//   a soft puff; density: 0 to 1; seed: its shape; turn: let it grow, and the puff churns. It thins out
+//   when the camera comes nearer than 2.6 r. Many in one place are one flat disc: for mist take few, small
+//   ones, far apart
+struct Pen { min: float = 1; most: float = 0; fade: float = 0; taper: bool = false; smear: bool = false }
+//   min: the thinnest a line gets, in 1/1080 of the picture; fade: mixes with what is behind: .84 lets most
+//   of that through, 1 is gone; a line with any fade throws no shadow; taper: pointed over much of its
+//   length; most: the widest it gets, as min, for what comes close to the camera; 0: no end
+thing place(centre: vec3 = (0, 0, 0), turn: float = 0, axis: vec3 = (0, 1, 0), size: float = 1)
+//   place (p, turn: a) { ... }: what stands in the { } is given as if the thing stood at (0, 0, 0). It is
+//   made size times as large, turned round axis as a lump is, and put at p. Its strokes lie on it and turn
+//   with it. In there every place and every length is the thing's own, also for seen, to_camera, stroke_size,
+//   camera_near and group (x, z), and where a function of the film calls these. Of the world speak only cam
+//   and what asks for the land: height, path_at, path_dir, ground_normal, cells
+//   layer -1 { ... }: what stands in the { } lies behind all that has no layer, however near it is, and layer 1
+//   { ... } before all that, however far. From -2 to 2; without a word a thing lies in 0, as the ground does. The
+//   number may be worked out: layer t < 3 ? -1 : 1 { ... }. Of two inside each other the inner one counts. In one
+//   layer the distance decides. Shapes, lines, powder and the draw_ things take part; shadows, haze and the size
+//   of strokes know nothing of it. guide/layers.md
+fn placed(p: vec3) -> vec3               // where p of the thing stands in the world; outside a place p itself
+fn cells(size: float, reach: float, seed: int) -> [Cell] leans plan    // places strewn about the camera's way
+struct Cell { x, z: float; near: float; a, b: int }    // near: how close the camera comes; a, b: for rnd
+thing hide_groups(gone: fn(float, float) -> bool) leans t     // in this frame: the shapes, not the lines, of
+//   each group (x, z) { ... } for which gone(x, z)
+
+// ---- the ground
+fields Ground { x: float = 0; z: float = 0; size: float = 12288; bed: float = 0 }
+//   middle and width of the land, 48 times 1, 2, 4, 8 ...; its finest squares are 3 m, so bumps under 6 m
+//   are lost; bed: half the width of the path, where strokes run along it. It carves nothing: height does
+// The functions a film may write in its ground { }, only height is a must:
+//   fn height(x, z: float) -> float                   how high the land is there
+//   fn kind(p, n: vec3) -> Ink                        its colour; n: which way it faces [ink of material 1]
+//   fn lie(here: Ink) -> Lie                          how marks lie on that colour [downhill]
+//   fn hole(a, b, c, d: vec3, cell: float) -> bool    true leaves this square out; cell: its width
+//   fn path_x(z: float) -> float                      where a way (road, river) runs, towards +z
+//   fn path_y(z: float) -> float                      and how high it lies
+struct Lie { along: vec3 = (0, 0, 0); length: float = 3.2; tuft: bool = false; plain: bool = false }
+//   how marks lie on an ink: along (else downhill); tuft: they stand up like grass; plain: none has the
+//   colour under. That leaves the darker and lighter ones: the plain of the material takes away all
+fn ground_normal(x, z, e: float) -> vec3               // which way the ground faces, felt out over e metres
+fn path_at(z, side, up: float) -> vec3                 // a point beside the path
+fn path_dir(z: float) -> vec3                          // the way it runs there
+
+// ---- one stroke, in paint, glow, plain, fade, light and flow (given)
+// A paint may call height, noise and functions of the film. light gets the painted colours of all surfaces,
+// glowing ones too, before the haze, and may ask spot.mat == Rock (any material by its name); lines, powder
+// and sky pass it by.
+dial spot: Spot
+struct Spot {
+  p, local, n: vec3                       // place in the world, on the object, which way it faces
+  dist: float                             // metres from the camera, for the whole shot; with .lifts now
+  light: float                            // how squarely it faces the sun, -1 to 1
+  luck: float                             // this stroke's own chance, -.5 to .5
+  tone: Tone; shadow: bool; id: int; mat: Material
+  s, t: float                             // only with .lifts: the middle of the stroke on its Course, metres
+  haze: float                             // the share of haze it gets, 0 to 1. With glow it gets none: then
+  //                                         mix it in as you like, mix(c, haze, spot.haze * .5)
+  width: float                            // only in flow: how wide strokes are now, in metres, a power of two
+}
+struct Course {                           // for flow: how strokes run over spot.p. s goes along, t across
+  s, t: float                             // where the spot is, in metres on the surface. A row of strokes is
+  //                                         spot.width wide and begins where t is a multiple of that
+  along, across: vec3 = (0, 0, 0)         // the way in the world to where s, or t, is one more. Without both
+  //                                         of them the engine finds out how s and t run over the surface
+  around: float = 0                       // if s goes round and meets itself: the way round, in metres
+  length: float = 0                       // of a stroke, in widths; 0: the material's
+  seed: int = 0                           // other numbers, other strokes, for parts that must not look alike
+}
+//   flow may read spot.p .local .n .id .mat and .width; the rest is not known yet. It must say the same
+//   whenever the same spot asks. Where rows get shorter, as rings on a ball do, take the length in the
+//   middle of the row for all of it: mid_row(t, spot.width)
+enum Tone { lit, half, shade }
+fn darker(tone: Tone) -> Tone
+fn turned(way: vec3) -> vec3 leans spot   // a direction of the thing, as its place (...) turns it there
+
+// ---- the finished picture, in over and pass (given)
+dial picture: Picture
+struct Picture { w, h: int; unit: float }              // pixels; unit: 1/1080 of the height
+//   it is drawn larger than the video: 1706 x 960 for 1280 x 720
+fn colour_at(x, y: int) -> colour leans picture        // outside: the nearest pixel
+fn distance_at(x, y: int) -> float leans picture       // metres along cam.ahead; 1000000000 for the sky
+thing draw_line(a, b: vec3, width: float, c: colour, pen: Pen = Pen()) leans picture
+//   a, b, p: places in the world, hidden by what is nearer; widths and r in metres; min in 1/1080 of the
+//   picture
+thing draw_disc(p: vec3, r: float, c: colour, min: float = 0) leans picture
+thing draw_star(p: vec3, size: float, core, glow: colour) leans picture       // hidden by what is nearer.
+//   size 1: each arm .55 m and 3.4 cm more for each metre away, so it looks alike from near and far
+thing draw_streaks(count: int, c: colour, fade: float = 0, radius: float = 0, keep_w: float = 0,
+  keep_h: float = 0) leans picture
+//   air rushing past along the path, fixed in the world
+
+// ---- what the blocks film and material may set
+fields Film { tempo: float = 120; rate: int = 24; powder_ink: Ink; haze_range: Haze = Haze()
+  early: bool = false }
+//   tempo: beats a minute; rate: frames a second; powder_ink: needed if there is powder; and passes = [a, b]
+//   early: draw by the rules of the engine's first version; only its first film, Sierra Night Train, sets it
+struct Haze { near: float = 900; far: float = 9000; most: float = .62 }    // begins, is full, its share there
+fields Material {
+  ink: Ink; traits: [Trait] = []; nib, length, gap, outline, haze: float; along, across: vec3
+  model: colour; shadow_only: bool = false; ragged: float
+  paint: colour stroke; glow, plain: bool stroke; fade: float stroke; flow: Course stroke
+}
+//   nib: stroke width [15; .soft 9; ground 19]; length: of a stroke, in widths [9; .soft 5]; gap: how much
+//   of the under colour shows between strokes [.7]; outline: brightness of the dark outline [.8]; haze:
+//   its share of the haze [1]; along, across: own stroke directions, both or none; model: its colour in
+//   pass 1; shadow_only: in scenery, seen only by its shadow; ragged: how far strokes stray in the edge
+//   between two tones: .15 for a flat wall that the sun just grazes [0; .soft .16]; not for the ground
+//   for each stroke: paint: its colour [the ink, by tone]; glow: shines, no haze, no gaps; plain: marks on
+//   the ground have just that colour, whatever Lie says. Else, also over a paint, one in five goes half way
+//   to the next darker tone of the ink that kind says, and a few are lighter or have the colour under;
+//   flow: strokes that bend, round a ball or along a river; brings .lifts along; fade: the share of strokes
+//   that are missing here, 0 to 1. There, and in the gaps, one sees what is behind: rain, mist, a wheel that
+//   spins. Such a surface throws no shadow and has no outline; brings .lifts along; not for the ground
+// A shot may also set hold = 2: every other frame is drawn and shown twice, for quick moves. And take = 1:
+// shots in a row with the same number are one take cut into pieces, planned and built as one, so that no
+// join shows. scenery, ground and inside must then be the same in all of them, and what moves goes by
+// shot.start + t.

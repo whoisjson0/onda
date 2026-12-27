@@ -1,0 +1,109 @@
+// fails.onda: T?, none, else (docs/LANGUAGE.md, section 7).
+use system
+
+struct Bird { name: text; age: int = 0 }
+var log: [text] = []
+
+fn root(x: float) -> float? { if x < 0 { return none("{x} has no root") } return sqrt(x) }
+fn half_root(x: float) -> float { let r = root(x) else why { print(why); return 0 } return r / 2 }
+fn check(n: int) -> nothing? { if n > 3 { return none("{n} is too large") } }
+fn check_all(n: int) -> nothing? {
+  for i in 0..n { check(i) else why { return none("at {i}: {why}") } }
+}
+fn found(name: text) -> Bird? {
+  if name == "wren" { return Bird("{name}", 3) }
+  return none("no {name} here")
+}
+fn passed_on(name: text) -> Bird? = found(name)
+fn names(n: int) -> [text]? { if n < 0 { return none("less than nothing") } return ["{i}" for i in 0..n] }
+fn note(s: text) -> text { log += [s]; return s }
+
+// = -4 has no root
+// = 1 | -4 has no root | 0
+export fn numbers() { let a = half_root(4); let b = half_root(-4); print("{a} | -4 has no root | {b}") }
+// = -4 has no root
+// = 0
+export fn reason() { print("{half_root(-4)}") }
+// = fine
+// = 5 is too large
+// = done
+export fn without_a_value() {
+  check(2) else why { print(why) }
+  print("fine")
+  check(5) else why { print(why) }
+  print("done")
+}
+// = at 4: 4 is too large
+export fn reasons_in_reasons() { check_all(4) else { print("no") } check_all(9) else why { print(why) } }
+// = wren 3 | no owl here
+export fn structs() {
+  let a = found("wren") else { return }
+  let b = passed_on("owl") else why { print("{a.name} {a.age} | {why}"); return }
+  print("{b.name}")
+}
+// = 0 1 2 | less than nothing
+export fn lists() {
+  let a = names(3) else { return }
+  let b = names(-1) else why { print("{join(a, " ")} | {why}"); return }
+  print("{b.count}")
+}
+// = 2 1.4142135 | 1
+export fn left_by_break_and_continue() {
+  var good: [text] = []; var bad = 0
+  for x in [4.0, -1.0, 2.0, -9.0, 16.0] {
+    let r = root(x) else { bad += 1; if bad == 2 { break } continue }
+    good += ["{r}"]
+  }
+  print("{join(good, " ")} | {bad - 1}")
+}
+// = kept twice twice
+export fn var_with_else() {
+  var s = "kept"
+  var b = found("wren") else { return }
+  b.name = "twice"
+  let c = b
+  b.name = "{b.name}"
+  print("{s} {b.name} {c.name}")
+  s = ""
+}
+// = 1 2 | 1: 2
+export fn what_is_worked_out_before() {
+  log = []
+  let a = found("{note("1")}{note("2")}") else why { print("{join(log, " ")} | {log[0]}: {log[1]}"); return }
+  print("{a.name} {why_not()}")
+}
+fn why_not() -> text = "?"
+
+// ---- a value that is written out, where a T? is given back ----
+fn five() -> int? { return 5 }
+fn less() -> float? { return -5 }
+fn third(k: int) -> float? { if k > 0 { return .25 } return 3 }
+fn blue() -> colour? { return #0000FF }
+fn no_things() -> [int]? { return [] }
+fn word() -> text? { return "word" }
+fn yes() -> bool? { return true }
+fn large() -> long? { return 5000000000 }
+// = 5 -5 0.25 3 (0, 0, 1) 0 word true 5000000000
+export fn written_out() {
+  let a = five() else { return }
+  let b = less() else { return }
+  let c = third(1) else { return }
+  let d = third(0) else { return }
+  let e = blue() else { return }
+  let f = no_things() else { return }
+  let g = word() else { return }
+  let h = yes() else { return }
+  let i = large() else { return }
+  print("{a} {b} {c} {d} {e} {f.count} {g} {h} {i}")
+}
+// ---- the reason of a table names the key; that is worked out once ----
+var ages: [text: int] = [:]
+fn next_key() -> text { log += ["asked"]; return "k{log.count}" }
+// = there is no "k1", asked 1 times
+// = there is no "k2", asked 2 times
+export fn a_key_that_is_worked_out() {
+  log = []; ages["k3"] = 9
+  let a = ages[next_key()] else why { print("{why}, asked {log.count} times"); again(); return }
+  print("{a}")
+}
+fn again() { let a = ages["k{next_key().count}"] else why { print("{why}, asked {log.count} times"); return } print("{a}") }

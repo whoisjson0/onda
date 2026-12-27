@@ -1,0 +1,375 @@
+// write_engine.onda: what the engine gets of a film, and the whole C text of one.
+//
+// In the text come first the names and colours, then onda-film.h, which builds on them; then as in system
+// files types, values and functions; and at the end what the engine calls: paints, scenes, scenery_, world_,
+// over_, and `film`.
+use system
+
+// ---- names and colours ----
+fn write_film_names() {
+  write_line("#define RATE_ {film.rate}                              // frames a second")
+  write_line("#define LOOKS_ {max(film.looks.count, 2)}")
+  if film.inks.count + film.materials.count + film.looks.count > 0 {
+    write_line("enum \{  // places in the inks of a look, in materials_, in looks_")
+    write_names(["{c_top(d)}_ink_" for d in film.inks])
+    write_names(["{c_top(d)}_mat_ = {decls[d].number}" for d in film.materials])
+    write_names(["{c_top(l.decl)}_look_ = {decls[l.decl].number}" for l in film.looks])
+    write_line("};")
+  }
+  write_line("")
+  if c_with_numbers {
+    write_line("static Look looks_[{max(film.looks.count, 1)}];")
+  } else {
+    write_open("static const Look looks_[] = \{")
+    for l in film.looks { write_look(l) }
+    if film.looks.count == 0 { write_line("\{.sun = \{0}},") }
+    write_close("};")
+  }
+  let only = c_shadow_only()
+  if only.count > 0 {
+    let each = ["(m) == {c_top(m)}_mat_" for m in only]
+    write_line("#define SHADOW_ONLY_(m) ({join(each, " || ")})")
+  }
+  for name, i in ["HEIGHT_", "PATH_X_", "PATH_Y_"] {
+    let f = c_ground_function([Word.height, .path_x, .path_y][i])
+    if f > 0 { write_line("#define {name} {c_use_function(f)}") }
+  }
+  write_ink_of_ground()
+}
+fn write_ink_of_ground() {        // what kind gives a library, if the film does not say it
+  if !asks_no_kind() { return }
+  let v = value_of(ink_of_ground())
+  write_line("#define GROUND_INK_ {c_constant(values[v], ink_type)}")
+}
+fn write_names(names: [text]) {   // of an enum, as many in a line as fit
+  var line = "  "
+  for name in names {
+    if line.count + name.count > 110 { write_line(line); line = "  " }
+    line += "{name}, "
+  }
+  if line != "  " { write_line(line[0..line.count - 1]) }
+}
+fn c_colours(first, count: int) -> text {              // of row_colours
+  return join(["\{{c_three_of(row_colours[first + i])}}" for i in 0..count], ", ")
+}
+fn c_three_of(c: colour) -> text = "{c_float(c.r).text}, {c_float(c.g).text}, {c_float(c.b).text}"
+fn write_look(l: LookColours) {
+  write_open("[{c_top(l.decl)}_look_] = \{")
+  for first, i in l.inks {
+    if first >= 0 { write_line(".ink[{c_top(film.inks[i])}_ink_] = \{{c_colours(first, 3)}},") }
+  }
+  if l.sky >= 0 { write_line(".band = \{{c_colours(l.sky, 7)}},") }
+  if l.sun >= 0 { write_line(".sun = {c_colours(l.sun, 1)},") }
+  if l.haze >= 0 { write_line(".haze = {c_colours(l.haze, 1)},") }
+  if l.under >= 0 { write_line(".under = {c_colours(l.under, 1)},") }
+  if l.lit >= 0 { write_line(".lit = \{{c_colours(l.lit, 3)}},") }
+  write_close("},")
+}
+fn c_shadow_only() -> [int] {     // materials that are seen only by their shadow
+  var all: [int] = []
+  for m in film.materials {
+    let b = c_setting_of(decls[m].node, .shadow_only); let v = b > 0 ? value_of(b) : 0
+    if v > 0 && values[v].whole == 1 { all += [m] }
+  }
+  return all
+}
+
+// ---- what the engine calls ----
+fn write_scene() {
+  write_open("static void scene_(UNUSED_ Frame *f) \{")
+  if c_has_early_stills() {
+    write_edge("#if ONDA_ONCE == 1")
+    write_line("if (new_shot_)")
+    write_line("  once_shot_(f, true, in_moment_);")
+    write_edge("#endif")
+  }
+  write_line("scenes_[shot_]({(c_goes_far ? "0" : "")});")
+  write_close()
+  write_line("")
+}
+fn write_scenery() {
+  let lie = c_ground_function(.lie)
+  if lie > 0 {
+    write_line("static Lie lies_[{max(film.inks.count, 1)}];  // how marks lie on each ink")
+  }
+  write_drawings(.scenery, "scenery", film.scenery)
+  write_open("static void scenery_(Frame *f) \{                 // once a shot")
+  write_line("go_on_(f);")
+  write_new_plan()
+  if lie > 0 {
+    write_line("for (int i = 0; i < COUNT(lies_); i++)")
+    write_line("  lies_[i] = {c_use_function(lie)}(i);")
+  }
+  write_line("in_scenery_ = true;")
+  write_line("draw_scenery_();")
+  write_line("in_scenery_ = false;")
+  write_close()
+  write_line("")
+}
+fn c_draws(sign: Word) -> bool {  // anywhere in the film?
+  for n in tops { if nodes[n].kind == .draws && nodes[n].sign == sign { return true } }
+  for s in film.shots { for d in s.drawn { if nodes[d.node].sign == sign { return true } } }
+  return false
+}
+fn c_has_casters() -> bool = c_shadow_only().count > 0 || c_draws(.casters)
+fn write_casters() {
+  if !c_has_casters() { return }
+  if c_draws(.casters) { write_drawings(.casters, "casters", film.casters) }
+  write_open("static void casters_(Frame *f) \{                 // what is seen only by its shadow")
+  write_line("go_on_(f);")
+  if c_shadow_only().count > 0 {
+    write_line("quiet_ = shadow_round_ = in_scenery_ = true;")
+    write_line("draw_scenery_();")
+    write_line("quiet_ = shadow_round_ = in_scenery_ = false;")
+  }
+  if c_draws(.casters) {
+    if c_has_steps("later") {     // world works them out, too, with the camera of the picture
+      write_line("quiet_ = true;")
+      write_line("laters_[shot_]({(c_goes_far ? "0" : "")});")
+      write_line("quiet_ = false;")
+    }
+    write_line("cast_(f, draw_casters_);")
+  }
+  write_close()
+  write_line("")
+}
+fn write_new_plan() {             // the lets that waited for the way of the camera
+  if c_has_steps("still") {
+    write_line("if (new_plan_)")
+    write_line("  STILLS_(f);")
+  }
+  write_line("new_plan_ = false;")
+}
+fn write_world() {
+  write_drawings(.world, "world", film.world)
+  write_open("static void world_(Frame *f) \{                   // every picture")
+  write_line("go_on_(f);")
+  write_new_plan()
+  if c_has_steps("later") { write_line("laters_[shot_]({(c_goes_far ? "0" : "")});") }
+  write_line("draw_world_();")
+  c_fill_here = c_here
+  write_line("painting_ = true;")
+  write_close()
+  write_line("")
+}
+fn c_find_picture_read(over: int) {  // the chip keeps its picture, and over runs on the processor
+  for k in c_all_below(over) {
+    let f = c_called_function(k)
+    if f <= 0 || decls[f].kind != .function { continue }
+    var all = [f]
+    for u in uses_from(decls[f].piece, false) { all += [u.decl] }
+    for g in all {
+      if !decls[g].own || !(as_word(decls[g].word) in [.colour_at, .distance_at]) { continue }
+      let through = g == f ? "" : " (in {name_of(decls[f].word)})"
+      let reader = "{name_of(decls[g].word)}{through}"
+      c_say_no_chip(k, "over reads the picture with {reader}, and that lies on the graphics chip")
+    }
+  }
+}
+fn write_over() {
+  if film.over == 0 && film.passes.count == 0 { return }
+  for d in film.passes {
+    let why = "is a pass of the film's own, and the graphics chip cannot draw that yet"
+    c_say_no_chip(decls[d].node, "{name_of(decls[d].word)} {why}")
+    c_on_chip = true
+    c_go_to_end(c_hooks)
+    write_point(d, "{c_top(d)}_pixel_")
+    c_on_chip = false; c_token = 0
+    write_line("")
+  }
+  for d, n in nodes { if d.kind == .draws && d.sign == .over { c_find_picture_read(n) } }
+  if film.over > 0 { write_drawing("film_over_", film.over) }
+  write_open("static void over_(Frame *f) \{                    // the picture is painted")
+  write_line("F = f;")
+  for d in film.passes { write_line("run_pass_({c_top(d)}_pixel_);") }
+  write_line("painting_ = false;")
+  if film.over > 0 { write_line("film_over_();") }
+  write_close()
+  write_line("")
+}
+
+// ---- film, the one name that the engine knows ----
+fn write_shots() {
+  write_open("static const Shot shots_[] = \{")
+  for s in film.shots {
+    var row = ".seconds = {c_float(s.seconds).text}, .scene = scene_"
+    row += ", .name = {c_quoted(words[nodes[s.node].word])}"
+    if s.hold > 1 { row += ", .hold = {s.hold}" }
+    if s.take != 0 { row += ", .take = {s.take}" }
+    write_line("\{{row}},")
+  }
+  write_close("};")
+  write_line("")
+}
+fn c_ground() -> text {           // the fields of film.ground
+  var all: [text] = []
+  if c_ground_function(.height) > 0 { all += [".height = {c_use_function(c_ground_function(.height))}"] }
+  if is_asked() { return all.count == 0 ? "0" : join(all, ", ") }      // the rest is for drawing
+  if c_ground_function(.kind) > 0 { all += [".kind = {c_use_function(c_ground_function(.kind))}"] }
+  if c_ground_function(.hole) > 0 { all += [".hole = hole_"] }
+  if c_ground_function(.lie) > 0 { all += [".lie = lies_, .n_lies = COUNT(lies_)"] }
+  for field in [Word.x, .z, .size] {
+    if c_ground_number(field) != "" { all += [".{spelled_as(field)} = {c_ground_number(field)}"] }
+  }
+  return all.count == 0 ? "0" : join(all, ", ")
+}
+fn c_ground_number(field: Word) -> text {              // "": the film does not say it
+  let b = film.ground > 0 ? c_setting_of(film.ground, field) : 0
+  return b > 0 ? c_float(as_float(known(b))).text : ""
+}
+fn c_path() -> text {
+  var all: [text] = []
+  if c_ground_function(.path_x) > 0 { all += [".x = {c_use_function(c_ground_function(.path_x))}"] }
+  if c_ground_function(.path_y) > 0 { all += [".y = {c_use_function(c_ground_function(.path_y))}"] }
+  if c_ground_number(.bed) != "" { all += [".bed = {c_ground_number(.bed)}"] }
+  return all.count == 0 ? "0" : join(all, ", ")
+}
+fn c_haze_range() -> text {       // near, far, most; to the engine a 0 means that nothing is said
+  if film.haze_range == 0 { return "900.f, 9000.f, .62f" }
+  let v = value_of(film.haze_range); let given = [x.x for x in values[v].parts]
+  let all = [max(given[0], 1e-3), max(given[1], 1e-3), given[2] > 0 ? given[2] : -1]
+  return join([c_float(x).text for x in all], ", ")
+}
+fn c_is_early() -> bool {         // drawn by the rules of the engine's first version
+  let v = film.early > 0 ? value_of(film.early) : 0
+  return v > 0 && values[v].whole == 1
+}
+fn write_film_itself() {
+  let v = film.powder_ink > 0 ? value_of(film.powder_ink) : 0
+  let powder = v > 0 ? c_constant(values[v], ink_type) : "0"
+  write_edge("#if ONDA_ONCE != 2")
+  write_open("const Film film = \{")
+  write_line(".shots = shots_, .n_shots = COUNT(shots_),")
+  write_line(".looks = looks_, .n_looks = COUNT(looks_),")
+  write_line(".materials = materials_, .n_materials = COUNT(materials_),")
+  write_line(".ground = \{{c_ground()}},")
+  write_line(".path = \{{c_path()}},")
+  write_line(".powder_ink = {powder}, .haze = \{{c_haze_range()}},")
+  if c_is_early() { write_line(".early = 1,") }
+  var calls = is_asked() ? ".begin = begin_, .world = world_,"
+    : ".begin = begin_, .scenery = scenery_, .world = world_,"
+  if !is_asked() {
+    if c_has_casters() { calls += " .casters = casters_," }
+    if film.over > 0 || film.passes.count > 0 { calls += " .over = over_," }
+    if film.light > 0 { calls += " .light = light_," }
+  }
+  write_line(calls)
+  write_close("};")
+  write_edge("#endif")
+}
+fn write_film_start(begin: text) {                     // a function that runs before main
+  write_edge("#if ONDA_ONCE != 2")
+  write_open("{begin} begin_film_(void) \{")
+  if c_has_prepare() { write_line("PREPARE_();") }
+  if c_has_made_inks() { write_line("make_inks_();") }
+  if c_has_late_materials { write_line("prepare_materials_();") }
+  write_close()
+  write_edge("#endif")
+}
+// What the C for the pictures calls of the one that works out only once: see onda-film.h
+fn write_once() {
+  if !c_works_out_once() { return }
+  c_go_to_end(c_last)
+  write_edge("#if ONDA_ONCE == 2")
+  if c_has_prepare() {
+    write_open("void once_prepare_(void) \{")
+    write_line("EXACT_;")
+    if c_with_numbers { write_line("take_colours_();") }
+    write_line("prepare_();")
+    if c_has_made_inks() { write_line("make_inks_();") }
+    if c_with_numbers { write_line("is_ready_ = true;") }
+    write_close()
+    write_line("")
+  }
+  if c_has_steps("still") || c_has_early_stills() {
+    write_open("void once_shot_(const Frame *f, bool is_new, bool in_moment) \{")
+    write_line("EXACT_;")
+    write_line("take_moment_(f, is_new, in_moment);")
+    write_line("scenes_[shot_]({(c_goes_far ? "0" : "")});")
+    if c_has_steps("still") {
+      write_line("if (is_new)")
+      write_line("  return;")
+      write_line("go_on_(meet_camera_(f));")
+      write_line("stills_[shot_]();")
+    }
+    write_close()
+  }
+  write_edge("#endif")
+}
+fn write_hole() {                 // to the engine a yes or no is an int
+  let hole = c_ground_function(.hole)
+  if hole == 0 { return }
+  let head = "static int hole_(V a, V b, V c, V d, float cell)"
+  write_line("{head} \{ return {c_use_function(hole)}(a, b, c, d, cell); }")
+  write_line("")
+}
+
+// ---- the whole text ----
+var c_hooks = 0                   // chains
+var c_state = 0
+var c_colours_first = 0
+var c_last = 0
+var c_fill_here = 0               // the line behind which the lists for the chip are filled
+
+fn write_film(places: bool) -> text {
+  c_is_film = true
+  write_begin()
+  c_hooks = c_chain(); c_state = c_chain(); c_colours_first = c_chain(); c_last = c_chain()
+  c_find_turning()
+  c_parts_carry = c_turning.count > 0
+  for m in film.materials { c_parts_carry = c_parts_carry || params_of(m) > 0 }
+  c_shots_begin()
+  c_go_to_end(c_colours_first)
+  write_film_names()
+  c_use_what_must_be()
+  c_go_to_end(c_state)
+  if c_parts_carry { write_carried_tables() }          // functions may draw such parts
+  write_turned()
+  c_go_to_end(c_hooks)
+  if !is_asked() { write_paints() }
+  write_scenes()
+  write_scene()
+  if is_asked() { write_answer() }
+  else {
+    write_scenery()
+    write_casters()
+    write_world()
+    write_over()
+    write_hole()
+  }
+  write_materials()
+  write_shots()
+  write_film_itself()
+  write_made_inks()
+  write_all_used()
+  if is_asked() { write_tellers() }
+  write_starts()
+  write_once()
+  if c_flat.count > 0 { c_deep = 1; write_behind(c_fill_here, "fill_flat_();") }
+  c_go_to_end(c_state)
+  write_state()
+  write_flat_lists()
+  write_types()
+  return c_film_text(places)
+}
+fn c_film_text(places: bool) -> text {
+  var out = "// Written by the Onda compiler. Do not change it: change the .onda files.\n"
+  let last = c_numbers_end()       // it asks for more places in num_
+  let reason = c_no_chip()
+  if reason.node > 0 {             // cli/language.c looks for this line (chip_refusal)
+    let p = place_of(nodes[reason.node].token)
+    out += "// no chip: {c_file(p.file)}:{p.line}{in_library(files[p.file].library)}: {reason.why}\n"
+  }
+  if c_has_passes() { out += "#define ONDA_PASSES\n" }
+  if c_has_places { out += "#define PLACES_\n" }
+  out += "#include \"onda.h\"\n{c_text_of(c_colours_first, false)}#include \"onda-film.h\"\n"
+  out += is_asked() ? "#include \"onda-ask.h\"\n\n" : "\n"
+  out += c_numbers_begin()
+  let types_first = [c_forward, c_structs, c_heads, c_families]
+  for chain in types_first + [c_heads_of_functions, c_values, c_state, c_bodies, c_hooks] {
+    if c_lines[chain].next > 0 { out += "{c_text_of(chain, places)}\n" }
+  }
+  out += last
+  if c_lines[c_last].next > 0 { out += "\n{c_text_of(c_last, false)}" }
+  return "{out}{c_things_told()}"
+}

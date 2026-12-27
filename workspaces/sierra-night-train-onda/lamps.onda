@@ -1,0 +1,75 @@
+// The headlight, the glow of the windows on the ground, the stars of the two headlamps, sparks.
+let lamp = track(nose - 1, 0, 1.5)
+let beam = norm(path_dir(nose) + (0, -.012, 0))
+
+light(c) {
+  if headlight <= 0 || spot.mat == Train || spot.mat == Lamp { return c }
+  let along = nose - spot.p.z; let in_light = in_beam(c)
+  if along > -14 && along < train_length + 12 && darkness > .3 { return by_the_windows(in_light) }
+  return in_light
+}
+fn in_beam(c: colour) -> colour {
+  let way = spot.p - lamp; let away = len(way)
+  var straight = dot(way, beam) / (away + .01)    // 1 in the middle of the beam
+  if straight > .90 && away < 310 && (dot(spot.n, way) > 0 || beam_is_blocked && ground_between(lamp, way)) {
+    straight = 0
+  }
+  let bright = c * 1.1 + rgb(.50, .42, .06)
+  if beam_is_soft {
+    let g = smooth(.915, .985, straight + .016 * spot.luck)
+      * (1 - smooth(12, 300, away + 26 * spot.luck)) * (away > 1 ? 1 : 0)
+    let step = floor(g * 9 + .5 + spot.luck * .8) / 9.0
+    return step > 0 ? mix(c, bright, headlight * .92 * clamp(step, 0, 1)) : c
+  }
+  let edge = .955 + .012 * spot.luck + .030 * noise(spot.p.x / 2.2, spot.p.z / 26, 97)
+  if straight > edge && away < 150 && away > 1 { return mix(c, bright, headlight * (away < 70 ? .85 : .5)) }
+  return c
+}
+fn ground_between(from, way: vec3) -> bool {
+  for k in 1..14 {
+    let p = from + way * (k / 14.0)
+    if abs(p.x - path_x(p.z)) < 5.2 && p.y < path_y(p.z) + 8 { continue }              // the train itself
+    if height(p.x, p.z) > p.y + .8 { return true }
+  }
+  return false
+}
+fn by_the_windows(c: colour) -> colour {          // warm light on the ground beside the train
+  let p = spot.p; let along = nose - p.z; let off = abs(p.x - path_x(p.z))
+  if off >= 10.5 || off <= 1.6 || abs(p.y - path_y(p.z)) >= 2.5 { return c }
+  let ragged = off + .9 * (noise(p.z / 21, off * 2.1, 79) - .5) + 1.6 * spot.luck
+  let g = (1 - smooth(1.8, 10.5, ragged)) * smooth(-14, 16, along)
+    * (1 - smooth(train_length - 14, train_length + 12, along))
+  return mix(c, rgb(1, .66, .22), .46 * (int(g * 5 + .5) / 5.0) * headlight)
+}
+
+thing headlamps() {
+  if headlight <= 0 || !train_is_there || darkness <= .2 { return }
+  let ahead = path_dir(nose); let right = norm(cross((0, 1, 0), ahead))
+  let side = dot(cam.o - track(nose, 0, 0), right)                     // where we stand
+  for e in [-1, 1] {
+    let p = on_train(2.1, e * .60, 1.34) + ahead * .12
+    if lamp_is_far {                              // from there the two are one
+      if e > 0 { draw_star(p, 1, rgb(1, .99, .86), rgb(1, .82, .20)) }
+      continue
+    }
+    let facing = dot(norm(cam.o - p), ahead)
+    // the far one goes behind the nose sooner
+    let size = smooth(.10, .45, facing) * (side * e < 0 ? smooth(.62, .86, facing) : 1)
+    if size >= .02 { draw_star(p, size, rgb(1, .99, .86), rgb(1, .82, .20)) }
+  }
+}
+
+thing flying_sparks() {
+  for behind, w in spark_at {
+    if behind < 0 { continue }
+    let from = track(nose - behind, 1.0, .02)
+    for i in 0..sparks {
+      let k = (rnd(i, w, 210) + t * (2.6 + rnd(i, w, 211))) % 1        // its life, 0 to 1
+      let d = ((rnd(i, w, 212) - .25) * 2.6 * k, (1.9 * k - 1.9 * k * k) * rnd(i, w, 213) * 1.6,
+        -k * 6.5 * (.4 + rnd(i, w, 214)))
+      let c = k < .3 ? rgb(1, 1, .80) : k < .65 ? rgb(1, .80, .14) : rgb(1, .36, .10)
+      draw_line(from + d, from + (d * 1.16 + (0, -.05 * k, -.25)), .016 * (1.2 - k), c,
+        Pen(min: 1.5, taper: true))
+    }
+  }
+}

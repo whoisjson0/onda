@@ -1,0 +1,58 @@
+// once.onda: what a film works out only once, for itself or for a shot. Each step of a chain stands on the
+// one before and makes a difference in it many times larger: after ten of them one other last digit has
+// changed everything. The film prints where each chain ends (tests/language.sh, "once").
+film "Once" { }
+look day {
+  grass .62 .60 .30 | .38 .42 .30 | .16 .20 .28
+  sky 1 .72 .44 | .99 .66 .48 | .90 .56 .52 | .70 .48 .56 | .46 .40 .56 | .30 .32 .52 | .20 .26 .46
+  sun 1 .84 .55; haze .86 .62 .56; under .32 .12 .22
+}
+ink grass
+material Ground 1 { ink = grass }
+ground {
+  fn height(x, z: float) -> float = 9 * noise(x / 30, z / 30, 1) + 3 * wander(x / 7, 2)
+  fn path_x(z: float) -> float = 6 * sin(z / 40)
+  fn path_y(z: float) -> float = height(path_x(z), z) + 2 * cos(z / 25)
+}
+dial wind: float = 1
+
+enum Way { noise, wander, normal, along, on_path, colours, sums, turns, powers, lands, tiny }
+let ways = [Way.noise, .wander, .normal, .along, .on_path, .colours, .sums, .turns, .powers, .lands, .tiny]
+
+fn step(way: Way, x: float) -> float {
+  if way == .noise { return noise(90 * x, 40 - 70 * x, 5) }
+  if way == .wander { return wander(80 * x, 7) }
+  if way == .normal { let n = ground_normal(200 * x, 90 - 100 * x, .5); return n.x + n.z }
+  if way == .along { return path_dir(300 * x).x }
+  if way == .on_path { let p = path_at(300 * x, 4 - 3 * x, x); return (p.x + p.y) / 9 }
+  if way == .colours { let c = mix(day.haze, day.under, x); return c.r * c.g + c.b * day.sun.b }
+  if way == .sums { var s = 0.0; for i in 0..64 { s += (x + i) * (1 - x * i) / (3 + i) } return s / 40 }
+  if way == .turns { return sin(9 * x) * cos(9 * x) + atan2(x, .3) * tan(x) }
+  if way == .tiny { return x * 1e-41 * 1e38 * 1000 }               // a number that only just is not 0
+  if way == .powers { return exp(x) * pow(x + .1, 1.7) - log(x + 2) / hypot(x, 3) + exp2(-x) * log2(3 + x) }
+  return height(150 * x, 60 * x) / 9
+}
+fn chain(way: Way, from: float, steps: int) -> float {
+  var x = from
+  for i in 0..steps { let y = 11 * step(way, x) + 3.7 * x; x = y - floor(y) }
+  return x
+}
+
+let ends = [chain(w, .3, 200000) for w in ways]                    // too long for the compiler
+let aim = ends[0] + chain(.normal, shot.length / 9, 50)            // the camera needs it
+let gusts = [wind at i * .01 for i in 0..200]
+let blown = [chain(w, .1 + gusts[37] / 9, 500) for w in ways]      // once a shot
+let spots = [(7 * (i % 9) - 28, 0, 30 + div(i, 9) * 9) for i in 0..81]
+let watched = "{cells(9, 60, 3).count} cells, {[p for p in spots if seen_ever(p, 2)].count} spots, {plan.mid}"
+let begun = { print("the film begins: {ends[0] < 1}"); return 1 }
+let entered = { print("shot {shot.number} begins"); return begun }
+fn told(x: float) -> float { print("told {x}"); return x }         // once for each picture
+shot "One" 2s { camera = Camera(from: (0, 30, -40), to: (told(aim), 0, 0)); wind = 1 + sin(7 * t) * exp(-t) }
+shot "Two" 3s { camera = Camera(from: (0, 30, -40), to: (aim, 0, 0)); wind = 2 -> 5 }
+world {
+  if t == 0 {
+    for w, i in ways { print("{w} ends at {ends[i]} and {blown[i]}") }
+    print("aim ends at {aim} and {gusts[199]}")
+    print("the camera has {watched}")
+  }
+}

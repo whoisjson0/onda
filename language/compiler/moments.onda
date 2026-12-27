@@ -1,0 +1,189 @@
+// moments.onda: x at time. A let in x is a name for its calculation, so that is worked out again for the
+// other moment: before x is checked, a copy of the calculation takes the place of the name. What was handed
+// over, the names of a loop and a var stay as they are.
+use system
+
+struct Again { node, value, word: int = 0 }       // the node was the let `word`, now a copy of its value
+let most_again = 2000                             // nodes that are worked out again for one moment
+
+fn moment_type(n, wanted: int) -> int {           // b at a
+  if film.system { return only_in_films(n, .at_) }
+  let is_time = want(nodes[n].a, float_type, "the time after {spelled_as(.at_)}") != wrong_type
+  no_chip(n, "another moment is asked for with {spelled_as(.at_)}")
+  if !is_worth_asking(nodes[n].b) { return wrong_type }
+  var again: [Again] = []; var room = most_again
+  if !put_lets_in(nodes[n].b, Again(), &again, &room) { return wrong_type }
+  if again.count > 0 && depth_below(nodes[n].b) > 2 * deepest {
+    return only_once(again[0], again[0].word, too_long)
+  }
+  let outer = now.piece; let p = new_piece()
+  pieces[outer].moments += [p]
+  nodes[n].piece = p
+  now.piece = p
+  let t = value(nodes[n].b, wanted)
+  now.piece = outer
+  pieces[outer].not_on_chip += pieces[p].not_on_chip
+  if t == range_type { tell_range(n); return wrong_type }
+  if t == wrong_type { return t }
+  for k in again {
+    if nodes[k.node].type != nodes[k.value].type { return only_once(k, k.word, "has a type that is given") }
+  }
+  return is_time ? t : wrong_type
+}
+let too_long = "is too long"
+fn only_once(k: Again, word: int, why: text) -> int {  // k stands before at; `word` is the reason
+  let name = name_of(k.word); let it = word == k.word ? "it" : name_of(word)
+  tell_node(k.node, "{name} cannot be worked out again for another moment: {it} {why}. \
+    Make a function of it, and ask that: {name}(...) {spelled_as(.at_)} {spelled_as(.t)} - .1")
+  return wrong_type
+}
+
+// ---- lets become their calculations ----
+fn put_lets_in(e: int, outer: Again, var again: [Again], var room: int) -> bool {  // false: told
+  let l = nodes[e].kind == .name ? local_of(nodes[e].word) : 0
+  if l > 0 && is_let(l) && may_move(e) {
+    let new = Again(e, nodes[locals[l].node].b, nodes[e].word); let first = outer.node > 0 ? outer : new
+    let why = why_only_once(l, new.value)
+    let copy_ = why == "" ? copied(new.value, [], &room) : 0
+    if copy_ == 0 || room < 0 { return only_once(first, new.word, why == "" ? too_long : why) != wrong_type }
+    let is_float = nodes[locals[l].node].a > 0 && locals[l].type == float_type             // let x: float = 3
+    let was = nodes[e]; let new_ = is_float ? made_float(copy_) : copy_
+    nodes[e] = nodes[new_]
+    nodes[e].token = was.token; nodes[e].from = was.from; nodes[e].to = was.to
+    if !is_float { again += [new] }
+    return put_lets_below(e, first, &again, &room)
+  }
+  return put_lets_below(e, outer, &again, &room)
+}
+fn put_lets_below(e: int, outer: Again, var again: [Again], var room: int) -> bool {
+  for k in parts_of(e) { if !names_function(k, e) && !put_lets_in(k, outer, &again, &room) { return false } }
+  return true
+}
+fn names_function(k, e: int) -> bool = nodes[e].kind == .call && k == nodes[e].a && nodes[k].kind == .name
+fn is_let(l: int) -> bool = nodes[locals[l].node].kind == .let_ && !belongs_to_settings(l)
+fn why_only_once(l, value: int) -> text {         // "": it can be worked out again
+  if nodes[locals[l].node].c > 0 { return "can fail" }
+  if nodes[value].kind == .body { return "is made in several lines" }
+  let v = var_in(value)
+  if v > 0 {
+    return nodes[v].kind == .lend ? "changes something"
+      : "was made from {name_of(nodes[v].word)}, which changes"
+  }
+  return ""
+}
+fn var_in(e: int) -> int {                        // the first name of a var in it, or the first &
+  let d = nodes[e]
+  if d.kind == .lend
+        || d.kind == .name && d.means == .local && (locals[d.decl].changes || locals[d.decl].lent) {
+    return e
+  }
+  for k in parts_of(e) { let v = var_in(k); if v > 0 { return v } }
+  return 0
+}
+fn depth_below(e: int) -> int {
+  var most = 0
+  for k in parts_of(e) { most = max(most, depth_below(k)) }
+  return most + 1
+}
+
+// ---- a copy of a value as it was read, before it was checked ----
+struct Renamed { local, word: int }               // x of [... for x in xs]: there may be another x beside it
+fn copied(n: int, names: [Renamed], var room: int) -> int {
+  room -= 1
+  if n == 0 || room < 0 { return 0 }
+  let d = nodes[n]; var all = names
+  var parts: [int] = []; var word = d.word
+  if d.kind == .each { for k in kids_of(n) { all += [Renamed(nodes[k].decl, new_word(nodes[k].word))] } }
+  if d.kind == .new_name || d.kind == .name && d.means == .local {
+    for r in all { if r.local == d.decl { word = r.word } }
+  }
+  let a = copied(d.a, all, &room); let b = copied(d.b, all, &room); let c = copied(d.c, all, &room)
+  for k in kids_of(n) { parts += [copied(k, all, &room)] }
+  let sign = d.kind in [.call, .field, .new_name] ? Word.no_word : d.sign  // checking found it
+  nodes += [Node(d.kind, d.token, d.from, d.to, word, sign, d.mark, d.number, a, b, c, kids.count,
+    parts.count, d.round)]
+  kids += parts
+  return nodes.count - 1
+}
+fn new_word(word: int) -> int {                   // a name that nobody has
+  var i = 2
+  while "{name_of(word)}_{i}" in word_numbers { i += 1 }
+  return word_number("{name_of(word)}_{i}")
+}
+fn made_float(e: int) -> int {                    // float(e)
+  let d = nodes[e]
+  nodes += [Node(.name, d.token, d.from, d.to, int(Word.float)), Node(.argument, d.token, d.from, d.to, b: e)]
+  kids += [nodes.count - 1]
+  nodes += [Node(.call, d.token, d.from, d.to, a: nodes.count - 2, first: kids.count - 1, count: 1)]
+  return nodes.count - 1
+}
+
+// ---- may it be another value at another moment? Not all is checked yet, so it goes by the names ----
+struct Sight { node: int; here: bool }            // here: in the function of this place: its names are known
+var sights: [Sight] = []                          // what is still to be looked at, and what was
+var seen_in: [int] = []                           // by node: the last look that saw it
+var looks_at: int = 0
+fn may_move(e: int) -> bool {
+  looks_at += 1; sights = [Sight(e, true)]
+  while seen_in.count < nodes.count { seen_in += [0] }
+  var i = 0
+  while i < sights.count {
+    if shows_moving(sights[i].node, sights[i].here) { return true }
+    i += 1
+  }
+  return false
+}
+fn look_at(n: int, here: bool) {
+  if n == 0 || seen_in[n] == looks_at { return }
+  seen_in[n] = looks_at
+  sights += [Sight(n, here)]
+}
+fn shows_moving(n: int, here: bool) -> bool {
+  let d = nodes[n]; let w = as_word(d.word)
+  if d.kind == .moment { return shows_moving(d.a, here) }
+  if d.kind == .glide || d.kind == .leans_on && w != .plan || d.kind == .field && w in [.lit, .half, .shade] {
+    return true
+  }
+  if d.kind == .name {
+    let l = here ? local_of(d.word) : 0
+    if l > 0 {
+      if is_let(l) { look_at(nodes[locals[l].node].b, true) }
+      return belongs_to_settings(l)
+    }
+    for called in [false, true] {
+      let top = find_from(is_own(n), library_of(n), d.word, called)
+      if top > 0 && decls[top].kind == .dial { return true }
+      if top > 0 && decls[top].kind in [.function, .top_let, .top_var, .struct_, .material] {
+        look_at(node_of(top), false)
+      }
+    }
+  }
+  for k in parts_of(n) { if shows_moving(k, here) { return true } }
+  return false
+}
+
+// p at t - .1, where p is only a name for what is there already: nothing would change.
+fn is_worth_asking(e: int) -> bool {
+  let l = only_locals(e)
+  if l <= 0 || may_move(e) { return true }
+  tell_node(l, "{name_of(nodes[l].word)} is worked out already and stays the same at every moment. \
+    Before {spelled_as(.at_)} stands the calculation itself: \
+    f(...) {spelled_as(.at_)} {spelled_as(.t)} - .1")
+  return false
+}
+fn only_locals(e: int) -> int {                   // the first name of a local in it; -1: a function runs, too
+  let d = nodes[e]; var first = 0
+  if d.kind == .name { return local_of(d.word) > 0 ? e : 0 }
+  if d.kind == .call && nodes[d.a].kind == .name {
+    let f = nodes[d.a].word; let top = find(f, true)
+    if top > 0 && decls[top].kind == .function || as_word(f) in [.print, .stop] || local_of(f) > 0 {
+      return -1
+    }
+  }
+  for k in parts_of(e) {
+    let l = names_function(k, e) ? 0 : only_locals(k)
+    if l < 0 { return l }
+    if first == 0 { first = l }
+  }
+  return first
+}

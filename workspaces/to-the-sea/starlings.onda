@@ -1,0 +1,78 @@
+// starlings.onda: 3:24 to 3:55. Three flocks come in over the plain and the town, meet over the river, breathe as one body,
+// and go down into the reeds.
+// One body: every bird has its place in it, along a spine and round it. The spine bends, stretches and folds with the time, the
+// body round it swells and thins; so all neighbours stay neighbours, and it flows. Nothing is kept from picture to picture.
+
+let flock_on = t > 204 && t < 236.5
+let roost = (-86.0, 3352.0)                        // where they go down: the great bed (reeds.onda, seed 60)
+let roost_y = 3.4
+fn joined(s: float) -> float = smooth(221.5, 226.5, s)
+// the three flocks before they meet; then one middle for all
+fn flock_middle(g: int, s: float) -> vec3 {
+  let one = keys(s, [(204, (-150, 74, 3130)), (221, (-140, 78, 3100)), (225, (-138, 84, 3130)), (228, (-128, 92, 3215)), (231, (-104, 88, 3300)), (236, (roost.x, 60, roost.y))])
+  let own = g == 0 ? keys(s, [(204, (-620, 40, 2960)), (214, (-420, 52, 3010)), (221, (-245, 66, 3060)), (227, (-138, 84, 3170))]) :
+    g == 1 ? keys(s, [(204, (330, 50, 3260)), (214, (190, 62, 3200)), (221, (-10, 74, 3150)), (227, (-130, 90, 3200))]) :
+    keys(s, [(204, (-190, 120, 3620)), (214, (-170, 104, 3440)), (221, (-150, 96, 3260)), (227, (-128, 92, 3190))])
+  return mix(own, one, joined(s))
+}
+fn tears(s: float) -> float = keys(s, [(226.6, 0), (227.9, 1), (229.4, 0)])          // once it tears into two and closes again
+// the spine at k (-1 to 1) of flock g; when they have met, each is a third of the whole
+fn spine_at(g: int, k, s: float) -> vec3 {
+  let j = joined(s); let u = mix(k + 3.1 * g, (g == 0 ? -.66 : g == 1 ? .66 : 0) + .46 * k, j)          // the place along the whole
+  let long = mix(38, 132 + 40 * sin(s * .85) + 14 * sin(s * 1.9 + 1), j); let c = flock_middle(g, s); let e = mix(k, u, j)
+  let bend = wander(.34 * s + 1.15 * u, 701); let lift = wander(.42 * s + 1.5 * u + 20, 702); let away = wander(.30 * s + 1.2 * u + 40, 703); let ripple = wander(.9 * s + 3.2 * u + 60, 704)
+  let part = tears(s) * (u > .12 ? 1.0 : -1.0) * smooth(0, .25, abs(u - .12))
+  return c + ((long * e + 46 * bend * j + 14 * ripple + 34 * part) * .97, mix(9, 32, j) * lift + 7 * ripple + 12 * part, 44 * away + 20 * e)
+}
+fn body_at(u, s: float) -> float = (.42 + .95 * noise(1.7 * u + .52 * s + 30, .23 * s + 9, 705)) * (.55 + .30 * sin(s * 1.25 + 2.4 * u) * sin(s * .4 + 1) + .45)          // how thick it is there: necks and bellies that travel
+thing starlings() {
+  if !flock_on { return }
+  let steps_ = 40; var way_: [vec3] = []; var quick: [vec3] = []; var fat: [float] = []; let j = joined(t)
+  for g in 0..3 { for i in 0..=steps_ { let k = 2.0 * i / steps_ - 1; let p = spine_at(g, k, t); way_ += [p]; quick += [(spine_at(g, k, t + .12) - p) * 8.3]
+    let u = mix(k + 3.1 * g, (g == 0 ? -.66 : g == 1 ? .66 : 0) + .46 * k, j); let ends = mix(sqrt(max(1 - k * k, 0)), sqrt(max(1 - .80 * u * u, 0)), j); fat += [mix(17, 40, j) * body_at(u, t) * ends] } }
+  let dark = mix(fir.shade, rgb(.10, .06, .20), .55); let murk = mix(dark, sky[3], .30)
+  // i below 520: broad soft strokes, the body's own dark; then the birds
+  let loose = 1 - smooth(217, 224, t); let tone_on = smooth(221.5, 226, t)
+  for i in 0..11000 { let soft = i < 1700; if soft && tone_on < .02 { continue } let string = div(i, 22); let come = soft ? 200.0 : 203 + 14.5 * pow(rnd(string, 1, 715), .32) + .10 * (i % 22); if t < come { continue } let g = i % 3; let k = 2 * rnd(i, 1, 711) - 1; let q = (k + 1) * .5 * steps_ + g * (steps_ + 1); let i0 = min(int(q), g * (steps_ + 1) + steps_ - 1); let f = q - i0
+    let c0 = mix(way_[i0], way_[i0 + 1], f); let v = mix(quick[i0], quick[i0 + 1], f); let big = mix(fat[i0], fat[i0 + 1], f); let u = mix(k + 3.1 * g, (g == 0 ? -.66 : g == 1 ? .66 : 0) + .46 * k, j)
+    // round the spine: it turns inside, slowly; a few birds outside of all
+    let stray = !soft && i % 23 == 0 ? 1.7 : 1.0; let r = (soft ? .72 : 1.0) * stray * pow(rnd(i, 2, 711), .62) * big; let a = 360° * rnd(i, 3, 711) + .55 * t + 1.3 * sin(.6 * t + 2 * u)
+    var p = c0 + (.55 * r * cos(a) + (soft ? 0 : 1.6 * wander(.8 * t + i, 712)), .80 * r * sin(a) + (soft ? 0 : 1.2 * wander(.9 * t + i, 713)), 1.05 * r * cos(a + .6)); var go = v + (-r * sin(a) * .4, r * cos(a) * .5, 0)
+    // before they are one body they fly in strings and alone: each string comes in from the side, out of the haze over the plain, and closes up
+    if !soft && loose > 0 { let g2 = string % 3; let kk = 2 * rnd(string, 2, 715) - 1; let q0 = (kk + 1) * .5 * steps_ + g2 * (steps_ + 1); let i1 = min(int(q0), g2 * (steps_ + 1) + steps_ - 1); let fly = norm(mix(quick[i1], (rnd(string, 3, 715) - .5, .12, .9), .6) + (.01, 0, 0)); let nr = i % 22 - 11
+      let own = way_[i1] + (120 * (rnd(string, 4, 715) - .5), 70 * (rnd(string, 5, 715) - .35), 120 * (rnd(string, 6, 715) - .5)) + fly * (-3.6 * nr) + cross(fly, (0, 1, 0)) * (.9 * abs(nr) * (rnd(string, 7, 715) - .3) + 5 * sin(.45 * nr + 1.3 * t + string)) + (0, 2.6 * sin(.6 * nr - 1.7 * t + 2 * string), 0) + (6 * wander(.7 * t + i, 716), 4 * wander(.8 * t + i, 717), 0) * (rnd(string, 8, 715) < .35 ? 3.0 : 1)
+      p = mix(p, own, loose); go = mix(go, fly * 14, loose) }
+    if !soft && t < come + 9.5 {                    // 160 m in 9.5 s: 20 m a second at the most, as they fly
+      let away_ = pow(1 - (t - come) / 9.5, 1.2); let from_ = (rnd(string, 9, 715) < .5 ? -150.0 : 145, 12 * rnd(string, 10, 715), 90 * (rnd(string, 11, 715) - .3)); p += from_ * away_; go = go - from_ * (.12 * away_) }
+    // the pouring: those at the lower edge and at the near end first. They swing in, fall as a stream, spread over the reeds and sink in
+    let order = clamp(.5 + .34 * u * (g == 2 ? .5 : 1) - .30 * sin(a) + .16 * (rnd(i, 4, 711) - .5), 0, 1); let from = 229.2 + 3.4 * order; let s = t - from; var gone = 0.0
+    if s > 0 { let e = clamp(s / 2.9, 0, 1); let in_ = smooth(0, .75, e); let fall_ = e * e * (1.6 - .6 * e); let neck = 6 + 17 * (1 - in_) + 26 * smooth(.80, 1, e); let b = 360° * rnd(i, 5, 711) + 3.4 * e + .4 * t; let rr = neck * pow(rnd(i, 6, 711), .55)
+      let stream = (roost.x + rr * cos(b) + 9 * wander(1.1 * (t - 1.1 * e) + 5, 714) * (1 - e), 0, roost.y + 1.2 * rr * sin(b)); let ground_ = roost_y + 3.4 + 5 * rnd(i, 7, 711) * smooth(.70, .9, e)
+      let p1 = (mix(p.x, stream.x, in_), mix(p.y, ground_, fall_), mix(p.z, stream.z, in_)); go = mix(go, (stream.x - p.x, -60 * e, stream.z - p.z) * .5, in_); p = p1
+      if s > 2.9 { let w = s - 2.9; p = (p.x + 5 * w * cos(b), p.y - 5.5 * w, p.z + 5 * w * sin(b)); if p.y < roost_y + 1.2 { continue } } }
+    let d = to_camera(p); if d.z < 9 || !seen(p, 6) { continue }
+    // dark waves run through it: they turn all at once and show their backs
+    let wave_ = pow(max(sin(360° * (.85 * u - .62 * t) + 1.4 * sin(a)), 0), 5) * j
+    if soft { let long = 3 + 4 * rnd(i, 8, 711); let w = norm(go + (.01, 0, 0)); line(p - w * long, p + w * long, 2.0 + 2.2 * rnd(i, 9, 711), murk, Pen(min: 1, taper: true, fade: 1 - tone_on * (.15 + .26 * wave_) * smooth(4, 14, big) * (s > 0 ? smooth(3.1, 1.6, s) : 1))); continue }
+    let one_ = smooth(.30, .01, loose)              // birds with wings turn to the strokes of the body little by little
+    if one_ < 1 {                                   // two wings and a body: birds, not dots
+      let b = sin(t * 34 + 5.7 * i); let w0 = norm((go.z + .01, 0, -go.x)); let here_ = smooth(0, 1.5, t - come); let size_ = mix(.5, 1.25 * clamp(d.z / 260, 1, 4), smooth(0, .8, loose))
+      for e in [-1, 1] { line(p, p + (w0 * (.62 * e) + (0, .10 + .34 * b, 0) - norm(go + (.01, 0, 0)) * .16) * size_, .30, dark, Pen(min: 1.2, taper: true, fade: 1 - .92 * here_ * (1 - one_))) } if one_ <= 0 { continue } }
+    let beat = sin(t * 52 + 5.7 * i); let w = norm((go.z + .01, 0, -go.x)); let half = (w * (.34 + .10 * wave_) + (0, .16 * beat, 0)) * 1.15
+    line(p - half, p + half, .15 + .20 * wave_, dark, Pen(min: 1.0 + .8 * wave_, most: 7, taper: true, fade: mix(1, .22 * (1 - wave_) + .25 * smooth(300, 800, d.z), one_))) }
+  near_ones(); first_ones()
+}
+// the first that one sees, from 3:27 on: strings of a few on their way to the light. We are quicker by 10 m a second: they stay behind over us
+thing first_ones() {
+  for i in 0..34 { let from = 205.4 + 6 * i / 34.0; let s = t - from; if s < 0 || s > 9 { continue } let e = eye; let f = norm((-150 - e.x + 260 * (rnd(i, 1, 725) - .5), 8, 3130 - e.z)); let over = cross((0, 1, 0), f); let many = 3 + int(7 * rnd(i, 2, 725))
+    for j in 0..many { let arm = j - .35 * many; let p = e + f * (84 - 10 * s - 1.7 * abs(arm)) + over * ((22 + 5 * s) * (rnd(i, 3, 725) - .5) + 1.7 * arm + 1.2 * wander(.9 * t + j + 7 * i, 726)) + (0, 2.5 + 6 * rnd(i, 4, 725) + .5 * wander(1.1 * t + 3 * j + i, 727) + .3 * s, 0); if len(p - cam.o) < 7 { continue }
+      bird(p, f * 20 + (0, 3 * cos(1.2 * t + i), 0) + over * (5 * wander(.9 * t + j + 7 * i + .4, 726)), beat_of(60 * i + j + 1200, 9, .2), .80 * smooth(0, 2, s), 1, .4 * wander(.8 * t + i + .2 * j, 728)) } }
+}
+// some of them pass close to the lens, as birds with bodies and wings, on their way to the others. They fly 21 m a second, we twice that: we go through them
+thing near_ones() {
+  if t < 222 || t > 232 { return }
+  for i in 0..150 { let from = 222.4 + 6.6 * rnd(i, 1, 721); let s = t - from; if s < 0 || s > 5 { continue }
+    let e = eye_at(from); let left = i % 3 == 0; let start = e + (left ? (-48 - 30 * rnd(i, 2, 721), 5 + 15 * rnd(i, 3, 721), 110 + 46 * rnd(i, 4, 721)) : ((rnd(i, 2, 721) - .5) * 46, 9 + 9 * rnd(i, 3, 721), 140))
+    let v = left ? (11.0, 1.2, 18.0) : (2 * (rnd(i, 5, 721) - .5), 1.0, 21.0); let p = start + v * s + (2.4 * wander(.9 * t + .13 * i, 722), 1.8 * wander(1.1 * t + .17 * i, 723), 0); if len(p - cam.o) < 9 { continue }
+    let far = to_camera(p).z; if far > 210 { continue } bird(p, v + (9 * wander(.9 * t + .13 * i + .5, 722), 4 * cos(t * 1.3 + i), 0), beat_of(i + 800, 8, .25), .42 * smooth(210, 150, far), 1, .5 * wander(.7 * t + .11 * i, 724), smooth(232, 229.5, t)) }
+}

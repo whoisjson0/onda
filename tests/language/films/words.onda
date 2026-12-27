@@ -1,0 +1,196 @@
+// Uses every word of the language and stops with a message if a value is not what the manual says.
+film "Every word" {
+  tempo = 120; rate = 25; powder_ink = snow; haze_range = Haze(near: 200, far: 3000, most: .7)
+}
+ink grass, snow, stone
+look day {
+  grass .5 .7 .3 | .3 .5 .3 | .1 .2 .4
+  snow 1 1 1 | .8 .85 1 | .5 .55 .9
+  stone #C8A078 | #806070 | #403060
+  sky 1 .9 .6 | 1 .8 .6 | .9 .8 .7 | .6 .8 .9 | .3 .7 .9 | .2 .5 .9 | .1 .4 .8
+  sun 1 1 .8; haze .6 .7 .9; under .9 .4 .2
+}
+look night {
+  grass .1 .2 .3 | .1 .1 .3 | .0 .1 .2
+  sky .1 .1 .3 | .1 .1 .3 | .1 .1 .3 | .1 .1 .3 | .0 .1 .2 | .0 .0 .2 | .0 .0 .1
+  sun 1 1 1; haze .1 .1 .3; under .2 .2 .5
+  rest from day
+}
+enum Way { left, right }
+struct Bird { p: vec3; way: Way = .left; wings: [float] = [] }
+dial speed: float = 1
+dial place: vec3 = (0, 0, 0)
+dial which: Way = .left
+
+// ---- checks ----
+fn check(good: bool, what: text) -> nothing? { if !good { return none("wrong: {what}") } }
+fn sure(good: bool, what: text) { check(good, what) else why { stop(why) } }
+fn give_up(what: text) -> never { stop("wrong: {what}") }
+fn root_of(x: float) -> float? {
+  if x < 0 { return none("{x} has no root") }
+  return sqrt(x)
+}
+fn half_root(x: float) -> float {
+  let r = root_of(x) else { return -1 }
+  return r / 2
+}
+fn fact(n: int) -> int = n < 2 ? 1 : n * fact(n - 1)
+fn where_now() -> vec3 = place + (speed * t, 0, 0)
+fn a_second_before(k: float) -> float { let g = t * 2 + k; return (g at t - 1) }
+fn grow_it(var xs: [int]) { xs += [xs.count] }
+fn doubled(var xs: [int]) { for i in 0..xs.count { xs[i] *= 2 } }
+fn row(xs: [int]) -> text = join(["{x}" for x in xs], " ")
+fn sum_to(n: int) -> int {
+  var i = 0; var s = 0
+  while true { i += 1; if i > n { break }; if i % 2 == 0 { continue }; s += i }
+  return s
+}
+// What the manual's table of numbers says. z is 0. In checks() the film works it out, in same_here
+// the compiler.
+fn numbers(z: float) -> bool {
+  let n = int(z); let huge = 1e20 + z; let no_number = z / z
+  sure(2147483647 + n + 1 == -2147483647 - 1 && 0xffffffff + n == -1, "whole numbers wrap round")
+  sure(1 << 33 + n == 2 && -8 >> 1 + n == -4, "shifts go modulo 32")
+  sure(int(huge) == 2147483647 && int(-huge) == -2147483647 - 1 && int(no_number) == 0, "int")
+  sure(-1 % (12 + n) == 11 && div(-1, 12 + n) == -1 && (z - .25) % 1 == .75, "% and div round down")
+  sure((z - 1e-9) % 1 < 1, "x % 1 stays below 1")
+  let one = 1 + z                                 // min and max take b only if it is less, or more
+  sure(is_number(min(one, no_number)) && !is_number(min(no_number, one)), "min")
+  sure(is_number(max(one, no_number)) && !is_number(max(no_number, one)), "max")
+  sure("{1e10 + z} {2.5 + z:.0} {3.5 + z:.0} {.1 + z}" == "1e+10 2 4 0.1", "texts of numbers")
+  sure(round(2.5 + z) == 3 && round(z - 2.5) == -2 && round(z + .49999997) == 0, "round")
+  sure(smooth(2 + z, 2, 1.9) == 0 && smooth(2 + z, 2, 2) == 1, "smooth, both ends equal: a step")
+  sure(smooth(4 + z, 0, 4) == 0 && smooth(4 + z, 0, 1) > .5 && smooth(4 + z, 0, -1) == 1,
+    "smooth from the larger end")
+  sure(sqrt(1 + z) == 1 && 1 == sqrt(1 + z) && !(sqrt(1 + z) != 1), "1.0 is 1")
+  return true
+}
+let same_here = numbers(0)
+let table = [n * n for n in 0..6]
+let letters = [c for c in "pré"]
+let lights = [night, day]
+let long_list = { var r: [int] = []; for i in 0..1000 { r += [i] } return r }
+
+thing checks() {
+  sure(numbers(t * 0) == same_here, "numbers")
+  sure(-7 % 3 == 2 && div(-7, 3) == -3 && 7 % -3 == -2, "whole numbers round down")
+  sure(-.25 % 1 == .75, "% of a fraction")
+  sure(2147483647 + 1 == -2147483647 - 1, "int wraps")
+  sure(floor(-.5) == -1 && ceil(.2) == 1 && round(2.5) == 3 && int(-1.7) == -1, "rounding")
+  sure(half_root(-1) == -1 && half_root(16) == 2, "T?")
+  sure(fact(6) == 720 && sum_to(9) == 25, "loops")
+  sure(table[5] == 25 && table.count == 6 && long_list[999] == 999, "lists")
+  let placed = [n * 10 + i for n, i in table]
+  sure(placed[5] == 255 && placed.count == 6, "a list made of a list and its places")
+  var a = [1, 2, 3]
+  let b = a
+  a[0] = 9; a += [4, 5]
+  sure(b[0] == 1 && b.count == 3 && a.count == 5, "values are copies")
+  grow_it(&a); doubled(&a[1..3])
+  sure(a.count == 6 && a[5] == 5 && a[1] == 4 && a[2] == 6 && a[3] == 4, "var")
+  sure(4 in a && !(7 in a) && 3 in 0..4 && !(4 in 0..4) && 4 in 0..=4, "in")
+  sure("{1 + 1} {.5:.2} {true} {.right} {7:03} \{x\}" == "2 0.50 true right 007 \{x\}", "text")
+  var bird = Bird(p: (1, 2, 3), way: .right)
+  let other = bird
+  bird.p.y = 7; bird.wings += [1.5]
+  sure(other.p.y == 2 && other.wings.count == 0, "a copy of a struct")
+  sure(bird.wings[0] == 1.5 && bird.way == .right, "struct")
+  sure(1beat == .5 && 2bars == 4 && 50ms == .05 && 25frames == 1, "units")
+  sure(abs(180° - 3.14159265) < 1e-6, "degrees")
+  sure(abs((t at 2s) - 2) < 1e-6, "at")
+  let then = where_now() at t + 1s                 // place and speed follow the time, too
+  sure(abs(a_second_before(3) - (t * 2 + 1)) < 1e-5, "a let of a function at another moment")
+  let u = clamp((t + 1) / shot.length, 0, 1)
+  if shot.number == 1 {
+    sure(abs(then.x - ((0 + 10 * u) + 2 * (t + 1))) < 1e-3, "at with dials that move: {then}, {u}")
+  }
+  sure((shot.length at 0s) == shot.length, "a length stays")
+  sure([x for x in [3, 1, 2]].count == 3 && max(1, 5, 3) == 5 && mix(0, 10, .5) == 5, "functions")
+  sure((which == .right) == (shot.number == 2), "enum dials")
+  sure(rgb(1, 0, 0) == #FF0000 && len((3, 4)) == 5 && dot((1, 2, 3), (1, 1, 1)) == 6, "vectors")
+  sure(row([i for i in 0..10 by 3]) == "0 3 6 9" && row([i for i in 9..=0 by -3]) == "9 6 3 0", "by")
+  sure(row([n for n in table if n % 2 == 0]) == "0 4 16" && row([7; 3]) == "7 7 7", "if in a list, and ;")
+  sure(reversed(table)[0] == 25 && pick(.5, table) == 9 && mix([1.0, 3, 9], 1.5) == 6, "out of a list")
+  sure(keys(1, [(0, (0, 2, 0)), (2, (4, 2, 0))], ends: .running) == (2, 2, 0), "keys of places")
+  let half = number("2.5") else why { stop(why) }; let all = whole("-12") else why { stop(why) }
+  sure(half == 2.5 && all == -12 && "one, \
+    two" == "one, two", "numbers out of texts, and a text of two lines")
+  var back = ""
+  for c, i in "{1 + t * 0}né" { back = "{c}{i}{back}" }
+  sure(back == "é2n110" && letters.count == 3 && letters[2] == "é", "the letters of a text: {back}")
+  let first = table.count > 0 ? table[0] : give_up("an empty table")
+  sure(first == 0, "a side that never comes back")
+  sure((0 -> 1 from 50% to 100%) == clamp(2 * t / shot.length - 1, 0, 1), "a glide over a part")
+  place ((1, 2, 3), turn: 90°, size: 2) {
+    sure(len(placed((0, 0, 1)) - (3, 2, 3)) < 1e-5, "a place turns from z to x")
+    place (axis: (0, 0, 1), turn: t) { lump((0, 20, 0), 1, Vane(id: 1)) }
+  }
+}
+
+// ---- the picture ----
+ground {
+  size = 6000; bed = 3
+  fn height(x, z: float) -> float = 12 * noise(x / 90, z / 90, 1)
+  fn kind(p, n: vec3) -> Ink = p.y > 9 ? snow : grass
+  fn lie(here: Ink) -> Lie = here == grass ? Lie(tuft: true) : Lie(plain: true)
+  fn path_x(z: float) -> float = 6 * sin(z / 40)
+  fn path_y(z: float) -> float = 4
+}
+fn near_way(x, z: float) -> bool = abs(x - 6 * sin(z / 40)) < 8
+scenery {
+  for c in cells(30, reach: 200, seed: 3) {
+    if near_way(c.x, c.z) { continue }
+    group (c.x, c.z) { tree((c.x, height(c.x, c.z), c.z), 8, Tree(id: c.a & 255)) }
+  }
+}
+world {
+  checks()
+  box(where_now() + (0, 12, 30), (2, 2, 2), Cube(id: 1, grain: .y))
+  layer -1 { box((0, 12, 20), (1, 1, 1), Cube(id: 3)) }
+  if shot.number == 2 { hide_groups(near_way) }
+}
+mood evening(k: float) {
+  look = mix(day, night, k); stars = k; speed = 2
+  world { sure((k at 0s) == 0 && (k at shot.length) == 1, "a mood's value at another moment") }
+}
+material Ground 1 { ink = grass; traits = [.soft] }
+material Tree 2 { ink = stone; traits = [.soft] }
+material Cube 3 {
+  ink = stone; traits = [.casts, .nearsize]
+  paint = mix(stone[spot.tone], snow.lit, spot.luck > 0 ? .3 : 0)
+}
+material Vane 4 {
+  let up = turned((0, 1, 0)).y
+  ink = stone; paint = stone[spot.tone] * (1 + .2 * up); plain = up > .99
+}
+material Mist 5 { ink = snow; fade = .5 + .5 * t / shot.length; paint = mix(snow.lit, haze, spot.haze) }
+light(c) { return spot.mat == Cube ? c : c * .98 }
+casters { box(where_now() + (0, 60, 30), (3, .2, 3), Cube(id: 2)) }
+pass darker_rim[x, y]() -> colour {
+  return colour_at(x, y) * (1 - .3 * smooth(.3, .5, abs(x / float(picture.w) - .5)))
+}
+over {
+  draw_streaks(40, rgb(1, 1, 1), fade: .5)
+  draw_star(cam.o + cam.ahead * 50, .3, rgb(1, 1, 1), rgb(1, .9, .5))
+}
+
+shot "Day to night" 2s {
+  use evening(0 -> 1)
+  place = (0 -> 10, 0, 0)
+  cloud_drift = 360° * shot.u; star_turn = cloud_drift / 2
+  camera = Camera(from: (0, 20, -20), to: (0 ~> 5, 12, 30), roll: 3°)
+  world { sure(cloud_drift == 360° * shot.u && star_turn == cloud_drift / 2, "a sky that turns") }
+}
+shot "Still" 1bar {
+  look = mix(lights[0], lights[shot.number - 1], .5 ~> 1); which = .right; hold = 2
+  camera = Camera(from: path_at(-20, 0, 6), to: path_at(20, 0, 5))
+  let later = t * 2
+  world {
+    sure(later == t * 2 && (later at .5s) == 1, "a let of the shot at another moment")
+    let one = mix([day, night, look], shot.number - .75); let same = mix(night, look, shot.number - 1.75)
+    sure(one.haze == same.haze && one.sky[6] == same.sky[6], "a look out of a list")
+    sure(mix(lights, -3).sun == night.sun && mix(lights, 1).sun == day.sun, "the ends of a list of looks")
+    lump((0, 14, 25), 2, Cube(id: 9), rough: .3); powder((3, 14, 25), 1, .8, 1)
+    lump((-3, 14, 20), 3, Mist()); line((0, 10, 5), (0, 18, 25), .2, snow.lit, Pen(most: 4))
+  }
+}

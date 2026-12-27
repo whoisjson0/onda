@@ -1,0 +1,108 @@
+// write_names.onda: what the names of a program are called in C.
+//
+// A local and a field keep their name. What stands at the top of a file gets a letter in front (f_ a
+// function, v_ a value, S_ a struct, E_ the names of an enum), so that no local can hide it. All names of
+// onda-run.h and all that are made up here end with _. A local or a field that looks like one of these, or
+// like a word of C, gets l_ in front.
+use system
+
+// Found by trying every name of the headers and of the written C as a local, a field and a name at the top.
+let c_words = [                   // of C, and small names that its headers replace by something else
+  "auto", "break", "case", "char", "const", "continue", "default", "do", "double", "else", "enum", "extern",
+  "float", "for", "goto", "if", "inline", "int", "long", "register", "restrict", "return", "short", "signed",
+  "sizeof", "static", "struct", "switch", "typedef", "union", "unsigned", "void", "volatile", "while", "asm",
+  "typeof", "bool", "true", "false", "alignas", "alignof", "constexpr", "nullptr", "static_assert",
+  "thread_local", "typeof_unqual", "linux", "unix", "i386", "stdin", "stdout", "stderr", "errno", "assert",
+  "offsetof", "alloca",
+  "isnan", "isinf", "isfinite", "isnormal", "signbit", "fpclassify", "isgreater", "isless", "isunordered",
+  "isgreaterequal", "islessequal", "islessgreater", "va_arg", "va_start", "va_end", "va_copy",
+  "math_errhandling", "sa_handler", "sa_sigaction", "w_coredump", "w_retcode", "w_stopsig", "w_stopval",
+  "w_termsig",
+  // what the names with _ in onda-run.h and onda-film.h stand for
+  "add", "sub", "mul", "mulv", "dot", "cross", "norm", "len", "mix", "rnd", "noise", "wander", "canvas",
+  "path_at", "path_dir", "ground_normal", "sinf", "cosf", "tanf", "asinf", "acosf", "atanf", "atan2f", "expf",
+  "exp2f", "logf", "log2f", "powf", "sqrtf", "hypotf", "fabsf", "fmaf", "lerp", "int64_t", "uint16_t",
+  "uint8_t",
+  "F", "V", "V2", "V4", "Str", "Frame", "Look", "LookMix", "Cam", "Spot", "Part", "Pen", "Lie", "Haze",
+  "Material", "Shot",
+  "film", "spot"
+]
+var c_taken: [text: int] = {
+  var all: [text: int] = [:]
+  for w in c_words { all[w] = 1 }
+  return all
+}
+
+fn c_begins(name, with: text) -> bool = name.count >= with.count && name[0..with.count] == with
+fn c_name(word: int) -> text = c_free(words[word])     // of a local or a field
+fn c_free(name: text) -> text {
+  let is_free = !(name in c_taken) && name[name.count - 1] != "_" && name[0] != "_" && !c_is_loud(name)
+  return is_free && !c_has_letter_in_front(name) ? name : "l_{name}"
+}
+fn c_has_letter_in_front(name: text) -> bool {         // f_ v_ l_ o_, or a capital: S_
+  for front in ["f_", "v_", "l_", "o_"] { if c_begins(name, front) { return true } }
+  return name.count > 1 && name[0] in "A"..="Z" && name[1] == "_"
+}
+
+fn c_is_loud(name: text) -> bool {  // NULL, INFINITY: so C calls what it replaces by something else
+  for i in 0..name.count { if name[i] in "a"..="z" { return false } }
+  return name.count > 1
+}
+
+// What stands for its name in C: the name itself, and before that of a library the library's.
+var c_tops: [text] = []           // by decl
+fn c_top(decl: int) -> text = c_tops[decl]
+fn c_name_tops() {
+  var taken: [text: bool] = [:]
+  c_tops = [words[d.word] for d in decls]
+  if libraries.count == 1 { return }
+  for name, i in c_tops { if decls[i].library == 0 { taken[name] = true } }
+  for d, i in decls {
+    if d.library == 0 { continue }
+    var name = "{libraries[d.library].name}_{words[d.word]}"
+    while name in taken { name += "_" }                // the film has a name storm_rags, too
+    taken[name] = true
+    c_tops[i] = name
+  }
+}
+fn c_is_for_c(decl: int) -> bool = film.system && nodes[decls[decl].node].mark == .export
+
+fn c_function(decl: int) -> text {
+  let name = c_top(decl); let mark = nodes[decls[decl].node].mark
+  if mark == .extern_ || c_is_for_c(decl) { return name }
+  if mark == .given { return "given_{name}" }
+  if !decls[decl].own { return "f_{name}" }
+  return nodes[decls[decl].node].b > 0 ? "o_{name}" : "{name}_"  // Onda's own: written in Onda or in C
+}
+fn c_value_name(decl: int) -> text {                   // of a let, a var or a dial of the top
+  let name = c_top(decl)
+  if nodes[decls[decl].node].mark == .extern_ { return name }
+  if c_is_of_a_shot(decl) && c_moves_somewhere(decl) { return "film_.{c_free(name)}" }
+  return decls[decl].own ? "o_{name}" : "v_{name}"
+}
+fn c_struct(decl: int) -> text {
+  let name = c_top(decl)
+  if c_is_for_c(decl) { return name }
+  if decls[decl].own && name in c_engine_structs { return name == "Part" && c_parts_carry ? "O_Part" : name }
+  return decls[decl].own ? "O_{name}" : "S_{name}"
+}
+var c_member_of: [text: int] = [:]  // which enum has the name in C: A with x_y, and A_x with y
+fn c_member(decl, which: int) -> text {                // a name of an enum
+  c_need_enum(decl)
+  let name = "E_{c_top(decl)}_{words[nodes[kid(decls[decl].node, which)].word]}"
+  let first = c_member_of[name] else { c_member_of[name] = decl; return name }
+  return first == decl ? name : "{name}_{decl}_"
+}
+fn c_where(n: int) -> text {      // "film.onda:13", for what may go wrong while running
+  let p = place_of(nodes[n].token)
+  return c_quoted("{c_file(p.file)}:{p.line}{in_library(files[p.file].library)}")
+}
+fn c_file(file: int) -> text {    // without what stands before it: the same film gives the same C everywhere
+  let f = files[file]; let name = last_part(f.name)
+  return f.library > 0 ? "library/{libraries[f.library].name}/{name}" : name
+}
+fn last_part(path: text) -> text {
+  var from = 0
+  for i in 0..path.count { if path[i] == "/" { from = i + 1 } }
+  return path[from..path.count]
+}

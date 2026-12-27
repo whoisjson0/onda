@@ -1,0 +1,105 @@
+// coast.onda: the river's mouth and the open sea with its long swell.
+// Stacks and cliffs: headland.onda. Lighthouse: tower.onda. Cove and credits: cove.onda
+
+// ---- the sea: the swell of the storm, 90 m from crest to crest, 4 to 5 m high; its period is that of real water, 7.6 s
+let swell_way = (.75, -.66)                       // to the north-east, against the headland
+fn shoal(x, z: float) -> float { let u = (x - 92) / 74; let v = (z - 4168 - 6 * sin(x / 21)) / 24; return smooth(1.5, .7, hypot(u, v)) }          // the bank where the seals lie
+fn swell_at(x, z: float) -> float =               // 0 calm to 1: it grows over the bar, the headland shelters the cove, waves die on the bank
+  smooth(4040, 4210, z) * (1 - .93 * smooth(40, 12, z - 4392) * smooth(262, 312, x)) * smooth(3000, 1200, abs(x) - 1500) * (1 - .85 * shoal(x, z))
+fn phase_at(x, z: float) -> float =               // in turns; a quarter is the crest. Before the cove it is shallow: there a wave comes later; over the bar the crests turn to the shore
+  (swell_way.x * mix(x, -60 + .45 * (x + 60), smooth(4335, 4050, z)) + swell_way.y * z) / 90 - t / 7.6 - .265 + .63 * smooth(250, 330, x) * smooth(4350, 4400, z)
+fn swell_of(turn_: float) -> float { let s = sin(360° * turn_); return s + .20 * (2 * s * s - 1) }                  // sharp crests, wide hollows
+fn sea_at(x, z: float) -> float {
+  let k = swell_at(x, z); if k <= 0 { return 0 }
+  let one = swell_of(phase_at(x, z)); let two = sin(360° * ((.45 * x - .89 * z) / 61 - t / 6.25) + 1.3); let set_ = .78 + .5 * noise(x / 260, z / 260 - t / 30, 120)
+  return k * (2.0 * one * set_ + .42 * two + .20 * sin(360° * (x / 17 - t / 3.3) + z / 9) + .10 * sin(360° * ((.5 * x + .8 * z) / 7.3 - t / 2.1)))
+}
+fn hit_at(p: vec2) -> float { let u = phase_at(p.x - swell_way.x * 7, p.y - swell_way.y * 7) - .22; return (1 - (u - floor(u))) % 1 * 7.6 }          // seconds since a crest came to the rock at p
+fn hit_count(p: vec2) -> int = int(floor(-(phase_at(p.x - swell_way.x * 7, p.y - swell_way.y * 7) - .22))) + 1
+
+thing the_sea() {
+  let near = t > 218.4; let rows = near ? 150 : 30; let columns = near ? 130 : 40
+  let grow = pow(60000 / 3.0, 1 / float(rows)); let mid = (cam.o.x, 0, cam.o.z); let a0 = atan2(ahead_of.x, ahead_of.z)
+  var points: [vec3] = []; var marks: [vec3] = []; var far = 3.0
+  for i in 0..=rows { for k in 0..=columns { let a = a0 + 68° * (2 * k / float(columns) - 1); let x = mid.x + far * sin(a); let z = mid.z + far * cos(a)
+      let y = near && far < 2500 ? sea_at(x, z) * smooth(2500, 900, far) : 0
+      points += [(x, z < (near ? 4040 : 3300) ? -6 : y, z)]; marks += [(x, 0, z)] } far *= grow }
+  mesh(columns, points, Sea(id: 1), marks)
+}
+// where rock stands in the water: middle and radius at the water
+let in_sea: [vec3] = [(s.p.x, s.p.y, s.size * 1.02) for s in stacks] + [(q.x, q.y, q.z * 1.05) for q in skerries] + [(279, 4465, 5), (279, 4486, 5)]
+fn rock_off(x, z: float) -> float { if x > 372 && z > 4490 { return z - west_edge(x) - 5 } var best = 99.0; for q in in_sea { best = min(best, hypot(x - q.x, z - q.y) - q.z) } return min(best, z > 4413 && z < 4512 ? 369 - x : z < 4346 && z > 4150 ? 364 - 5.5 * smooth(4316, 4290, z) + (z - 4150) * .05 - x : 99) }
+// the brown water of the storm: a fan before the mouth, its edge a seam of foam. Metres inside it
+fn plume_in(x, z: float) -> float { if hypot((x + 40) * 1.05, z - 3960) > 440 { return -60 } let a = atan2(x + 40, z - 3960); return 330 + 120 * (noise(a * 2.6 + 20, 1, 870) - .5) + 50 * (noise(a * 9 + 20 + .02 * t, 2, 871) - .5) + 12 * (noise(a * 34 + 20, .2 * t + 20, 872) - .5) - hypot((x + 40) * 1.05, z - 3960) }
+// ---- where the river ends in the sea: its last light goes out with it in tongues, 40 to 300 m long, that drift and fray
+let rose_on = nightfall * smooth(263, 249, t)
+fn rose_of(p: vec3, k: float) -> colour {         // bands of pale rose and of steel
+  let band = noise(p.x / 34 + 20, p.z / 8.5 + 20, 1014) + .5 * noise(p.x / 9 + 20, p.z / 3 + 20, 1015) + .16 * k
+  return band > .92 ? rgb(.92, .73, .80) : band > .72 ? rgb(.78, .59, .78) : band > .52 ? rgb(.62, .58, .86) : rgb(.44, .47, .80)
+}
+fn tongue_at(p: vec3) -> float {                  // 1 in the river's water, 0 in the sea's
+  let out = p.z - 4066 + 430 * smooth(150, 1900, abs(p.x)); if out > 360 { return 0 } let drift = .9 * (t - 240)
+  let sway = 26 * (noise(p.x / 90 + 20, p.z / 80 - drift / 80 + 20, 1043) - .5); let long_ = noise((p.x + sway) / 31 + 20, p.z / 260 + 20, 1044) + .45 * (noise((p.x + sway) / 11 + 20, p.z / 90 + 20, 1045) - .5)
+  let reach = 34 + 96 * exp(-pow((p.x + 48) / 95, 2)) + 270 * pow(clamp(long_, 0, 1), 1.7) * exp(-pow((p.x + 45) / 250, 2)); return smooth(reach, -.35 * reach, out + 24 * (noise(p.x / 12 + 20, (p.z - drift) / 26 + 20, 1046) - .5))
+}
+fn sea_colour() -> colour {
+  let p = spot.p; let k = spot.luck; let see = norm(p - cam.o); let flat = smooth(.50, .03, abs(see.y)); let calm = swell_at(p.x, p.z); let far = spot.dist
+  let turn_ = phase_at(p.x, p.z); let u = turn_ - floor(turn_); let crest = 1 - min(abs(u - .25), 1 - abs(u - .25)) * 4                    // 1 on the crest, falls to both sides; it goes towards less u
+  let lee = u > .25 && u < .60                    // the back of a wave, behind the crest
+  // its own colour: dark hollows, faces that hold some light, brown where the river is
+  let inside_ = plume_in(p.x, p.z); let fan = smooth(-4, 6, inside_ + 5 * k) * smooth(-60, 260, inside_ + 160) * smooth(4400, 4250, p.z - .2 * p.x)
+  let high = p.y / 2.4; let own = mix(rgb(.07, .11, .34), rgb(.17, .27, .58), smooth(-.8, 1.1, high + .5 * k))
+  var body = own; if fan > 0 { let muddy = mix(mix(earth.half, wall.half, .40), mix(earth.shade, water.shade, .3), .55 - .5 * noise(p.x / 60, p.z / 22, 873) + .3 * k); body = mix(own, muddy, .62 * fan) }
+  // white: at rocks, on the bar, on few crests, in torn nets behind them
+  let off = rock_off(p.x, p.z); let bar = smooth(64, 8, abs(p.z - (4112 + 26 * sin(p.x / 85) + 14 * sin(p.x / 31)))) * smooth(760, 260, abs(p.x + 40)) + .45 * smooth(.25, .6, shoal(p.x, p.z + 14))
+  let torn = .6 * noise(p.x / 5.2 + .2 * t, p.z / 3.1, 874) + .4 * noise(p.x / 1.7, p.z / 1.1 + .15 * t, 875) + .22 * k
+  let surge = .5 + .5 * sin(360° * u)
+  if off < .35 + .9 * torn + .3 * k { return torn > .34 ? foam.lit : foam.half }                                                      // a thin white line at the rock itself
+  let reach_ = 2.2 + 4.6 * surge + 3 * (noise(p.x / 2.1 + 20, p.z / 2.1 + 20, 929) - .5)
+  if off < reach_ && far < 420 { let a = net(p.x / .95 + 1.3 * noise(p.x / 2, p.z / 2, 876) + .2 * t, p.z / .75 + 1.3 * noise(p.z / 2, p.x / 2, 877)); if a < (.52 * (1 - off / reach_) + .05) * (.55 + .9 * torn) { return torn > .42 ? foam.lit : foam.half } }          // lace, its holes wider the farther out
+  if off < 13 && far < 420 { if net(p.x / 1.9 + noise(p.x / 3, p.z / 3, 876), p.z / 1.5 + noise(p.z / 3, p.x / 3, 877)) < (.30 - .020 * off) * (.5 + torn) { return mix(foam.half, body, .2 + .05 * off) } }
+  // each breaker lives: it begins here and there, runs along the crest, thins out
+  let life = bar > .02 ? noise(p.x / 36 + 3.7 * floor(turn_) + 40, t / 1.5 + 20, 1047) + .35 * (noise(p.x / 11 + 1.3 * floor(turn_) + 40, t / .8 + 20, 1048) - .5) : 1.0
+  let breaks = bar > .02 ? .74 - .46 * bar + .55 * smooth(.62, .34, life) : .90
+  if crest > breaks && !lee && torn > .62 - .22 * bar && (bar > .1 || noise(p.x / 19 + 20, p.z / 19 + 20, 921) + .5 * torn > .98) && (far > 160 || net(p.x / .8 + torn, p.z / .55 + torn) < .20 + .25 * torn) { return foam.lit }                                                             // the lip that falls over
+  if lee && bar > .15 && torn > .52 + .8 * (u - .25) + .10 * (1 - bar) + .30 * smooth(.62, .34, life) { return foam.half }                                          // what it leaves behind
+  if far < 260 && calm > .3 { let streak = noise((p.x * .75 - p.z * .66) / 24 + 60, (p.x * .66 + p.z * .75) / 1.7 + 20 + .8 * noise(p.x / 19, p.z / 19, 920), 878) + .3 * (noise(p.x / 1.4, p.z / 1.4, 879) - .5) + .10 * k; if streak > .80 { return mix(foam.half, body, .35) } }
+  if abs(inside_ + 3 * k) < 5.0 * torn - 1.2 && noise(atan2(p.x + 40, p.z - 3960) * 7 + 20, .1 * t + 20, 918) > .40 && torn > .50 && p.z > 4090 { return mix(foam.half, foam.lit, torn) }       // the seam where river and sea meet
+  // a breath of sea fire: where a crest turns over in the dark
+  if far < 90 && far > 14 && crest > .5 && k > .47 && torn > .66 { return mix(body, rgb(.30, .74, .92), .7) }
+  // the mass of the swell: the face that comes at us holds light in its upper part, the hollow is deep, the back mirrors the sky
+  let n = spot.n; let to_us = -(n.x * see.x + n.z * see.z); let face = smooth(.02, .22, to_us); let c = mix(body, rgb(.05, .08, .28), .55 * smooth(.2, -1.5, p.y) * calm); let lit_ = mix(c, rgb(.24, .40, .68), .45 * face * smooth(-.3, 2.0, p.y))
+  let sea_ = mix(lit_, sky_seen_in(p, .10 + .16 * calm), (.14 + .66 * flat) * (1 - .30 * fan) * (1 - .45 * face * smooth(200, 40, far)))
+  var c_ = sea_; if rose_on > 0 && p.z < 4440 { let own_ = tongue_at(p)
+    let curl = 9 * (noise(p.x / 17 + 20, p.z / 23 - .03 * t + 20, 1067) - .5); if own_ > .20 && own_ < .46 && noise((p.x + curl) / 3.4 + 20, (p.z + curl) / 9 - .06 * t + 20, 1049) + .34 * (torn - .5) > .76 + .7 * abs(own_ - .33) { return mix(foam.half, sea_, .42) }          // streaks of foam where the two waters rub
+    c_ = mix(sea_, rose_of(p, k), .80 * rose_on * own_ * (1 - .5 * smooth(.15, -.9, high))) }
+  return mix(c_, moonlight, .92 * moon_on(p, 2.4, torn))
+}
+let moonlight = mix(foam.lit, sun_colour, .35)
+let moon_az = atan2(sun_now.x, sun_now.z)
+// the moon's road: broken lines of light, thick where one looks as deep down as the moon stands high, thin and torn at both sides
+fn moon_on(p: vec3, wide, torn: float) -> float {
+  if !moon_up { return 0 }
+  let see = p - cam.o; let far = hypot(see.x, see.z); let side = abs(atan2(see.x, see.z) - moon_az) / 1°; let turned_ = side > 180 ? 360 - side : side; if turned_ > 4.8 * wide { return 0 } let up = atan(-see.y / far) / 1° - asin(sun_now.y) / 1°
+  let much = exp(-pow(turned_ / (2.5 * wide * (.75 + .5 * noise(p.x / 23 + 20, p.z / 23 + 20, 919))), 2)) * exp(-pow(max(abs(up) - 2, 0) / (6.0 * wide), 2)); return much > .10 && .40 * (spot.luck + .5) + .60 * torn < .74 * much ? 1 : 0
+}
+fn sky_seen_in(p: vec3, rough: float) -> colour { let see = norm(p - cam.o); let k = rough * spot.luck; let n = norm(spot.n + (k, 0, 2 * k)); let way = see - n * (2 * dot(see, n)); return sky_at((way.x, max(way.y, .02), way.z)) }
+
+// ---- what a wave does at a rock: a wall of spray that rises, hangs and falls. When it comes is reckoned from the wave itself
+struct Struck { p: vec3; size, force: float }
+let struck: [Struck] = [Struck((101.5, 1, 4358), 24, .92), Struck((195.5, 1, 4412), 32, 1), Struck((272, 1, 4467), 14, .8), Struck((272, 1, 4490), 13, .75), Struck((362, 0, 4450), 15, .7), Struck((364, 0, 4478), 18, .75), Struck((361, 0, 4300), 16, .7), Struck((358, 0, 4240), 18, .7)]
+thing at_the_rocks() {
+  if t < 242 || t > 296 { return }          // only waves that strike after that: none begins in the middle of its spray
+  for s, i in struck { let q = (s.p.x, s.p.z); let age = hit_at(q); if t - age < 242 { continue } let n = hit_count(q); let big = .76 + .26 * rnd(i, n, 880); let west = i > 3
+    if t < 274 || s.p.x > 340 { wave_wall(s.p + (0, .4 * sea_at(s.p.x, s.p.z), 0), west ? (-1, 0, 0) : (-.75, 0, .66), s.size * big * (t > 274 ? .55 : 1), age * .92, west ? .05 : .32, 8 * i + n % 8) } }
+  for q, i in skerries { let p = (q.x, q.y); let age = hit_at(p); if q.x > 325 && t > 272 || t - age < 242 { continue } fan_of_drops((q.x - .75 * q.z, .6, q.y + .66 * q.z), age, 1.3 * q.z * (.6 + .6 * rnd(i, hit_count(p), 881)), i) }
+}
+thing fan_of_drops(p: vec3, age, tall: float, seed: int) {
+  let quick = sqrt(2 * 9.81 * tall); if age > 2.1 * quick / 9.81 || !seen(p, 1.5 * tall) { return }
+  for i in 0..46 { let a = 143° + 150° * (rnd(seed, i, 882) - .5); let out = quick * .42 * rnd(seed, i, 883); let up = quick * pow(rnd(seed, i, 884), .5); let s = max(age - .3 * rnd(seed, i, 885), 0)
+    let q = p + (sin(a - 90°) * (.5 + out * s), up * s - 4.9 * s * s, cos(a - 90°) * (.5 + out * s)); let v = (sin(a - 90°) * out, up - 9.81 * s, cos(a - 90°) * out); if q.y < 0 || s <= 0 { continue }
+    line(q - v * .07, q, .05 + .10 * rnd(seed, i, 886), i % 3 == 0 ? foam.half : foam.lit, Pen(min: 1.1, most: 8, taper: true)) }
+}
+thing coast_still() { headland_still(); arch_still() }
+thing coast_now() { delta_now(); delta_things(); cove_shore(); cove_limb(); on_the_sand(); sea_birds(); at_the_rocks(); mouth_things(); lamp_now() }
+fn sight_gap(p: vec3) -> float { var best = -99.0; for i in 2..58 { let q = mix(eye, p, i / 60.0); best = max(best, sea_at(q.x, q.z) - q.y) } return best }          // metres that the sea stands over the line from the eye to p; above 0 p is hidden

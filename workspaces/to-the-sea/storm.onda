@@ -1,0 +1,404 @@
+// storm.onda: the great storm, 1:56 to 3:30. What it breaks at the mill: breaking.onda. One cloud from its
+// birth to the wall behind the viaduct: tower with anvil, shelf, lid, rags, rain, lightning, dust, and its end in gold light.
+// Nothing begins in the picture: all comes over the ridge, out of what was there, or passes behind the lens.
+
+// ---- where it is, in real time. The gust, the shelf over it and the rain behind come at gust_speed (29 m/s) with the wind, from the
+// left before us (23 degrees left of west), and are over the mill at 2:18. The great cloud itself stands 13 km away and hardly moves.
+// What is before 1:46 is another, young one: the change is made while our look is at the water and the west is out of the picture.
+let nose = t < 150 ? gust_speed * (138 - t) : keys(t, [(150, -348), (160, -2660)], way: .straight)          // metres to the shelf's nose, from the mill; behind the lens it hurries away
+fn falls_back(l: float) -> float = l > 0 ? 1200 * (1 - 1 / (1 + l * l / 2600000)) : 800 * (1 - 1 / (1 + l * l / 9000000))          // it is bent like a bow, more on the right
+fn nose_at(l: float) -> float = nose + falls_back(l) + 90 * (noise(l / 900 + 40, .05 * t + 9, 501) - .5)
+fn storm_place(l, deep, y: float) -> vec3 = (-40 + .917 * l - .40 * deep, y, 1060 + .40 * l + .917 * deep)          // l: along the front, to the right
+fn behind(x, z: float) -> float = -.40 * (x + 40) + .917 * (z - 1060) - nose_at(.917 * (x + 40) + .40 * (z - 1060))          // metres behind the nose, here
+fn front_at(x: float) -> float {                   // z of the nose
+  var s = nose; for i in 0..4 { s = nose_at((x + 40 + .40 * s) / .917) } return 1060 + (s + .40 * (x + 40)) / .917
+}
+// how steeply one has to look up, towards x z, to see over the storm's low deck: 0 never, 99 it is over us
+fn deck_over(x, z: float) -> float {
+  let d = norm((x - cam.o.x, 0, z - cam.o.z)); if behind(cam.o.x, cam.o.z) > 400 { return 99 }
+  var low = 0.0; var far = 16000.0; if behind(cam.o.x + d.x * far, cam.o.z + d.z * far) < 400 { return 0 }
+  for i in 0..14 { let m = (low + far) / 2; if behind(cam.o.x + d.x * m, cam.o.z + d.z * m) < 400 { low = m } else { far = m } } return (600 - cam.o.y) / far
+}
+fn under_deck(p: vec3, high, half: float) -> bool {          // is it whole behind the deck?
+  let d = p - cam.o; let far = hypot(d.x, d.z); let side = (d.z, 0, -d.x) * (half / far); let k = (d.y + high) / max(far - half, 1) + .03
+  return k < deck_over(p.x, p.z) && k < deck_over(p.x + side.x, p.z + side.z) && k < deck_over(p.x - side.x, p.z - side.z)
+}
+let lid_end = 16000.0                              // z of its western end. It goes away over us while we are in the gorge and no sky is in the picture; when we come out, the storm stands behind us
+let lid_high = 620.0
+let lid_gone = 173.5
+let scud = -gust_speed * (t - 140)                         // how far the air under the lid has gone
+let greenish = smooth(148, 138, t)
+
+// ---- lightning: where each of the flashes of score.onda is
+let flash_places: [vec3] = [(1700, 3600, 10600), (3400, 2600, 10600), (2300, 5200, 10600), (700, 520, 3000), (-27, 90, 1119), (330, 230, 1660), (620, 420, 1900), (-300, 260, 1650), (250, 270, 1660),
+  (60, 560, 1900), (-120, 560, 1980), (90, 560, 2200), (1500, 1700, 100), (300, 1500, -500), (1900, 1500, 500), (-900, 900, -9000), (900, 700, -12000)]
+let flash_turn = { var k = 0; for f, i in flashes { if t >= f - .1 { k = i } } return k }
+let flash_at = flash_places[flash_turn]
+let flash_reach = [6000.0, 5000, 7000, 1900, 620, 900, 1100, 760, 760, 900, 900, 900, 1500, 1500, 1500, 3000, 3000][flash_turn]
+fn by_lightning(c: colour, p, n: vec3, luck: float) -> colour {        // it lights what looks at it, near more than far, in three steps
+  let to = flash_at - p; let far = len(to)
+  let k = flash_now * smooth(-.55, .5, dot(n, to) / max(far, 1) + .3 * luck) / (1 + far * far / (flash_reach * flash_reach)) + .10 * luck
+  let on = k > .55 ? .64 : k > .28 ? .42 : k > .10 ? .20 : 0
+  return on == 0 ? c : mix(c, rgb(min(c.r * 1.45 + .20, .97), min(c.g * 1.45 + .20, .96), min(c.b * 1.40 + .30, 1)), on)
+}
+fn kink(k: float, key, fresh: int) -> float {      // corners in corners; fresh: the smallest are others in each stroke
+  var all = 0.0; var many = 4.0; var share = .34
+  for l in 0..6 { let x = k * many + 5; let i = int(x); let own = l > 3 ? key + fresh : key; all += share * mix(rnd(own, l, i) - .5, rnd(own, l, i + 1) - .5, x - i); many *= 2.3; share *= .66 }
+  return all * smooth(0, .10, k) * smooth(1.0, .97, k)
+}
+fn channel(a, b: vec3, wild_: float, key, fresh, count: int) -> [vec3] {
+  let far = len(b - a); let side = norm(cross(b - a, (.3, .1, 1))); let other = norm(cross(b - a, side))
+  return [a + (b - a) * (i / float(count)) + (side * kink(i / float(count), key, fresh) + other * kink(i / float(count), key + 77, fresh)) * (wild_ * far) for i in 0..=count]
+}
+// it feels its way down for one picture, then three strokes of one picture each in one channel, dark between them (life: strokes 40 to 50 ms apart); what stays is the glow in the cloud (cloud_glow)
+fn stroke_now(age: float) -> vec2 = age < -.045 || age > .215 ? (0, 0) : age < 0 ? (.22, 0) : age < .045 ? (1, 1) : age < .085 ? (0, 0) : age < .13 ? (.85, 2) : age < .17 ? (0, 0) : (.55, 3)
+thing bolt(when: float, a, b: vec3, wide: float, key: int) {
+  let age = t - when; let now_ = stroke_now(age); if now_.x <= 0 { return } let until = age < 0 ? smooth(-.06, 0, age) : 1; let light_ = now_.x; let fresh = 100 * int(now_.y)
+  let c = mix(rgb(.86, .84, 1), rgb(1, 1, 1), light_); let way_ = channel(a, b, .30, key, fresh, 200)
+  for i in 0..200 { if i < until * 200 { let thick = wide * (.34 + .22 * rnd(key, div(i, 9), 504)) * light_; line(way_[i], way_[i + 1], 4.5 * thick, rgb(.66, .68, 1), Pen(min: 3, fade: 1 - .16 * light_)); line(way_[i], way_[i + 1], thick, c, Pen(min: 1.1 + .7 * light_, fade: .7 * (1 - light_))) } }
+  for j in 0..11 { let k = .16 + .073 * j; if k > until || light_ < .5 && j % 2 == 0 { continue }          // forks: each with one of its own
+    let p = way_[int(k * 200)]; let round_ = 137.5° * j + 90° * rnd(key, j, 505); let long = len(b - a) * (.12 + .26 * rnd(key, j, 506)) * (1.15 - .8 * k); let end = p + norm((cos(round_), -.7 - .7 * rnd(key, j, 507), sin(round_))) * long; let twig = channel(p, end, .36, key + 13 * j, fresh, 40)
+    for i in 0..40 { line(twig[i], twig[i + 1], wide * .30 * (1 - i / 44.0) * light_, c, Pen(min: .9, fade: clamp(1 - light_ * (.95 - .017 * i), 0, .95))) }
+    let q = twig[18]; let twig2 = channel(q, q + norm((cos(round_ + 1.3), -.5, sin(round_ + 1.3))) * (.42 * long), .4, key + 13 * j + 7, fresh, 18); for i in 0..18 { line(twig2[i], twig2[i + 1], wide * .16 * light_, c, Pen(min: .7, fade: clamp(1 - light_ * (.75 - .035 * i), 0, .95))) } }
+}
+// where a bolt leaves the cloud, that lights up and dies slowly away
+let bolt_tops: [vec4] = [(760, 640, 2900, 130.9), (120, 610, 1420, 139.6), (300, 620, 2000, 144.3), (760, 640, 2300, 151.2), (-150, 610, 1900, 157.4), (420, 610, 1950, 162.6)]
+let cloud_glow = { var best = (0.0, 0.0, 0.0); for b in bolt_tops { let age = t - b.w; if age >= 0 && age < .8 { best = (b.x, b.z, max(stroke_now(age).x, .62 * exp(-age / .2))) } } return best }
+thing bolts() {
+  // broad strokes, not the paint of the lid: what every point of the picture has to ask costs 2 ms, also where no bolt falls
+  if cloud_glow.z > .02 { let to = (cloud_glow.x - cam.o.x, cloud_glow.y - cam.o.z); let a0 = atan2(to.x, to.y)
+    for i in 0..260 { let x = rnd(i, 1, 508) + rnd(i, 2, 508) - 1; let e = 8° + 30° * rnd(i, 3, 508); let a = a0 + 34° * x; let c = cam.o + (sin(a), tan(e), cos(a)) * 900; let near_ = (1 - abs(x)) * smooth(7°, 24°, e); let half = (cos(a), .05, -sin(a)) * (50 + 70 * rnd(i, 4, 508))
+      if c.y < height(c.x, c.z) + 40 { continue } line(c - half, c + half, 15 + 16 * rnd(i, 5, 508), rgb(.80, .82, 1), Pen(min: 1, taper: true, fade: 1 - .30 * cloud_glow.z * near_)) } }
+  bolt(130.9, (760, 640, 2900), (560, 60, 2500), 7, 11)
+  bolt(139.6, (120, 610, 1420), poplar_strikes, .8, 23)
+  bolt(144.3, (300, 620, 2000), (330, height(330, 1650), 1650), 3.5, 31)
+  bolt(151.2, (760, 640, 2300), (560, height(560, 1720), 1720), 4, 47)
+  bolt(157.4, (-150, 610, 1900), (-250, height(-250, 1640), 1640), 3, 53)
+  bolt(162.6, (420, 610, 1950), (190, height(190, 1640), 1640), 3, 61)
+}
+let poplar_strikes = poplar_at(.98)
+
+// ---- the lid: the storm's under side, closed from ridge to ridge. A real surface, solid: what is above it is hidden
+let lid_tones = [rgb(.60, .65, .66), rgb(.43, .49, .54), rgb(.30, .35, .45), rgb(.20, .24, .36), rgb(.125, .15, .26)]
+fn bellies(x, z: float) -> float {                 // 0 to 1, how far it hangs here: heads pressed on each other, drawn out across the wind
+  let bend = 150 * (noise(x / 800 + 30, z / 800 + 30, 511) - .5)
+  return .62 * domes((x + bend) / 520 + 60, (z + bend) / 300 + 60, 512, 10° * t) + .38 * domes((x - bend) / 170 + 60, (z + 1.6 * bend) / 105 + 60, 513, 20° * t)
+}
+fn lid_colour() -> colour = lid_look(spot.local.x, spot.local.y, 0)
+fn lid_look(x, z, lighter: float) -> colour {
+  let from_us = (spot.p.x - cam.o.x, spot.p.z - cam.o.z); let far = max(hypot(from_us.x, from_us.y), 1)
+  let step = 46 + .02 * far; let h = bellies(x, z); let on = bellies(x + step * from_us.x / far, z + step * from_us.y / far)
+  let broad = noise(x / 1500 + 20, z / 1100 + 20, 514) - .5; let streak = noise(x / 420 + 20, z / 60 + 20, 515) - .5
+  // light comes in low, from the open side: the flank that looks there has it, the crease and the belly's near side are dark
+  let l = -.06 + 2.1 * (h - on) - .42 * smooth(.50, .24, h) + .55 * broad + .34 * streak + .30 * smooth(900, 6500, far) + lighter + (t < 160 ? .04 : .10) * spot.luck
+  let i = l > .46 ? 0 : l > .22 ? 1 : l > .02 ? 2 : l > -.20 ? 3 : 4
+  var c = lid_tones[i]; c = mix(c, rgb(.50, .56, .40), [.42, .34, .20, .08, 0][i] * greenish)
+  let gap_ = smooth(146, 139, t) * smooth(700, 2600, behind(spot.p.x, spot.p.z)); if gap_ > .01 { c = mix(c, [rgb(.94, .99, .84), rgb(.88, .96, .80), rgb(.80, .90, .76), rgb(.71, .83, .71), rgb(.62, .75, .68)][i], .94 * gap_) }
+  return c
+}
+material Lid 205 { ink = foam; haze = .5; traits = [.local, .lifts, .noedge, .nocrease]; nib = 15; length = 8; gap = 0
+  flow = Course(s: spot.local.x, t: spot.local.y + 60 * sin(spot.local.x / 340) + 26 * sin(spot.local.x / 130 + 2), along: under_slope(1, -.1765 * cos(spot.local.x / 340) - .2 * cos(spot.local.x / 130 + 2), spot.n), across: under_slope(0, 1, spot.n)); paint = lid_colour() }
+fn under_slope(x, z: float, n: vec3) -> vec3 = (x, -(n.x * x + n.z * z) / (abs(n.y) > .05 ? n.y : .05), z)          // as on_slope, for what looks down
+let lid_across = [k / 20.0 - 1 for k in 0..41]
+thing lid() {
+  if t < 106 || t > lid_gone { return }          // far out over the plain long before our look comes to it (1:55)
+  // columns and rows lie close near us, wide far off; the first row is the shelf's back, the last the western edge
+  let end = lid_end; if end < max(front_at(cam.o.x) + 330, cam.o.z - 7000) + 200 { return }
+  var points: [vec3] = []; var marks: [vec3] = []; let nears = [min(max(front_at(cam.o.x + 9000 * v * (.12 + .88 * v * v)) + 330, cam.o.z - 7000), end - 100) for v in lid_across]
+  for i in 0..=46 { for k in 0..=40 { let v = lid_across[k]; let x = cam.o.x + 9000 * v * (.12 + .88 * v * v)
+      let near_ = nears[k]; let middle_ = clamp(cam.o.z, near_, end); let u = mix(-sqrt(middle_ - near_), sqrt(end - middle_), i / 46.0); let z0 = middle_ + u * abs(u)
+      let first = smooth(700, 0, z0 - near_) * (t < 160 ? 1 : 0)
+      let z = z0; let far = hypot(x - cam.o.x, z - cam.o.z)
+      points += [(x, lid_high + 15 * first - 120 * bellies(x, z - scud) * smooth(5200, 2200, far), z)]; marks += [(x, z - scud, 0)] } }
+  mesh(40, points, Lid(id: 1), marks)
+}
+
+// ---- the shelf: five plates over each other, each a long level roll, bent towards us at both ends like a bow. What is on them
+// comes over the brow and goes under. The lowest is torn
+let plates = 5
+fn shelf_colour() -> colour {
+  let v = spot.local.y * plates; let x = spot.local.x; let turn_ = .045 * (t - 120); let m = min(int(v), plates - 1); let s = v - m      // s: 0 its brow, 1 the hollow under it
+  let level_ = noise(x / 900 + 40, 7 * v + 40 + 2 * noise(x / 1500 + 9, v, 521), 522) - .5; let fibre = noise(x / 260 + 60, 16 * v + 60 - 5 * turn_, 519) - .5
+  let roll = domes(x / 330 + 60, 1.3 * v + 60 - turn_, 523); let on = domes(x / 330 + 59.88, 1.3 * v + 59.82 - turn_, 523)
+  let l = .74 - 1.30 * smooth(.12, .85, s) - .10 * m + .42 * level_ + .28 * fibre + 1.7 * (roll - on) + .50 * (roll - .62) + .09 * spot.luck
+  let i = l > .40 ? 0 : l > .20 ? 1 : l > -.02 ? 2 : l > -.24 ? 3 : l > -.48 ? 4 : 5
+  let c = [rgb(.76, .81, .76), rgb(.60, .67, .67), rgb(.46, .53, .58), rgb(.34, .40, .49), rgb(.25, .30, .41), rgb(.18, .215, .33)][i]
+  let own = mix(mix(c, rgb(.42, .55, .43), [.0, .03, .08, .10, .06, .02][i] * greenish), rgb(.27, .32, .42), .55 * frays * smooth(480, 1000, x))
+  let hollow = .8 * frays * smooth(.30, .62, s); return shines_through(hollow < .02 ? own : mix(own, belly_tone(0), hollow))          // its hollows are cloud, too, no smooth band
+}
+// Its right end, seen from beneath from 2:11 on against the light sky, frays: in torn steps the light sky shines through
+// its last 500 metres, and where all is gone the sky itself is painted: strokes that are really missing took 45 ms. 0: whole, 1: gone
+let frays = smooth(128, 131.5, t)
+fn frayed(l, deep: float) -> float {
+  let on = frays * smooth(470, 680, l) * smooth(3600, 2500, l) * smooth(270, 150, deep); if on <= 0 || deep > 270 { return 0 }
+  let slant = l + .8 * deep; let torn_ = .55 * noise(slant / 300 + 60, deep / 150 + 60 + .05 * t, 546) + .30 * noise(slant / 95 + 60, deep / 60 + 60 + .09 * t, 547) + .15 * noise(slant / 34 + 60, deep / 26 + 60 + .14 * t, 548)
+  return on * smooth(.66, .20, (deep + 70) / 620 + 2.4 * (torn_ - .5) + .24 - .62 * smooth(70, -50, deep))
+}
+fn shines_through(c: colour) -> colour {
+  if spot.local.x < 480 || frays <= 0 { return c }
+  let k = frayed(spot.local.x, spot.local.z); if k <= .06 { return c }
+  let light_ = heaven_at(spot.p - cam.o, spot.luck); return k > .80 ? light_ : mix(c, mix(rgb(.60, .66, .69), light_, .45), k > .60 ? .72 : k > .42 ? .52 : k > .22 ? .34 : .17)
+}
+// what is under it is the lid's own kind of cloud, a little darker towards the lip; it goes with the shelf
+fn under_x() -> float = spot.p.x - .40 * gust_speed * (t - 140)
+fn under_z() -> float = spot.p.z + .917 * gust_speed * (t - 140)
+fn belly_tone(lighter: float) -> colour = mix(lid_look(2.1 * under_x(), 2.1 * under_z(), lighter), rgb(.27, .32, .42), .55)
+fn belly_colour() -> colour = shines_through(belly_tone(-.06 * smooth(420, 100, spot.local.z)))
+fn under_course() -> Course { let x = under_x(); return Course(s: x, t: under_z() + 60 * sin(x / 340) + 26 * sin(x / 130 + 2), along: under_slope(1, -.1765 * cos(x / 340) - .2 * cos(x / 130 + 2), spot.n), across: under_slope(0, 1, spot.n)) }
+material Belly_ 207 { ink = foam; haze = .5; traits = [.local, .lifts, .noedge, .nocrease]; nib = 15; length = 8; gap = 0; flow = under_course(); paint = belly_colour() }
+material Shelf 206 { ink = foam; haze = .42; traits = [.local, .lifts, .noedge, .nocrease]; nib = 12; length = 15; gap = 0
+  flow = Course(s: spot.local.x, t: 1100 * spot.local.y + 14 * sin(spot.local.x / 410)); paint = shelf_colour() }
+thing shelf() {                                    // low and long: seen from before it a wedge that rises backwards, and over it stands the great cloud
+  if t < 106 || t > 158 { return }
+  shelf_part(shelf_across[0..=60]); shelf_part([60 / 52.0 - 1 + k / 104.0 for k in 0..89]); shreds()
+}
+thing shelf_part(across: [float]) {
+  var points: [vec3] = []; var marks: [vec3] = []; let turn_ = .045 * (t - 120); let rows = 8; let many = across.count - 1
+  // each plate: metres behind the nose, its upper and its lower height
+  let back = [400.0, 275, 165, 65, 80]; let above = [640.0, 575, 512, 452, 398]; let below = [562.0, 502, 443, 391, 346]
+  let ways = [6500 * v * (.36 + .64 * abs(v)) for v in across]; let noses = [nose_at(l) + 46 * (noise(l / 310 + 60, .06 * t + 9, 502) - .5) + 40 * smooth(1500, 500, abs(l)) * (noise(l / 120 + 160, .10 * t + 9, 503) - .5) for l in ways]          // torn, no blade
+  for m in 0..plates { for i in 0..rows { let s = i / (rows - 1.0); let v = (m + min(s, .995)) / plates
+    let a = 180° * s; let out = 92 * pow(max(sin(20° + 150° * s), 0), .7)                          // a round brow, drawn in below
+    for l, k in ways {
+      let wave_ = 24 * (noise(l / 800 + 40, .8 * m + .05 * t + 9, 528) - .5); let swell = 62 * (domes(l / 330 + 60, 1.3 * (m + s) + 60 - turn_, 523) - .6)
+      let torn = m == plates - 1 ? smooth(.35, 1, s) * (62 * noise(l / 210 + 90, .13 * t + 9, 526) + 40 * noise(l / 100 + 240, .22 * t + 9, 527) - 34) : 0
+      points += [storm_place(l, noses[k] + back[m] - out - swell, mix(above[m], below[m], .5 - .5 * cos(a)) + wave_ - torn)]; marks += [(l, v, .12 * back[m] - out - swell)] } } }
+  mesh(many, points, Shelf(id: 1), marks)
+  let from = points.count - many - 1; points = points[from..from + many + 1]; marks = marks[from..from + many + 1]          // the under side hangs on the lowest lip
+  // its under side, back into the lid
+  for i in 0..6 { let q = (i + 1) / 6.0; for l, k in ways {
+    points += [storm_place(l, noses[k] + 60 + 460 * q, mix(356, 610, pow(q, 1.4)) - 56 * noise(l / 330 + 90, .10 * t + 9 + 2 * q, 526) - 30 * noise(l / 120 + 90, .16 * t + 9 + 5 * q, 530))]; marks += [(l, .999, 60 + 460 * q)] } }
+  mesh(many, points, Belly_(id: 1), marks)
+}
+thing shreds() {
+  // shreds that hang from its lowest edge, are drawn in and torn off
+  for i in 0..120 { let l = 3600 * (rnd(i, 1, 529) - .5); let life = 7 + 4 * rnd(i, 2, 529); let u = t / life + rnd(i, 3, 529); let k = u - floor(u); let c = storm_place(l + 25 * k, nose_at(l) + 10 + 95 * k, 344 - 40 * sin(180° * k) * (.4 + rnd(i, 4, 529))); let w = 46 * sin(180° * k) * (.5 + rnd(i, 5, 529)); if !seen(c, 100) { continue }
+    for j in 0..16 { let a = rnd(i, j, 530) - .5; let q = c + (w * a * 1.8, 26 * (rnd(i, j + 20, 530) - .6) - 14 * abs(a), 46 * (rnd(i, j + 40, 530) - .5)); let half = (w * (.22 + .3 * rnd(i, j + 60, 530)), 5 * a - 2, 0)
+      line(q - half, q + half, (1.6 + 3.2 * rnd(i, j + 80, 530)) * sin(180° * k), j % 3 == 0 ? rgb(.36, .425, .50) : j % 3 == 1 ? rgb(.25, .30, .41) : rgb(.20, .24, .36), Pen(min: .7, taper: true, fade: .35)) } }
+}
+let shelf_across = [k / 52.0 - 1 for k in 0..105]
+
+// ---- rags of cloud under the lid: torn off, quick, low
+thing rags() {
+  if t < 106 || t > lid_gone { return }
+  for i in 0..34 { let long = 3300.0; let run = 21 + 10 * rnd(i, 1, 533); let u = (rnd(i, 2, 533) * long + run * (t - 120) + 90000 + cam.o.z); let n = int(floor(u / long)); let z = cam.o.z + 2700 - u % long
+    let ahead_ = z - cam.o.z; if ahead_ < 60 { continue }
+    let c = (cam.o.x + 1700 * (rnd(i, n, 534) - .5) + .42 * (1700 - ahead_) + 30 * wander(.2 * t + i, 534), 215 + 230 * rnd(i, n, 533), z)
+    let there = smooth(2650, 1700, ahead_) * smooth(60, 65 + 200, behind(c.x, c.z)) ; if there < .04 { continue }
+    let r = 80 + 130 * rnd(i, 5, 533); if !seen(c, 1.8 * r) { continue }
+    // a torn shred: a dark body drawn out in the wind, thin threads round it that trail behind and hang down; it rolls slowly
+    for k in 0..96 { let turn_ = 360° * rnd(k, i, 537) + 9 / r * t * (.6 + .8 * rnd(k, i, 538)); let out = pow(rnd(k, i, 539), .8); let lag = (rnd(k, i, 540) - .5) * (1 + out)
+      let p = c + (1.0 * r * out * cos(turn_) - .55 * r * lag, .30 * r * out * sin(turn_) + .09 * r * wander(.4 * t + k, 535) - .20 * r * out * max(lag, 0), .5 * r * (rnd(k, i, 536) - .5) + 1.2 * r * lag)
+      let w = r * mix(.11, .030, out) * (.7 + .6 * rnd(k, i, 531)); let half = (r * (.30 + .30 * rnd(k, i, 532)), r * (.05 * sin(turn_) - .05 * lag), -.35 * r * (.3 + .3 * rnd(k, i, 532)))
+      let l = .55 * out * sin(turn_) + .35 * (rnd(k, i, 530) - .5); let tone = l > .30 ? mix(lid_tones[0], lid_tones[1], .5) : l > -.02 ? lid_tones[2] : lid_tones[3]
+      line(p - half, p + half, w, tone, Pen(min: .8, taper: true, fade: 1 - there * (.80 - .45 * out))) } }
+}
+
+// ---- rain. Far: it is painted into what stands behind it, sheet behind sheet (film.onda, light), so the land goes in steps. Near: drops
+let rain_behind = 240.0                            // so far behind the nose comes the wall of rain: 8 s
+let rain_thick = smooth(144, 149, t) * smooth(178, 172, t)
+fn rain_tone(e: float) -> colour = mix(rgb(.47, .54, .58), rgb(.30, .355, .45), smooth(.0, .42, e))
+fn rain_over(c: colour, p: vec3, luck: float) -> colour {
+  if t < 106 || t > 183 { return c }
+  let d = p - cam.o; let far = max(hypot(d.x, d.z), 1); if far < 110 { return c }
+  let e = d.y / far; let a = atan2(d.x, d.z) + .5 * e          // slanting, as the drops do
+  var left = 1.0
+  if t < 153 && p.y < 800 && -.40 * (p.x + 40) + .917 * (p.z - 1060) > nose + rain_behind - 120 {                        // the wall itself: its drops fall at 8 m/s, as far away as it is
+    let in_ = behind(p.x, p.z) - rain_behind; if in_ > -70 { let fallen = (p.y + 8 * t) / 70 * 1.0; let s = noise(a * 150 + 400, fallen, 541); let veil = noise(a * 26 + 90, .3 * fallen, 545)
+      left *= 1 - smooth(-60, 300, in_ + 200 * (noise(a * 9 + 40, .05 * t, 542) - .5)) * smooth(153, 146, t) * clamp(.66 + .26 * (s - .5) + .30 * (veil - .5) + .06 * luck, 0, .92) } }
+  if rain_thick > 0 { for i in 0..3 { let at_ = [130.0, 330, 780][i]; if far < at_ { break }
+      let sheet = noise(a * [3.2, 5, 8][i] + 60 - t * [.55, .34, .20][i], .25 * t + 7 * i, 543)               // where it is thick; goes across with the wind
+      let s = noise(a * [46.0, 100, 190][i] + 500, e * [3.0, 6, 9][i] + [.185, .145, .092][i] * t, 544 + i)          // 8 m/s down
+      left *= 1 - rain_thick * smooth(at_, 1.5 * at_, far) * clamp([.22, .32, .40][i] * smooth(.18, .80, sheet) + .20 * (s - .5) + .05, 0, .6) } }
+  return mix(c, rain_tone(e), 1 - left)
+}
+// the wall of rain under the storm, seen from outside with the sun on it: solid; at its ends it is the sky
+fn far_rain_colour() -> colour {
+  let n = .6 * noise(spot.local.x / 90 + 40, (spot.local.y + 8 * t) / 900 + 40, 541) + .4 * noise(spot.local.x / 21 + 40, (spot.local.y + 8 * t) / 330 + 40, 542) + .12 * spot.luck; let high = smooth(420, 860, spot.p.y)
+  let c = mix(n > .60 ? rgb(.86, .68, .54) : n > .44 ? rgb(.66, .54, .54) : rgb(.52, .45, .54), gold_tone(-.3), .92 * high)
+  let side = spot.local.z + .5 * (n - .5); return side < .95 ? mix(heaven_at(spot.p - cam.o, spot.luck), c, smooth(.05, .95, side)) : c
+}
+material FarRain 208 { ink = foam; haze = .55; traits = [.local, .lifts, .noedge, .nocrease]; nib = 5; length = 22; gap = 0
+  flow = Course(s: spot.local.y + 8 * t, t: spot.local.x + .28 * spot.local.y); paint = far_rain_colour() }
+// drops in a box round the lens, fixed in the world: they fall and drive past, long strokes; and grey sheets of them that sweep by
+fn rain_wind(s: float) -> vec3 { let w = mix(gale * (24 * storm(s)), keys(s, wind_from), smooth(150, 158, s)); return (w.x, -8, mix(w.z, -9, .2)) }          // the blows at the mill (breaking.onda), then the valley's
+let drop_way = rain_wind(t)
+let drops_gone = { var sum = (0, 0, 0); let n = 110; if t > 134 && t < 202 { let d = (t - 134) / n; for i in 0..n { sum += rain_wind(134 + d * (i + .5)) * d } } return sum }
+fn wrap(x, middle_, size: float) -> float = middle_ + ((x - middle_) / size - floor((x - middle_) / size) - .5) * size
+thing drops() {
+  let much = clamp(rain_now / 80, 0, 1.1); if much <= .01 { return }
+  let gust = .72 + .5 * noise(t * .9, 3, 552); let warm = smooth(181, 186, t); let v = norm(drop_way); let sheets = smooth(8, 50, rain_now)
+  for i in 0..int(1250 * much) { let big = i % 9 == 0; let box_ = i % 3 == 0 ? (26.0, 18.0, 30.0) : i % 3 == 1 ? (62.0, 36.0, 70.0) : (150.0, 80.0, 150.0); let m = cam.o + ahead_of * (.42 * box_.z)
+    let quick = .86 + .28 * rnd(i, 1, 553); let p = (wrap(box_.x * rnd(i, 2, 553) + drops_gone.x * quick, m.x, box_.x), wrap(box_.y * rnd(i, 3, 553) + drops_gone.y * quick, m.y, box_.y), wrap(box_.z * rnd(i, 4, 553) + drops_gone.z * quick, m.z, box_.z))
+    let q = to_camera(p); if q.z < 2.2 || !seen(p, 2) { continue }
+    let edge = min(min(1 - 2 * abs(p.x - m.x) / box_.x, 1 - 2 * abs(p.y - m.y) / box_.y), 1 - 2 * abs(p.z - m.z) / box_.z); let a = smooth(0, .18, edge) * smooth(2.2, 5, q.z) * gust * mix(.62, .40, smooth(20, 120, q.z)); if a < .05 { continue }
+    let long = (.55 + .035 * q.z) * (big ? 1.5 : 1); let c = warm > .01 ? mix(mix(foam.half, sky[1], .4), rgb(1, .88, .56), warm) : i % 4 == 0 ? foam.lit : mix(foam.half, sky[1], .35)
+    line(p, p + v * long, .012 + .0011 * q.z, c, Pen(min: big ? 1.3 : .9, fade: 1 - a, taper: true)) }
+  if sheets > .05 { for s in 0..10 { let u = t * (.16 + .04 * rnd(s, 1, 554)) + rnd(s, 2, 554); let n = int(floor(u)); let k = u - n; let far = mix(170, 34, k); let side = (rnd(s, n, 555) - .5) * 1.3 * far + 26 * (k - .5); let a = .26 * sheets * sin(180° * k)
+    for j in 0..70 { let c = cam.o + cam.ahead * far + cam.right * (side + 44 * (rnd(j, s, 556) + rnd(j, s + 60, 556) - 1)) + (0, (rnd(j, s + 20, 556) - .35) * .6 * far, 0); let long = (.07 + .08 * rnd(j, s + 80, 556)) * far; line(c, c + v * long, .0032 * far * (.6 + rnd(j, s + 40, 556)), mix(sky[1], foam.half, .5), Pen(min: .5, fade: 1 - a, taper: true)) } } }
+}
+// where drops strike water and ground near us: small crowns; for some seconds hail that leaps
+thing strikes_down() {
+  if rain_now > 12 { for i in 0..int(3.6 * min(rain_now, 80)) { let u = t * (3.4 + 1.2 * rnd(i, 1, 561)) + rnd(i, 2, 561) + 9; let n = int(floor(u)); let k = u - n; let far = 5 + 48 * pow(rnd(i, n, 562), 1.4); let side = (rnd(i, n, 563) - .5) * 1.3 * far
+    let x = cam.o.x + ahead_of.x * far + cam.right.x * side; let z = cam.o.z + ahead_of.z * far + cam.right.z * side; let y = max(height(x, z), water_at(x, z)); let p = (x, y + .02, z); if !seen(p, .3) { continue }
+    let a = .75 * (1 - k); for q in [-1, 0, 1] { line(p, p + (cam.right * (.09 * q) + (0, .16 - .05 * abs(q), 0)) * (.5 + k), .014, foam.lit, Pen(min: .8, fade: 1 - a, taper: true)) } } }
+  let hail = smooth(146, 147, t) * smooth(151.5, 150, t)          // with the first heavy rain; 14 m/s down, stones of 2 cm
+  if hail > 0 { for i in 0..int(230 * hail) { let u = t * .85 + rnd(i, 1, 564) + 9; let n = int(floor(u)); let s = (u - n) / .85; let far = 5 + 30 * pow(rnd(i, n, 565), 1.3); let side = (rnd(i, n, 566) - .5) * 1.3 * far
+    let x = cam.o.x + ahead_of.x * far + cam.right.x * side; let z = cam.o.z + ahead_of.z * far + cam.right.z * side; let y = max(height(x, z), water_at(x, z)); let fall_ = .62
+    let come = (.8 * drop_way.x, -14, .8 * drop_way.z); let p = s < fall_ ? (x, y, z) - come * (fall_ - s) : (x + (rnd(i, n, 567) - .5) * 1.4 * (s - fall_), y + max(3.1 * (s - fall_) - 4.9 * (s - fall_) * (s - fall_), .02), z - 1.6 * (s - fall_)); if !seen(p, .2) { continue }
+    let way_ = s < fall_ ? come * .016 : (0, .03, .01); line(p, p + way_, .012, foam.lit, Pen(min: s < fall_ ? .7 : 1.1, taper: s < fall_, fade: s < fall_ ? .55 : .15)) } }
+}
+
+// ---- the gust before it: dust, chaff and leaves that come over the ridge and run down it with the gust. From z 1600 on the line of breaking.onda goes on
+thing ridge_dust() {
+  if t < 108 || t > 122 { return }
+  let z0 = 1100 - (t - gust_at_mill) * gust_speed; let on = smooth(108, 111, t) * smooth(122, 118, t)
+  for i in 0..1500 { let x = 1000 * (rnd(i, 1, 571) - .5) * 1.5; let k = rnd(i, 2, 571); let z = z0 + 150 * k * k + 30 * sin(x / 90) + 60 * (noise(x / 60 + 40, 1, 572) - .5); if z > 1840 { continue }
+    let puff_ = noise(x / 46 + 40, .8 * t + .01 * z, 573); let long = 16 + 34 * rnd(i, 7, 571) * puff_; let high = (.5 + 9 * rnd(i, 3, 571) * puff_ * puff_) * smooth(0, .2, k); let p = (x, height(x, z) + high, z); if !seen(p, 30) { continue }
+    // it lies on the slope and runs down it in low rolls, so it is never seen against the sky; soft and broad, a cloth of dust, no dabs
+    let ex = x + .95 * long; let ez = z - .22 * long; let e = (ex, height(ex, ez) + high * .8, ez); let tone = rnd(i, 4, 571) + .3 * (puff_ - .5); let near_ = smooth(1850, 1700, z)
+    line(p, e, (2.2 + 5.5 * rnd(i, 8, 571)) * (1 - .4 * k), tone > .66 ? mix(crop.half, foam.half, .55) : tone > .3 ? mix(crop.half, sky[2], .62) : mix(earth.half, sky[2], .6), Pen(min: .8, taper: true, fade: 1 - on * near_ * (.10 - .06 * k) * (.4 + 1.1 * puff_))) }
+}
+
+// ---- the tower: a mountain above the mountain. Its foot is behind the ridge. Its heads are born below, climb over each other,
+// and go into the ice, which spreads from its top against us over half the sky
+let great = t >= 106                               // the grown one; before it, seen from 1:28 to 1:41, a young one
+let tower_foot = great ? (2900, 380, 14200) : (-1560, 380, 6300)
+let tower_size = great ? 2.5 : 1.0                 // all that is measured in metres below, against the first drawing
+let tower_clock = great ? 106 + (t - 106) / 16 : 90 + (t - 90) / 2.5          // so its heads rise and roll at 10 to 20 m/s
+let tower_high = great ? 9600 + 8 * (t - 106) : 560.0
+let tower_grown = great ? 1.08 : clamp(tower_high / 3400, 0, 1.1)
+let tower_light = norm((-.90, .42, -.30))          // the sun stands left of it
+let tower_dull = great ? .30 : 0.0                 // its own ice takes some of the sun
+let anvil_grown = 1.0
+// ---- cloud that wells up: cells that rise out of the inside, on each of them heads that roll from its crown over its side and are
+// swallowed again, on these the small domes of the paint. Solid, light and creases reckoned at the corners
+fn cloud_tone(l: float, dull: float) -> colour {
+  let i = l > .50 ? 0 : l > .27 ? 1 : l > .05 ? 2 : l > -.18 ? 3 : l > -.42 ? 4 : 5
+  let c = [rgb(1, .97, .86), rgb(.95, .88, .80), rgb(.76, .73, .82), rgb(.58, .57, .75), rgb(.43, .44, .65), rgb(.32, .34, .55)][i]
+  return mix(c, [rgb(.90, .90, .77), rgb(.72, .76, .71), rgb(.53, .58, .63), rgb(.38, .43, .53), rgb(.27, .31, .43), rgb(.19, .225, .34)][i], dull)
+}
+fn gold_tone(l: float) -> colour = [rgb(1, .94, .80), rgb(.98, .83, .70), rgb(.83, .69, .71), rgb(.64, .55, .69), rgb(.48, .43, .61), rgb(.36, .34, .53)][l > .50 ? 0 : l > .27 ? 1 : l > .05 ? 2 : l > -.18 ? 3 : l > -.42 ? 4 : 5]
+fn swell_light(rough: float) -> float {                        // local: a map of the head that streams with it, and the light
+  let a = spot.local.x; let b = spot.local.y; let one = domes(a * 2.1 + 60, b * 2.1 + 60, 586); let on = domes(a * 2.1 + 60.20, b * 2.1 + 59.84, 586)
+  return spot.local.z + rough * (2 * (one - on) + (one - .62)) + .07 * spot.luck
+}
+material Heads 210 { ink = foam; haze = .5; traits = [.local, .lifts, .noedge, .nocrease]; nib = 7; length = 5; gap = 0
+  paint = cloud_tone(swell_light(.42), .88 * tower_dull * mix(1, .62, smooth(900, 3000, spot.p.y / tower_size))) }
+material GoldHeads 211 { ink = foam; haze = .42; traits = [.local, .lifts, .noedge, .nocrease]; nib = 7; length = 5; gap = 0; paint = gold_head() }
+fn gold_head() -> colour {
+  let l = swell_light(.27); let lit_ = flash_turn > 11 && flash_turn < 15 && flash_now > .02 ? flash_now * smooth(1700, 500, len(spot.p - flash_at)) : 0
+  return lit_ > .02 ? mix(gold_tone(l + .5 * lit_), rgb(.90, .86, 1), .6 * lit_) : gold_tone(l)
+}
+struct Kind { gold: bool; light: vec3 }
+thing swelling(k: Kind, c: vec3, r: float, up: vec3, around, down, key: int, age: float, parent: vec4, shade: float) {
+  let side = norm(cross(up, (.31, .12, 1))); let fwd = cross(side, up); let wide = exp(-.10 * age); var ps: [vec3] = []; var ms: [vec3] = []
+  for n in 0..=down { let a = 112° * n / down; let q = 2 * sin(a / 2) * (.45 + .55 * wide)
+    for m in 0..=around { let b = 360° * (m % around) / around; let flat = side * cos(b) + fwd * sin(b); let d = up * cos(a) + flat * sin(a); let e = 360° * m / around
+      let p = c + d * (r * (.88 + .22 * noise(2 * q * cos(b) + 20 + key % 37, 2 * q * sin(b) + 20, 588)))
+      let deep = parent.w > 0 ? smooth(1.17, .97, len(p - (parent.x, parent.y, parent.z)) / parent.w) : .35 * smooth(60°, 112°, a)          // the crease where it comes out of the larger one
+      let large = parent.w > 0 ? dot(norm(p - (parent.x, parent.y, parent.z)), k.light) : dot(d, k.light)                       // the light of the larger one runs on over it
+      ps += [p]; ms += [(1.35 * q * cos(e) + 7 + key % 19, 1.35 * q * sin(e) + 7, .08 + .24 * dot(d, k.light) + .34 * large + shade - .40 * deep)] } }
+  if k.gold { mesh(around, ps, GoldHeads(id: key & 1023), ms) } else { mesh(around, ps, Heads(id: key & 1023), ms) }
+}
+// one cell: out is where it looks to; kids heads on it, a round of theirs lasts so many seconds
+thing cell(k: Kind, c: vec3, r: float, out: vec3, key: int, age, round_: float, kids: int, fine: int, shade: float) {
+  let to_eye = norm(cam.o - c); if dot(out, to_eye) < -.55 { return } let up = norm(out * .7 + (0, .75, 0) + to_eye * .55); swelling(k, c, r, up, 15 + 3 * fine, 7 + fine, key, age, (0, 0, 0, 0), shade - .10)
+  let side = norm(cross(up, (.31, .12, 1))); let fwd = cross(side, up)
+  for m in 0..kids { let turn_ = age / round_ + (m + .7 * rnd(key, m, 589)) / kids + 3; let n = int(floor(turn_)); let u = turn_ - n
+    let b = 137.5° * (m + 5 * n) + 60° * rnd(key + m, n, 590); let a = 12° + 100° * pow(u, .85); let s = r * (.44 + .24 * rnd(key + m, n, 592)) * smooth(-.05, .24, u) * smooth(1.0, .80, u); if s < .06 * r { continue }
+    let d = up * cos(a) + (side * cos(b) + fwd * sin(b)) * sin(a); if dot(d, to_eye) < .02 { continue }
+    let p = c + d * (r * (.72 - .20 * smooth(.75, 1, u))); swelling(k, p, s, norm(d + (0, .25, 0) + to_eye * .25), 12 + 2 * fine, 6, key * 7 + m * 31 + n, 4 * u, (c.x, c.y, c.z, r), shade) }
+}
+fn tower_wide(h: float) -> float = mix(1900, 1080, smooth(0, .55, h)) + 900 * pow(smooth(.70, 1.05, h), 1.4)
+thing tower() {
+  if t < 76 || t > 150 || great && deck_over(tower_foot.x, tower_foot.z) > .9 { return }          // from about 2:12 on the deck hides it
+  let foot_ = tower_foot
+  let g = tower_grown; let thick = (.34 + .66 * g) * tower_size; let to_us = atan2(cam.o.x - foot_.x, cam.o.z - foot_.z); let k_ = Kind(false, tower_light)
+  // what stands behind the cells, in the tone of the creases: the trunk and two shoulders
+  for s in 0..3 { let off = [0.0, 1450, -1250][s]; let tall = [.80, .36, .52][s]; let o = foot_ + (off * cos(to_us), 0, -off * sin(to_us)) * thick; var points: [vec3] = []; var marks: [vec3] = []
+    for i in 0..=10 { let h = i / 10.0; for k in 0..=28 { let a = 360° * (k % 28) / 28; let r = (s == 0 ? .74 * tower_wide(h) : 560 * (1 - .5 * h * h)) * thick * sqrt(max(1 - pow(h, 5), .01)) * (1 + .3 * (noise(2 * cos(a) + 9, 2 * sin(a) + 3 * h + 39 - .1 * tower_clock, 581) - .5)); points += [o + (r * sin(a) + 260 * h * h * tower_size, tower_high * tall * h, r * cos(a))]; marks += [(a * 3, h * 7 - .06 * tower_clock + 9, -.34 - .3 * (1 - h) + .3 * dot((sin(a), 0, cos(a)), tower_light))] } }
+    mesh(28, points, Heads(id: 1 + s), marks) }
+  for i in 0..56 { let crown = i < 8; let s = crown ? 0 : i % 5 == 0 ? 1 : i % 5 == 1 ? 2 : 0; let life = crown ? 9 + 3 * rnd(i, 1, 582) : 13 + 6 * rnd(i, 1, 582); let u = tower_clock / life + (crown ? i / 8.0 : rnd(i, 2, 582)) + 5; let n = int(floor(u)); let k = u - n
+    let tall = [1.0, .46, .64][s]; let h = crown ? mix(.70, 1.02, pow(k, .8)) - .24 * smooth(.70, 1, k) : (.03 + .80 * ((i * .618 + .1 * rnd(i, n, 583)) % 1)) + .22 * k
+    let a = to_us + (crown ? 210° : 205°) * (rnd(i, n, 583) - .5) + .15 * k; let wide = (s == 0 ? tower_wide(h) : 620 * (1 - .5 * h * h)) * thick; let off = [0.0, 1450, -1250][s] * thick
+    let out = crown ? mix(.10, .60, k) - .48 * smooth(.70, 1, k) : mix(.40, .90, smooth(0, .45, k)) - .45 * smooth(.80, 1, k)
+    let r = (s == 0 ? 370 + 380 * pow(rnd(i, n, 584), 1.5) : 230 + 170 * rnd(i, n, 584)) * (crown ? 1.05 : 1) * thick * mix(.55, 1, smooth(0, .4, k)) * smooth(1.0, .78, k); if r < 24 { continue }
+    let c = foot_ + (off * cos(to_us) + 260 * h * h * tower_size, tower_high * tall * h, -off * sin(to_us)) + (sin(a), 0, cos(a)) * (wide * out)
+    if !seen(c, 1.5 * r) || great && under_deck(c, 1.5 * r, 1.4 * r) { continue }          // whole behind the shelf
+    cell(k_, c, r, (sin(a), 0, cos(a)), 100 + i * 8 + (n & 7), k * life, 6.5, great ? 6 : 3, great ? 1 : 0, .40 * dot((sin(a), 0, cos(a)), tower_light) + .06 - .75 * smooth(1700, 300, (c.y - foot_.y) / tower_size) * tower_dull - .20 * smooth(900, 0, (c.y - foot_.y) / tower_size) + .10 * smooth(.6, 1, h)) }
+}
+
+fn pouches(x, z: float) -> float = domes(x / 400 + 60, z / 400 + 60, 591, 1.5° * t)
+fn anvil_colour() -> colour {                      // the ice: smooth, drawn out in streaks from the tower; at its rim it is the sky. Pouches under it near the tower, lit from below
+  let x = spot.local.x; let z = spot.local.y; let r = max(hypot(x, z), 1); let u = spot.local.z
+  let streak = .6 * noise(15 * x / r + 40, 15 * z / r + 40 + r / 5200, 593) + .4 * noise(46 * x / r + 90, 46 * z / r + 90 + r / 2600, 594)
+  let thin_ = smooth(.42, .94, u + .62 * (streak - .5) + .05 * spot.luck); if thin_ > .97 { return heaven_at(spot.p - cam.o, spot.luck) }
+  let bag = smooth(3300, 1900, r + 900 * (streak - .5)) * smooth(.25, .8, anvil_grown); let h = bag > 0 ? pouches(x, z) : 0
+  let l = mix(.16 + .85 * (streak - .5) - .16 * smooth(5200, 1500, r), .00 + 1.5 * (h - .62), bag) - .30 * smooth(3400, 700, r) - .25 * tower_dull * smooth(5600, 2600, r) + .08 * spot.luck
+  let i = l > .40 ? 0 : l > .16 ? 1 : l > -.08 ? 2 : l > -.34 ? 3 : 4
+  var c = [rgb(.95, .90, .78), rgb(.82, .79, .76), rgb(.68, .67, .73), rgb(.54, .54, .67), rgb(.43, .43, .59)][i]
+  c = mix(c, [rgb(.76, .79, .66), rgb(.63, .68, .62), rgb(.50, .56, .58), rgb(.39, .45, .52), rgb(.30, .35, .46)][i], tower_dull)
+  return thin_ > .01 ? mix(c, heaven_at(spot.p - cam.o, spot.luck), thin_) : c
+}
+material Anvil 209 { ink = foam; haze = .8; traits = [.local, .lifts, .noedge, .nocrease]; nib = 11; length = 9; gap = 0
+  flow = Course(s: 1.0 * hypot(spot.local.x, spot.local.y), t: 2600 * atan2(spot.local.x, spot.local.y)); paint = anvil_colour() }
+thing anvil() {
+  if !great || t > 152 { return }
+  let c = tower_foot + (260 * tower_size, tower_high + 60, 0); var points: [vec3] = []; var marks: [vec3] = []
+  for i in 0..=34 { let u = pow(i / 34.0, 1.25); for k in 0..=96 { let a = 360° * (k % 96) / 96
+      let against = 1 + .75 * max(-cos(a), 0); let far = u * against * mix(300, 8600, anvil_grown); let x = far * sin(a); let z = far * cos(a)
+      let bag = smooth(3300, 1900, far) * smooth(500, 1100, far) * smooth(.25, .8, anvil_grown)
+      points += [c + (x, 420 * pow(u, 1.3) - 190 * pouches(x, z) * bag, z) * tower_size]; marks += [(x, z, u)] } }
+  mesh(96, points, Anvil(id: 1), marks)
+}
+
+// ---- the storm from behind, in the sun: heads that boil, on a flat dark base, with rain under it (3:05 to 3:30)
+fn wall_high(yaw: float) -> float = keys(yaw, [(88, 300), (100, 1050), (118, 1750), (138, 2500), (158, 2750), (180, 2650), (203, 2200), (224, 1550), (242, 900), (252, 300)]) * (.72 + .28 * noise(yaw / 9 + 20, .02 * t + 4, 594))
+thing storm_wall() {
+  if t < 183 || t > 214 { return }
+  let away = 27 * (t - 192); let k_ = Kind(true, norm((.52, .50, .69))); let mid_ = (0, 860, 1960)
+  // the inside, in the tone of the creases
+  var back: [vec3] = []; var tone: [vec3] = []
+  for i in 0..=5 { for k in 0..=70 { let yaw = 88 + 164.0 * k / 70; let a = yaw * 1°; let h = i / 5.0; let far = 2800 + away + 430 * h; back += [mid_ + (far * sin(a), .86 * h * wall_high(yaw), far * cos(a))]; tone += [(yaw / 4, 6 * h + 9, -.30 - .35 * (1 - h))] } }
+  mesh(70, back, GoldHeads(id: 1), tone)
+  // cells in four storeys, the higher the farther back; between them groups of small ones
+  for i in 0..132 { let storey = i % 4; let life = 26 + 10 * rnd(i, 1, 595); let u = t / (5 * life) + rnd(i, 2, 595) + 3; let n = int(floor(u)); let k = u - n; let yaw = 92 + 156 * ((i * .618034 + .05 * rnd(i, n, 596)) % 1); let a = yaw * 1°
+    let high = wall_high(yaw); let h = clamp([.07, .34, .62, .88][storey] + .12 * (rnd(i, n, 597) - .5), .05, .95) + .12 * k; let small = i % 3 == 2
+    let r = (small ? 170 + 90 * rnd(i, n, 598) : 300 + 230 * rnd(i, n, 598)) * smooth(0, .22, k) * smooth(1, .80, k) * mix(.55, 1, smooth(500, 1900, high)); if r < 30 { continue }
+    let far = 2640 + away + 420 * h - (small ? 190 : 50) * smooth(0, .3, k); let c = mid_ + (far * sin(a), max(h * high, .42 * r), far * cos(a)); if !seen(c, 1.5 * r) { continue }
+    cell(k_, c, r, (-sin(a), 0, -cos(a)), 700 + i * 8 + (n & 7), k * life, 11, small ? 4 : 7, 1, .10 * (h - .4) + .55 * (noise(yaw / 13 + 20, 2.2 * h + 20 + .02 * t, 609) - .5) - .60 * smooth(620, 60, c.y - 860)) }
+  // its under side: scud that hangs from it, is drawn out, tears off
+  for i in 0..230 { let life = 7 + 5 * rnd(i, 1, 599); let u = t / life + rnd(i, 2, 599) + 9; let n = int(floor(u)); let k = u - n; let yaw = 94 + 152 * rnd(i, n, 600); let a = yaw * 1°; let far = 2380 + away - 160 * rnd(i, n, 601); let round_ = (cos(a), 0, -sin(a))
+    let c = mid_ + (far * sin(a), 20 - 230 * rnd(i, n, 602) * rnd(i, n, 603) - 40 * k + 60 * rnd(i, n, 609), far * cos(a)); if !seen(c, 260) { continue } let w = (90 + 170 * rnd(i, n, 604)) * smooth(0, .25, k) * smooth(1, .5, k)
+    for j in 0..4 { let q = c + round_ * (w * .5 * (j - 1.5) + 60 * k) + (0, 26 * (rnd(i, j, 605) - .5), 0); line(q - round_ * (.42 * w), q + round_ * (.42 * w) + (0, -34 * rnd(i, j, 606), 0), .26 * w, gold_tone([-.1, -.3, -.6, -.3][j]), Pen(min: .8, taper: true, fade: 1 - .85 * sin(180° * k))) } }
+  // rain between base and land, the sun on it: solid enough to carry the bow
+  var points: [vec3] = []; var marks: [vec3] = []
+  for i in 0..=8 { for k in 0..=60 { let a = 92° + 158° * k / 60; let far = 2520 + away + 60 * sin(5 * a + .1 * t); let y = i / 8.0 * (790 + 170 * noise(k * .9 + 40, .05 * t + 9, 607) + 90 * (rnd(k, 1, 608) - .5)); points += [(far * sin(a) + .10 * y, y - 20, 1960 + far * cos(a))]; marks += [(far * a, y, min(min(k, 60 - k) / 6.0, 1))] } }
+  mesh(60, points, FarRain(id: 20), marks)
+}
+// ---- after it: the wet land steams in the sun
+thing steam() {                                    // it lies in the canals and creeps along them, a hand to a man high; nothing on fields and roofs
+  if t < 183 || t > 214 { return }
+  let on = smooth(183, 187, t) * smooth(214, 206, t)
+  for i in 0..150 { let w = canal_ways[i % 3]; let u = t / 11 + rnd(i, 1, 581); let n = int(floor(u)); let k = u - n; let q = rnd(i, n, 582) * (w.count - 2) + .8 * k; let a = int(q); let m = mix(w[a], w[a + 1], q - a); let d = norm((w[a + 1].x - w[a].x, 0, w[a + 1].y - w[a].y))
+    let c = (m.x - d.z * 5 * (rnd(i, n, 583) - .5), canal_y[i % 3] + .5 + 1.6 * rnd(i, n, 584) * (.4 + k), m.y + d.x * 5 * (rnd(i, n, 583) - .5)); if len(c - cam.o) < 40 || !seen(c, 9) { continue }
+    let half = d * (3 + 5 * rnd(i, n, 585)); line(c - half, c + half + (0, .3 * sin(t + i), 0), .30 + .55 * rnd(i, n, 586), mix(foam.lit, sun_colour, .35), Pen(min: .6, taper: true, fade: 1 - .40 * on * sin(180° * k))) }
+}
+thing storm_far() { tower(); anvil(); storm_wall(); lid(); shelf() }
+thing storm_near() { rags(); ridge_dust(); steam(); drops(); strikes_down(); bolts() }
+
+
+// ---- the land before the front: the shelf's own shadow runs over the fields with it, at its speed. Before it all lies in the sun
+let shade_on = smooth(142, 135, t)
+fn storm_shade(c: colour, p: vec3, luck: float) -> colour {
+  if t < 106 || shade_on <= 0 || p.y > 330 || p.z > 2100 || p.z < 700 { return c }
+  if -.40 * (p.x - 335) + .917 * (p.z - 1035) < nose - 160 { return c }          // far before it, without asking more
+  let edge = behind(p.x - 375, p.z + 25) + 150 * (noise(p.x / 170 + 40, p.z / 150 + 40, 651) - .5) + 26 * luck; if edge < 0 { return c }
+  let deep = edge > 45 ? 1.0 : .55; let grey = .3 * c.r + .5 * c.g + .2 * c.b
+  return mix(c, mix(rgb(grey, grey, grey), c, .55) * .56 + rgb(.03, .07, .13), .85 * deep * shade_on)
+}
+
+
+// how wet the rock is, 0 to 1 (flood.onda asks it)
+let rock_wet = smooth(140, 150, t) * smooth(185, 181, t)

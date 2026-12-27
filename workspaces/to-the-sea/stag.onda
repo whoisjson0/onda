@@ -1,0 +1,177 @@
+// stag.onda: one stag at the brook, 0:49 to 0:55. It drinks, hears us, looks, gathers itself, leaps over the water and is gone
+// between the trunks. Measured on photographs of red deer: 1.25 m at the withers, chest .59 deep, skull .43 long.
+// Drawn as lofts: rings along spine and legs. All is reckoned in its own plane: s along its way, y up; then set into the world.
+
+// ---- a skin over rings. A ring: its middle, which way is its side and its up, half its width, half its height above and below
+struct Ring_c { c, side, up: vec3; wide, high, low: float; along: float }
+thing loft(rings: [Ring_c], n: int, kind: float, part: Part) {
+  var ps: [vec3] = []; var ms: [vec3] = []
+  for r in rings { for j in 0..=n { let a = 360° * j / n - 90°; let y = sin(a); let x = cos(a); ps += [r.c + r.side * (r.wide * x) + r.up * ((y > 0 ? r.high : r.low) * y)]; ms += [((j / float(n) - .5) * 5.2 * max(r.wide, .03), r.along, 10 * kind)] } }
+  mesh(n, ps, part, ms)
+}
+
+// ---- when and where. Everything after stag_goes counts from there
+let stag_goes = 52.7; let stag_hears = 51.6
+let stag_z = 307.0; let stag_x = river_x(stag_z) + 5.9; let stag_size = 1.55          // larger than life, as the leaf and the eagle are
+let first_yaw = 304.0                               // to the left across the water and away from us
+struct Way_ { p: vec3; yaw: float }
+let stag_path: [Way_] = {                          // every 10 cm of its way, a little before the start on
+  var all: [Way_] = []; var p = (stag_x, 0, stag_z) - (sin(first_yaw * 1°), 0, cos(first_yaw * 1°)) * 2
+  for i in 0..400 { let s = i * .1 - 2; let yaw = first_yaw + 20 * smooth(4.5, 9, s) - 44 * smooth(10, 19, s); all += [Way_(p, yaw)]; p += (sin(yaw * 1°), 0, cos(yaw * 1°)) * .1 }
+  return all
+}
+fn way_of(s: float) -> Way_ { let u = clamp((s + 2) * 10, 0, 398.9); let i = int(u); let a = stag_path[i]; let b = stag_path[i + 1]; return Way_(mix(a.p, b.p, u - i), mix(a.yaw, b.yaw, u - i)) }
+// what its hooves stand on: the land, in the brook its floor
+fn stag_floor(s: float) -> float { let p = way_of(s).p; let off = abs(p.x - river_x(p.z)); return off < river_wide(p.z) / 2 + .1 ? river_y(p.z) - .22 : height(p.x, p.z) }
+
+// ---- its body: metres along the way, metres up, which way its back tips, seconds since stag_goes (all in its own measure)
+let g_ = 9.81 / stag_size
+struct Leap { from, to, s0, s1, y0, y1: float }    // in the air: seconds, places, heights of the middle over the sea
+let mid_ = .98                                      // the height of the body's middle when it stands
+fn floor_(s: float) -> float = stag_floor(s * stag_size) / stag_size
+let leaps = [Leap(.54, 1.38, .50, 5.45, floor_(.1) + mid_ + .06, floor_(5.8) + 1.0), Leap(1.70, 2.20, 7.45, 11.3, floor_(7.0) + 1.02, floor_(11.6) + 1.0), Leap(2.52, 3.02, 13.5, 17.6, floor_(13) + 1.02, floor_(17.6) + 1.0)]
+fn body_s(a: float) -> float = keys(a, [(0, 0), (.27, -.15), (.36, -.06), (.54, .50), (1.38, 5.45), (1.70, 7.45), (2.20, 11.3), (2.52, 13.5), (3.02, 17.6), (3.4, 20.5)], way: a > .5 ? .straight : .smooth)
+fn body_y(a: float) -> float {
+  for l, i in leaps { if a >= l.from && a <= l.to { let k = a - l.from; let long = l.to - l.from; let v = (l.y1 - l.y0 + .5 * g_ * long * long) / long; return l.y0 + v * k - .5 * g_ * k * k }
+    if i < 2 && a > l.to && a < leaps[i + 1].from { let u = (a - l.to) / (leaps[i + 1].from - l.to); return mix(l.y1, leaps[i + 1].y0, smooth(0, 1, u)) - .10 * sin(180° * u) } }
+  if a > 1 { return leaps[2].y1 }
+  return floor_(0) + mid_ + keys(a, [(0, 0), (.27, -.17), (.38, -.08)]) * (a < .4 ? 1 : 0) + (a < .4 ? 0 : mix(-.08, floor_(.1) - floor_(0) + .06, smooth(.38, .56, a)))
+}
+fn body_tip(a: float) -> float = keys(a, [(0, slope_0), (.27, slope_0 + 1), (.42, 13), (.56, 17), (.85, 5), (1.12, -7), (1.38, -15), (1.55, -2), (1.70, 17), (1.95, 2), (2.20, -13), (2.36, -2), (2.52, 14), (2.77, 0), (3.02, -12)])
+let slope_0 = atan2(floor_(.5) - floor_(-.55), 1.05) / 1°
+fn body_arch(a: float) -> float = keys(a, [(0, 0), (.27, 9), (.54, -7), (.95, -3), (1.38, 2), (1.58, 16), (1.72, -4), (1.95, -5), (2.20, 2), (2.38, 15), (2.52, -4)])         // + round, - hollow
+
+// ---- its feet: when each stands, and where. Between two of these it swings with the body
+struct Stand_ { from, to, s: float }
+let stands: [[Stand_]] = [
+  [Stand_(-9, .30, .56), Stand_(1.36, 1.54, 6.15), Stand_(2.18, 2.34, 12.0), Stand_(3.0, 3.2, 18.3)],
+  [Stand_(-9, .33, .44), Stand_(1.41, 1.60, 6.50), Stand_(2.22, 2.39, 12.4), Stand_(3.04, 3.24, 18.7)],
+  [Stand_(-9, .53, -.50), Stand_(1.52, 1.68, 6.60), Stand_(2.35, 2.50, 12.7), Stand_(3.2, 3.4, 19)],
+  [Stand_(-9, .55, -.64), Stand_(1.55, 1.71, 6.85), Stand_(2.38, 2.53, 13.0), Stand_(3.2, 3.4, 19)]]
+struct Foot { s, y, shin, toe: float }             // hoof; shin: how far its cannon bone leans forward, toe: the same for the last joint. Degrees
+fn foot_at(i: int, a: float) -> Foot {
+  let fore = i < 2; let all = stands[i]
+  for k in 0..all.count { let st = all[k]
+    if a >= st.from && a <= st.to {                // it stands; the leg leans over it as the body goes by
+      let lean = body_s(a) + (fore ? .50 : -.40) - st.s; let up = fore ? 0 : 0
+      return Foot(st.s, floor_(st.s), fore ? 4 + 52 * clamp(lean, -.5, .5) : 6 + 62 * clamp(lean + up, -.4, .8), fore ? -24 + 40 * lean : -20 + 60 * lean) }
+    if k + 1 < all.count && a > st.to && a < all[k + 1].from { let next = all[k + 1]
+      let u = (a - st.to) / (next.from - st.to); let b0 = body_s(st.to); let b1 = body_s(next.from); let y0 = floor_(st.s) - body_y(st.to); let y1 = floor_(next.s) - body_y(next.from)
+      let z0 = st.s - b0; let z1 = next.s - b1; let e = smooth(0, 1, u)
+      if fore {                                    // folds under the chest, then reaches out far in front
+        let z = keys(u, [(0, z0), (.22, .42), (.50, .66), (.80, 1.02), (1, z1)]); let y = keys(u, [(0, y0), (.22, -.52), (.50, -.44), (.80, -.58), (1, y1)])
+        return Foot(body_s(a) + z, body_y(a) + y, keys(u, [(0, 26), (.22, 82), (.50, 74), (.76, -8), (1, -24)]), keys(u, [(0, 40), (.22, 110), (.5, 95), (.78, 0), (1, -40)])) }
+      let z = keys(u, [(0, z0), (.18, -1.20), (.45, -1.10), (.74, -.62), (1, z1)]); let y = keys(u, [(0, y0), (.18, -.80), (.45, -.58), (.72, -.80), (1, y1)])
+      return Foot(body_s(a) + z, body_y(a) + y, keys(u, [(0, 56), (.18, 66), (.45, 72), (.72, 30), (1, -16)]), keys(u, [(0, 70), (.18, 100), (.45, 110), (.72, 40), (1, -30)])) } }
+  let st = all[all.count - 1]; return Foot(st.s, floor_(st.s), 0, -20)
+}
+fn lean_way(deg: float) -> vec3 = (0, cos(deg * 1°), sin(deg * 1°))
+// two bones from a to b, long and other metres; bend: +1 the joint goes forward, -1 back
+fn joint_(a, b: vec3, long, other, bend: float) -> vec3 {
+  let d = b - a; let l = max(len(d), .01); if l > .995 * (long + other) { return a + d * (long / (long + other)) + (0, 0, .01 * bend) }
+  let u = max((long * long - other * other + l * l) / (2 * l), -long * .98); let h = sqrt(max(long * long - u * u, 0)); let n = d / l; let q = (0, -n.z, n.y)          // q: across, in its plane
+  return a + n * u + q * (h * bend * (q.z < 0 ? -1 : 1))
+}
+
+// ---- the frame: x to its right, y up, z ahead, in its own metres from its middle; and into the world
+let stag_a = t - stag_goes; let stag_s = body_s(stag_a); let stag_y = body_y(stag_a); let stag_now = way_of(stag_s * stag_size)
+let stag_f = (sin(stag_now.yaw * 1°), 0, cos(stag_now.yaw * 1°)); let stag_r = (stag_f.z, 0, -stag_f.x)
+fn out_there(q: vec3) -> vec3 = (stag_now.p.x, stag_y * stag_size, stag_now.p.z) + (stag_r * q.x + stag_f * q.z + (0, q.y, 0)) * stag_size
+fn out_way(q: vec3) -> vec3 = stag_r * q.x + stag_f * q.z + (0, q.y, 0)
+fn hoop_(c: vec3, side, up: vec3, wide, high, low, along: float) -> Ring_c = Ring_c(out_there(c), out_way(side), out_way(up), wide * stag_size, high * stag_size, low * stag_size, along)
+
+// a leg: joints from the top, at each its half width, half depth before and behind
+thing leg(js: [vec3], sizes: [vec3], x: [float], kind: float, part: Part) {
+  var rings: [Ring_c] = []; var far = 0.0
+  for q, i in js {
+    let d = i == 0 ? norm(js[1] - js[0]) : i == js.count - 1 ? norm(js[i] - js[i - 1]) : norm(norm(js[i] - js[i - 1]) + norm(js[i + 1] - js[i]) + (0, -.001, 0)); if i > 0 { far += len(js[i] - js[i - 1]) }
+    let before = (0, -d.z, d.y) * (d.y > 0 ? 1 : -1); rings += [hoop_((x[i], q.y, q.z), (1, 0, 0), before, sizes[i].x, sizes[i].y, sizes[i].z, far)] }
+  loft(rings, 9, kind, part)
+}
+fn turn_(q: vec3, deg: float) -> vec3 = (q.x, q.y * cos(deg * 1°) + q.z * sin(deg * 1°), q.z * cos(deg * 1°) - q.y * sin(deg * 1°))          // + lifts what is in front
+
+material Stag 248 { haze = .55; ink = wood; traits = [.soft, .lifts, .local, .casts, .nocrease]; gap = 0; nib = 5; length = 6; outline = .8; paint = stag_colour() }
+fn stag_colour() -> colour {
+  if spot.id == 31 { return wood.shade * .45 } if spot.id == 35 { return of_three(stand_light(.2), mix(wood.lit, wall.lit, .55), mix(wood.lit, wall.half, .4), wood.half) }          // the eye, and what is pale round it
+  let l = spot.local; let kind = int(floor(l.z / 10 + .5)); let v = stand_light(.34); let up = spot.n.y
+  let coat = mix(mix(wood.lit, red.lit, .30), crop.lit, .16); let mid = mix(mix(wood.half, red.half, .34), wood.lit, .30); let deep = mix(wood.shade, red.shade, .30)
+  if kind == 5 { return spot.local.y < .07 ? wood.shade : of_three(stand_light(0), mix(wood.lit, wall.lit, .6), mix(wood.shade, wood.half, .5), wood.shade) }          // antlers: dark in the shade, before pale haze; pale in the sun, before dark trunks
+  if kind == 6 { return wood.shade * .55 }        // eye, nose, hooves
+  if kind == 7 { return of_three(v + .1, mix(coat, wall.lit, .35), mid, deep) }           // ears
+  if kind == 1 || kind == 2 { let foot = l.y + .06 * spot.luck; let long = kind == 1 ? 1.09 : 1.24; if foot > long { return wood.shade * .6 } return foot > (kind == 1 ? .30 : .46) ? of_three(v, mix(coat, wood.lit, .55), mix(mid, wood.half, .6), deep) : of_three(v, coat, mid, deep) }
+  let z = l.y; let ragged = .05 * spot.luck
+  if z < .13 + ragged && up < .80 { return of_three(v + .25, wall.lit, mix(wall.lit, wall.half, .6), wall.half) }        // the pale mirror behind
+  if z < .16 + ragged && up < .75 { return deep }
+  if z > 2.10 { return wood.shade * .6 }          // its nose
+  if z > 1.99 + ragged { return of_three(v + .1, wall.half, mix(wall.half, wood.half, .5), wood.shade) }          // pale round the muzzle
+  if z > 1.68 { return of_three(v + .05, mix(coat, wood.lit, .5), mix(mid, wood.half, .5), deep) }
+  if z > 1.12 + 2 * ragged { return of_three(v - .05, mix(coat, wood.lit, .55), mix(wood.half, red.half, .35), deep) }     // the mane of its neck
+  if up < -.55 { return mix(deep, wall.shade, .35) }
+  return of_three(v, coat, mid, deep)
+}
+// where it looks: + to its left. How high its neck stands, how its skull tips: degrees over the level
+let head_up = smooth(stag_hears, stag_hears + .42, t); let bolt = smooth(-.05, .35, stag_a)
+let neck_now = mix(-47 - 2 * sin(t * 5), 56, head_up) + bolt * (-14 + 10 * sin(150° * clamp(stag_a, 0, 3)))
+let skull_now = mix(-74 + 3 * sin(t * 9), -22, head_up) - 4 * bolt
+let look_now = 66 * smooth(stag_hears + .10, stag_hears + .62, t) * (1 - bolt)
+let ear_now = mix(18 + 26 * smooth(.3, .1, abs((t % 1.7) - .5)), 0, head_up)          // it shakes off a fly; then both stand to us
+struct Rib_ { a: vec4; b: float }                // a: along, middle over the axis, half width, up; b: down
+thing stag_() {
+  let part = Stag(id: 30); let a = stag_a; let tip = body_tip(a); let arch = body_arch(a)
+  // trunk: (z, middle's height, half width, up, down) at rest, from the rump to the shoulder; the back bends in the middle
+  let trunk = [Rib_((-.600, .06, .035, .05), .05), Rib_((-.575, .05, .105, .13), .15), Rib_((-.47, .035, .165, .205), .22), Rib_((-.32, .015, .205, .245), .27), Rib_((-.12, -.015, .215, .235), .27), Rib_((.08, -.025, .225, .245), .28), Rib_((.26, -.015, .215, .255), .295), Rib_((.42, .005, .185, .265), .30)]
+  var rings: [Ring_c] = []
+  for q in trunk { let r = q.a; let bend_ = arch * (r.x > 0 ? -1 : 1) * smooth(0, .35, abs(r.x)); let c = turn_(turn_((0, r.y, r.x), bend_), tip); rings += [hoop_(c, (1, 0, 0), turn_((0, 1, 0), bend_ + tip), r.z, r.w, q.b, r.x + .60)] }
+  // neck: it goes on from the shoulder in five short pieces that turn more and more; then the skull
+  var at_ = turn_((0, .02, .45), tip - arch); let low = smooth(20, -40, neck_now); var along = 1.05
+  for k in 0..5 { let w = [.30, .70, 1.0, 1.08, 1.04][k]; let e = (tip * (1 - bolt * .5) * (1 - w) + neck_now * w) * 1°; let y = look_now * [.06, .22, .45, .70, .88][k] * 1°; let d = (-sin(y) * cos(e), sin(e), cos(y) * cos(e)); let side = (cos(y), 0, sin(y)); let up_ = cross(d, side)
+    at_ += d * [.14, .13, .13, .12, .10][k]; along += .125
+    rings += [hoop_(at_, side, up_, [.150, .125, .108, .096, .084][k], [.225, .185, .160, .140, .118][k], [.285, .255, .225, .180, .130][k] * mix(1, .88, low), along)] }
+  let y = look_now * 1°; let e = skull_now * 1°; let d = (-sin(y) * cos(e), sin(e), cos(y) * cos(e)); let side = (cos(y), 0, sin(y)); let up_ = cross(d, side); let poll = at_
+  for q in [(.07, .080, .098, .115), (.15, .078, .092, .105), (.24, .056, .066, .074), (.33, .042, .050, .052), (.40, .040, .046, .044), (.435, .030, .034, .030), (.445, .004, .004, .004)] { rings += [hoop_(poll + d * q.x - up_ * (.035 * smooth(0, .4, q.x)), side, up_, q.y, q.z, q.w, along + q.x + .02)] }
+  loft(rings, 14, 0, part)
+  // eyes, ears, antlers: in the skull's own frame
+  for s in [-1, 1] {
+    lump(out_there(poll + d * .155 + side * (.064 * s) + up_ * .024), .037 * stag_size, Stag(id: 35), around: 8, down: 6); lump(out_there(poll + d * .160 + side * (.078 * s) + up_ * .028), .030 * stag_size, Stag(id: 31), around: 8, down: 6)
+    let root = poll + d * .015 + side * (.075 * s) + up_ * .055; let back_ = mix(ear_now, 62, bolt) * 1°; let tip_ = norm(side * (s * cos(back_)) + up_ * .42 - d * (sin(back_) + .06)); let across = norm(cross(tip_, d * .4 + side * (.3 * s) + up_ * -.2)); let face = cross(across, tip_)
+    loft([hoop_(root + tip_ * (.24 * q.x) + face * (.02 * sin(180° * q.x)), across, face, q.y, .012, .012, q.x * .24) for q in [(0, .022), (.25, .048), (.5, .056), (.75, .040), (.93, .016), (1, .002)]], 6, 7, Stag(id: 32))
+    let hf = d * cos(-e) + up_ * sin(-e) * 1.0; let hu = up_ * cos(e) + d * sin(e)          // the skull's level and upright
+    let b0 = poll + d * .05 + up_ * .085 + side * (.045 * s)
+    let beam_ = [(0, 0, 0), (.05, .06, -.03), (.16, .16, -.13), (.27, .29, -.21), (.33, .44, -.22), (.33, .58, -.17), (.30, .70, -.12)]          // out, up, ahead
+    let thick = [.030, .026, .024, .023, .021, .015, .004]
+    tine([b0 + side * (s * q.x) + hu * q.y + hf * q.z for q in beam_], thick)
+    for q in [[(.02, .02, 0), (.05, .06, .12), (.07, .19, .23)], [(.05, .06, -.03), (.12, .13, .07), (.15, .26, .13)], [(.23, .24, -.18), (.30, .30, -.05), (.31, .43, .02)], [(.33, .46, -.22), (.42, .55, -.28), (.46, .66, -.30)], [(.33, .52, -.20), (.24, .62, -.26), (.20, .72, -.26)]] { tine([b0 + side * (s * w.x) + hu * w.y + hf * w.z for w in q], [.021, .015, .003]) }
+  }
+  // the tail
+  let t0 = turn_((0, .13, -.585), tip + arch); let lift = 55 * bolt; tube([out_there(t0), out_there(t0 + turn_((0, -.05, -.07), tip + lift)), out_there(t0 + turn_((0, -.17, -.09), tip + lift))], [.035 * stag_size, .040 * stag_size, .006], 6, Stag(id: 33))
+  // legs
+  for i in 0..4 { let fore = i < 2; let s = i % 2 == 0 ? -1.0 : 1.0; let f = foot_at(i, a)
+    let hoof = (0, f.y - stag_y, f.s - stag_s); let ankle = hoof + lean_way(f.toe) * .115 + (0, .0, 0); let k = ankle + lean_way(f.shin) * (fore ? .295 : .40)
+    if fore { let top = turn_((0, -.02, .40), tip - arch); let e_ = joint_(top + (0, -.02, 0), k, .25, .345, -1)
+      leg([top + (0, .10, .02), top, e_, mix(e_, k, .4), mix(e_, k, .82), k, mix(k, ankle, .2), mix(k, ankle, .75), ankle, mix(ankle, hoof, .5), hoof + (0, .035, 0), hoof], [(.060, .15, .13), (.080, .17, .15), (.072, .105, .115), (.052, .064, .066), (.038, .038, .038), (.042, .043, .040), (.030, .032, .030), (.028, .029, .029), (.036, .036, .040), (.030, .034, .030), (.040, .050, .040), (.045, .062, .042)], [s * w for w in [.115, .135, .130, .120, .112, .110, .108, .106, .105, .105, .105, .105]], 1, part) }
+    else { let hip = turn_((0, .02, -.35), tip + arch); let kn = joint_(hip, k, .315, .375, 1)
+      leg([hip + (0, .10, .02), hip, mix(hip, kn, .5), kn, mix(kn, k, .35), mix(kn, k, .78), k, mix(k, ankle, .18), mix(k, ankle, .75), ankle, mix(ankle, hoof, .5), hoof + (0, .035, 0), hoof], [(.080, .16, .18), (.100, .21, .20), (.104, .20, .19), (.088, .145, .155), (.062, .085, .092), (.037, .038, .048), (.038, .034, .056), (.032, .032, .036), (.029, .030, .030), (.037, .036, .040), (.030, .034, .030), (.040, .050, .040), (.045, .062, .042)], [s * w for w in [.115, .130, .140, .140, .130, .118, .112, .110, .108, .108, .108, .108, .108]], 2, part) }
+  }
+}
+thing tine(ps: [vec3], rs: [float]) {
+  var rings: [Ring_c] = []; var far = 0.0
+  for q, i in ps { let d = norm((i + 1 < ps.count ? ps[i + 1] : q) - (i > 0 ? ps[i - 1] : q)); let u = norm(cross(d, (.31, .2, .93))); if i > 0 { far += len(q - ps[i - 1]) } rings += [hoop_(q, u, cross(d, u), rs[i] * 1.15, rs[i] * 1.15, rs[i] * 1.15, far)] }
+  loft(rings, 6, 5, Stag(id: 34))
+}
+
+// ---- what it throws up where it comes down in the shallows: a crown of drops that fly and fall
+thing stag_splash() {
+  for q, i in [(1.36, 6.0), (1.42, 6.45), (1.53, 6.6), (1.57, 6.9)] {
+    let since = stag_a - q.x; if since < 0 || since > 1.1 { continue }
+    let p = way_of(q.y * stag_size).p; let c = (p.x, river_y(p.z), p.z)
+    for k in 0..26 { let a = 137.5° * k + rnd(i, k, 1080); let fast = 1.3 + 1.9 * rnd(i, k, 1081); let v = (sin(a) * fast, 2.2 + 2.6 * rnd(i, k, 1082), cos(a) * fast) + stag_f * 1.6
+      let at_ = c + v * since - (0, 4.905 * since * since, 0); if at_.y < c.y - .05 { continue } line(at_, at_ - (v - (0, 9.81 * since, 0)) * .030, .045 + .075 * rnd(i, k, 1083) * rnd(i, k, 1084), foam.lit, Pen(min: 1.1, taper: true)) }
+  }
+}
+// so that one sees it: no trunk stands between it and us, none in its way, and round it the plants stay low
+fn stag_hidden_by(x, z: float) -> bool {
+  for k in 0..9 { let s = 50.2 + .5 * k; let a = eye_at(s); let b = way_of(body_s(s - stag_goes) * stag_size).p; let u = clamp(((x - a.x) * (b.x - a.x) + (z - a.z) * (b.z - a.z)) / max((b.x - a.x) * (b.x - a.x) + (b.z - a.z) * (b.z - a.z), .01), 0, 1); if hypot(x - mix(a.x, b.x, u), z - mix(a.z, b.z, u)) < 1.2 + 1.3 * u { return true }
+    if s > 51.4 && s < 53.6 { let w = clamp(((x - b.x) * (b.x - a.x) + (z - b.z) * (b.z - a.z)) / max(hypot(b.x - a.x, b.z - a.z), .01), 0, 26); let d = norm((b.x - a.x, 0, b.z - a.z)); if hypot(x - b.x - d.x * w, z - b.z - d.z * w) < 2.0 { return true } } }          // nor close behind it: it stands before pale mist
+  return stag_way_near(x, z) < 2.3
+}
+fn stag_way_near(x, z: float) -> float { var least = 99.0; for k in 0..22 { let p = way_of(-1 + 1.5 * k).p; least = min(least, hypot(x - p.x, z - p.z)) } return least }

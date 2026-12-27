@@ -1,0 +1,254 @@
+// types.onda: types and their numbers, what fits where, and how a message names them.
+use system
+
+fn type_number(t: Type) -> int {                  // equal types have the same number
+  for u, i in types { if is_same_type(t, u) { return i } }
+  types += [t]
+  return types.count - 1
+}
+fn is_same_type(a, b: Type) -> bool {
+  if a.form != b.form || a.of != b.of || a.key != b.key || a.count != b.count || a.decl != b.decl {
+    return false
+  }
+  if a.draws != b.draws || a.params.count != b.params.count { return false }
+  for p, i in a.params { if p != b.params[i] { return false } }
+  return true
+}
+// What holds something wrong is wrong as a whole; the message is out already.
+fn list_of(t: int) -> int = t == wrong_type ? wrong_type : type_number(Type(.list, of: t))
+fn fixed_of(t, count: int) -> int =
+  t == wrong_type ? wrong_type : type_number(Type(.fixed, of: t, count: count))
+fn table_of(key, t: int) -> int =
+  t == wrong_type || key == wrong_type ? wrong_type : type_number(Type(.table, of: t, key: key))
+fn maybe_of(t: int) -> int = t == wrong_type ? wrong_type : type_number(Type(.maybe, of: t))
+fn vector_of(count: int) -> int = vec2_type + count - 2
+
+fn form_of(t: int) -> Form = types[t].form
+fn is_whole(t: int) -> bool = t in [int_type, byte_type, short_type, long_type]
+fn is_numeric(t: int) -> bool = t == float_type || is_whole(t)
+fn is_small(t: int) -> bool = t == byte_type || t == short_type
+fn most_of(t: int) -> int = t == byte_type ? 255 : 65535             // of a byte or short
+fn is_vector(t: int) -> bool = types[t].form == .vector
+fn is_listed(t: int) -> bool = types[t].form in [.list, .fixed]       // has numbered places and may be long
+fn is_struct(t: int, name: Word) -> bool =                            // one of Onda's own: Part, Spot ...
+  types[t].form in [.struct_, .enum_] && decls[types[t].decl].own && decls[types[t].decl].word == int(name)
+
+// Can a value of the first type stand where the second is wanted?
+fn fits(t, want: int) -> bool {
+  if t == want || t == wrong_type || want == wrong_type { return true }
+  if is_whole(t) && is_whole(want) { return width_of(t) <= width_of(want) }
+  if want == float_type { return is_whole(t) && t != long_type }
+  if want == traits_type { return t == empty_list_type }
+  if form_of(want) == .list && is_listed(t) { return types[t].of == 0 || types[t].of == types[want].of }
+  if form_of(want) == .function && form_of(t) == .function { return is_same_head(t, want) && !types[t].draws }
+  return false
+}
+fn width_of(t: int) -> int = t == byte_type ? 1 : t == short_type ? 2 : t == int_type ? 4 : 8
+fn is_same_head(a, b: int) -> bool {              // can a stand where b is wanted?
+  if types[a].params.count != types[b].params.count { return false }
+  for p, i in types[a].params { if !is_same_or_wrong(p, types[b].params[i]) { return false } }
+  let ends = types[a].of == never_type && types[b].of == nothing_type  // nobody waits for a value of it
+  return ends || is_same_or_wrong(types[a].of, types[b].of)
+}
+fn is_same_or_wrong(a, b: int) -> bool = a == b || a == wrong_type || b == wrong_type
+// One type for two things in a list; 0 if there is none.
+fn joint(a, b: int) -> int {
+  if fits(b, a) { return a }
+  if fits(a, b) { return b }
+  if form_of(a) == .list && form_of(b) == .list { return list_of(joint(types[a].of, types[b].of)) }
+  return wrong_type
+}
+
+// ---- what a type holds, also deep inside ----
+struct Holds {
+  known: bool = false
+  growing: bool = false           // a text, a list or a table: handing it over copies nothing
+  simple: bool = true             // only numbers, places, colours, structs of these, fixed lists up to 64
+  for_c: bool = true              // only what C has, too
+  part: bool = false              // a Part of Onda
+}
+var looked_through: [Holds] = []                  // by the number of the type: each once, however nested
+fn holds(t: int) -> Holds {
+  while looked_through.count < types.count { looked_through += [Holds()] }
+  if looked_through[t].known { return looked_through[t] }
+  let f = form_of(t); var h = Holds(true, f in [.text, .list, .table, .maybe], part: is_struct(t, .part_type))
+  if f == .struct_ { know_head(types[t].decl) }
+  h.simple = !(f in [.text, .short, .nothing, .never, .list, .table, .maybe, .function, .range])
+  h.for_c = f in [.wrong, .whole, .fraction, .yes_no, .byte, .short, .long, .vector, .colour, .enum_,
+    .struct_, .fixed]
+  var inside: [int] = f == .fixed ? [types[t].of] : []
+  if f == .struct_ {
+    for k in kids_of(decls[types[t].decl].node) {
+      if leads_away(k) { h.simple = false } else { inside += [nodes[k].type] }
+    }
+  }
+  for i in inside {
+    let more = holds(i)
+    h.growing = h.growing || more.growing; h.part = h.part || more.part
+    h.simple = h.simple && more.simple; h.for_c = h.for_c && more.for_c
+  }
+  if f == .fixed && types[t].count > 64 { h.simple = false }
+  looked_through[t] = h
+  return h
+}
+fn leads_away(k: int) -> bool {                   // a field of a struct of C that is a pointer
+  let a = nodes[k].a
+  return nodes[a].kind == .lend || nodes[a].kind == .type_fixed && nodes[nodes[a].b].means == .field
+}
+// C lends such a pointer only while an exported function runs. So what lives longer may not hold one. Here:
+// which field does, also deep inside t; "": none.
+fn what_leads_away(t: int) -> text {
+  var all = [t]; var next = 0                     // each type once: a Tree may hold a [Tree]
+  while next < all.count {
+    let x = types[all[next]]; let name = name_of(decls[x.decl].word)
+    var inside: [int] = x.form in [.list, .fixed, .table] ? [x.of] : []
+    if x.form == .struct_ {
+      know_head(x.decl)
+      for k in kids_of(decls[x.decl].node) {
+        if leads_away(k) { return "{name}.{name_of(nodes[k].word)}" }
+        inside += [nodes[k].type]
+      }
+    }
+    for i in inside { if !(i in all) { all += [i] } }
+    next += 1
+  }
+  return ""
+}
+fn is_of_c(t: int) -> bool =                      // a struct that C declares
+  types[t].form == .struct_ && nodes[decls[types[t].decl].node].mark == .extern_
+fn is_only_seen(t: int) -> bool = may_be_long(t) || is_of_c(t)       // handing it over copies nothing
+fn may_be_long(t: int) -> bool = holds(t).growing
+fn is_simple(t: int) -> bool = holds(t).simple
+fn crosses(t: int) -> bool = holds(t).for_c
+
+// ---- how a message names them ----
+fn shown_type(t: int) -> text {                   // as it is written: [float; 3]
+  let f = form_of(t); let of = types[t].of
+  if f == .list { return of == 0 ? "[]" : "[{shown_type(of)}]" }
+  if f == .fixed { return "[{shown_type(of)}; {types[t].count}]" }
+  if f == .table { return "[{shown_type(types[t].key)}: {shown_type(of)}]" }
+  if f == .maybe { return "{shown_type(of)}?" }
+  if f == .struct_ || f == .enum_ { return name_of(decls[types[t].decl].word) }
+  if f == .function { return shown_function(t) }
+  if t == traits_type { return "[{spelled_as(.trait_type)}]" }
+  if t == range_type { return "a range" }
+  for w, i in always_types { if w == t { return spelled[int(Word.int) + i].text } }
+  return spelled_as(.nothing)
+}
+fn shown_function(t: int) -> text {
+  let takes = join([shown_type(p) for p in types[t].params], ", ")
+  let gives = types[t].of == nothing_type ? "" : " {spelled_as(.evenly)} {shown_type(types[t].of)}"
+  return "{spelled_as(types[t].draws ? .thing_ : .fn_)}({takes}){gives}"
+}
+fn a_type(t: int) -> text {                       // in a sentence: this is ...
+  let f = form_of(t); let name = shown_type(t)
+  if f == .whole { return "a whole number ({name})" }
+  if f == .fraction { return "a number with a fraction ({name})" }
+  if f == .yes_no { return "a yes or no ({name})" }
+  if f == .colour || f == .text || f == .material || f == .look {
+    return "a {spelled_as(word_in_sentence(f))}"
+  }
+  if f == .ink { return "an ink (three colours)" }
+  if t == vec3_type { return "a place or direction ({name})" }
+  if is_struct(t, .key_2) { return "a pair (x, {shown_type(vec2_type)})" }        // a stop of keys
+  if is_struct(t, .key_3) { return "a pair (x, {shown_type(vec3_type)})" }
+  if is_struct(t, .key_colour) { return "a pair (x, {shown_type(colour_type)})" }
+  if f in [.vector, .struct_, .enum_, .long, .short, .byte] { return with_a(name) }
+  if f in [.list, .fixed, .traits] { return t == empty_list_type ? "an empty list" : "a list {name}" }
+  if f == .table { return "a table {name}" }
+  if f == .function { return "a function" }
+  return name
+}
+fn with_a(name: text) -> text =
+  "{(name.count > 0 && has_word(["A E I O a e i o"], name[0..1]) ? "an" : "a")} {name}"
+fn word_in_sentence(f: Form) -> Word =
+  f == .colour ? .colour : f == .text ? .text : f == .material ? .material : .look
+
+// ---- types as they are written ----
+let always_types = [                              // in the order of words.onda
+  int_type, float_type, byte_type, short_type, long_type, bool_type, text_type,
+  vec2_type, vec3_type, vec4_type, colour_type, ink_type, material_type, look_type, nothing_type, never_type]
+
+fn always_type(word: int) -> int {                // 0 if the word names none
+  let k = word - int(Word.int)
+  return k >= 0 && k < always_types.count ? always_types[k] : wrong_type
+}
+fn written_type(n: int) -> int {
+  if n == 0 { return nothing_type }
+  let t = read_written(n)
+  nodes[n].type = t
+  return t
+}
+fn read_written(n: int) -> int {
+  let kind = nodes[n].kind; let a = nodes[n].a; let b = nodes[n].b
+  if kind == .type_name { return named_type(n) }
+  if kind == .lend { return written_type(a) }
+  if kind == .type_list {
+    let t = written_type(a)
+    return is_struct(t, .trait_type) ? traits_type : list_of(kept_in_list(a, t))
+  }
+  if kind == .type_fixed { return fixed_type(n, kept_in_list(a, written_type(a))) }
+  if kind == .type_maybe {
+    let t = written_type(a)
+    if t != never_type { return maybe_of(t) }
+    tell_node(n, "{spelled_as(.never)}{spelled_as(.ask)} cannot be: what fails comes back and says why")
+    return wrong_type
+  }
+  if kind == .type_table {
+    let key = written_type(a); let t = kept_in_list(b, written_type(b))
+    if !(key in [text_type, int_type, wrong_type]) {
+      tell_node(a,
+        "the keys of a table are texts or whole numbers: [{spelled_as(.text)}: {spelled_as(.float)}]")
+      return wrong_type
+    }
+    return table_of(key, t)
+  }
+  if kind == .type_function {
+    let takes = [written_type(k) for k in kids_of(n)]
+    return type_number(Type(.function, of: written_type(a), params: takes, draws: nodes[n].sign == .thing_))
+  }
+  return wrong_type
+}
+fn kept_in_list(n, t: int) -> int {               // what a list, a table or a field may hold
+  if !(form_of(t) in [.maybe, .function, .nothing, .never]) { return t }
+  tell_node(n,
+    form_of(t) == .function ? not_kept()
+    : "{shown_type(t)} cannot be kept: a list, a table and a field hold values")
+  return wrong_type
+}
+fn kept(n, t: int) -> int {                       // what a name may hold, or a function give back
+  if form_of(t) != .function { return t }
+  tell_node(n, not_kept())
+  return wrong_type
+}
+fn not_kept() -> text = "a function can be handed to a function, not kept"
+fn named_type(n: int) -> int {
+  let word = nodes[n].word; let d = find(word, false); let name = name_of(word)
+  let t = d > 0 && is_of_films(as_word(word)) ? wrong_type : always_type(word)
+  if t in [byte_type, short_type, long_type] && !film.system && !now.own {
+    tell_node(n, "{name} is only for files that say `{spelled_as(.use)} {spelled_as(.system)}`: \
+      write {spelled_as(.int)}")
+    return wrong_type
+  }
+  if t != wrong_type { return t }
+  if d > 0 && decls[d].kind == .wrong { return wrong_type }
+  if d > 0 && decls[d].kind in [.struct_, .enum_] { return decls[d].type }
+  let near = nearest_type(name)
+  tell_node(n, "there is no type {name}{hint_here(nodes[n].word, near)}")
+  return wrong_type
+}
+fn nearest_type(name: text) -> text {
+  let known = foreign_name(name)
+  if known != "" { return known }
+  return nearest(name, [spelled[int(Word.int) + i].text for i in 0..always_types.count]
+    + [name_of(x.word) for x in all_names_here() if decls[x.decl].kind in [.struct_, .enum_]])
+}
+fn fixed_type(n, t: int) -> int {                 // [t; 3]
+  let b = nodes[n].b; let is_good = value(b) != wrong_type; let length = known_whole(b)
+  if t == wrong_type || !is_good { return wrong_type }
+  if length.known && length.whole >= 1 && length.whole <= 100000000 { return fixed_of(t, int(length.whole)) }
+  let why = known(b).known ? "is a whole number, from 1 to 100000000"
+    : "must be known beforehand. A list that may grow is written [{shown_type(t)}]"
+  tell_node(b, "the length of a fixed list {why}")
+  return wrong_type
+}

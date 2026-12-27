@@ -1,0 +1,367 @@
+// spray: what a wave throws up at a rock, a falling thing in water, a bow on its way
+// The water leaves its place within half a second, the first of it quickest. Each bit of it then flies as a stone
+// does, up and back; between the bits the sheet is drawn out, thins, gets holes, and falls as drops. Nothing stands
+// in the air.
+
+use wind
+
+// White water: lit, half, shade
+export ink spray_tones =
+  mix(look.haze, mix(#FFFFFF, look.sun, .45), mix(.36, .88, light_sky()))
+  | mix(mix(look.haze, look.sky[3], .4), mix(#FFFFFF, look.sun, .4), mix(.16, .42, light_sky()))
+  | mix(mix(look.haze, look.sky[4], .5), look.under, .16)
+// What a flash makes of it
+export dial spray_bolt: colour = rgb(.92, .94, 1)
+
+fn light_sky() -> float = smooth(.25, .5, .3 * look.sky[1].r + .6 * look.sky[1].g + .1 * look.sky[1].b)
+let g = 9.81
+
+// A column of water: where it leaves, how quickly, how much of it there is, 0 to 1
+struct Throw {
+  from, v: vec3
+  thick: float
+}
+// lasts: seconds that water is thrown; long: that the highest flies
+struct Kind {
+  age, lasts, long, flash, size, level: float
+  drift: vec3
+  seed: int
+}
+
+// Where the water is that left `late` seconds after the strike
+fn where(k: Kind, w: Throw, late: float) -> vec3 {
+  let a = max(k.age - late, 0)
+  let v = w.v * (1 - .62 * late / k.lasts)
+  return w.from + v * a - (0, g / 2 * a * a, 0) + k.drift * (a * a / (a + 1.2))
+}
+fn way_of(k: Kind, w: Throw, late: float) -> vec3 {
+  let a = max(k.age - late, 0)
+  return w.v * (1 - .62 * late / k.lasts) - (0, g * a, 0)
+}
+
+// A wave strikes a rock. size: how high it goes, metres; age: seconds since the strike, such as t - 2; way: away
+// from the rock; force: 0 to 1, a slap or a wall of water
+export thing spray(foot: vec3, size: float = 8, age: float = 1, way: vec3 = (0, 0, -1), force: float = .8,
+  wind: vec3 = wind, flash: float = 0, seed: int = 0) {
+  let f = clamp(force, 0, 1)
+  let high = size * mix(.55, 1, f)
+  let quick = 1.16 * sqrt(2 * g * high)
+  let long = 2 * quick / g
+  if age <= 0 || age > long + 1.6 || !seen(foot + (0, .5 * size, 0), 1.6 * size) { return }
+  let out = norm((way.x, 0, way.z))
+  let side = (out.z, 0, -out.x)
+  let blow = wind_at(foot + (0, .5 * size, 0), wind)
+  let k = Kind(age, .24 * long, long, clamp(flash, 0, 1), size, foot.y - .02 * size, (blow.x, 0, blow.z) * .55, seed)
+  mist(k, foot + out * (.2 * size), f, 0)
+  for layer in 0..3 {
+    let lower = [1, .80, .52][layer]
+    let away = [.10, .26, .48][layer]
+    var ws: [Throw] = []
+    for i in 0..=48 {
+      let u = i / 24.0 - 1
+      let finger = .58 + .62 * noise(u * 5 + 60 + 9 * layer, seed * 1.7 + 60,
+        801) * (.62 + .76 * noise(u * 15 + 60, seed + 9.0 * layer + 60, 802))
+      let lean = 46° * u * (1 + .25 * wander(u * 3, 803 + seed))
+      let v = quick * lower * min(finger, 1.04) * (1 - .38 * u * u)
+      let up = (0, cos(lean), 0) + side * sin(lean) + out * away
+      ws += [Throw(foot + side * (u * .40 * size) + out * (.05 * layer * size), up * v, 1 - pow(abs(u), 5))]
+    }
+    sheet(k, ws, layer, false)
+    drops(k, ws, int(mix(20, 60, f)), layer)
+  }
+  mist(k, foot + out * (.5 * size), f, 1)
+  patch(k, foot, out, side, f)
+}
+
+// Something falls into water. size: how wide it is, metres; age: seconds since it fell in; force: 0 slips in, 1 from
+// high up
+export thing splash(foot: vec3, size: float = 1.5, age: float = 1, force: float = .7, wind: vec3 = wind,
+  flash: float = 0, seed: int = 0) {
+  let f = clamp(force, 0, 1)
+  let high = size * mix(.6, 2.2, f)
+  let quick = sqrt(2 * g * high)
+  let long = 2 * quick / g
+  let jet = .55 * long
+  if age <= 0 || age > 2 * long + 3 { return }
+  if !seen(foot + (0, .5 * high, 0), max(1.4 * high, 3 * size)) { return }
+  let blow = wind_at(foot + (0, 1, 0), wind)
+  let drift = (blow.x, 0, blow.z) * .4
+  rings(foot, size, age, f, long, seed)
+  let k = Kind(age, .30 * long, long, clamp(flash, 0, 1), high, foot.y - .02 * size, drift, seed)
+  var ws: [Throw] = []
+  for i in 0..=40 {
+    let a = 360° * i / 40
+    let c = (cos(a), 0, sin(a))
+    let finger = .55 + .65 * noise(cos(a) * 3.1 + 60, sin(a) * 3.1 + 60, 811 + seed)
+    ws += [Throw(foot + c * (.5 * size), ((0, .88, 0) + c * .46) * (quick * finger), 1)]
+  }
+  sheet(k, ws, 0, true)
+  drops(k, ws, int(mix(20, 90, f)), 0)
+  if age > jet && f > .15 {                       // the hole closes, and a thin jet shoots up in the middle
+    let j = Kind(age - jet, .42 * long, long, k.flash, high, k.level, drift, seed + 5)
+    var js: [Throw] = []
+    for i in 0..=12 {
+      let a = 360° * i / 12
+      let c = (cos(a), 0, sin(a))
+      js += [Throw(foot + c * (.13 * size), (0, 1.02, 0) * (quick * (.86 + .2 * rnd(i % 12, seed,
+        812))) + c * (.05 * quick), 1)]
+    }
+    sheet(j, js, 1, true)
+    drops(j, js, int(mix(6, 24, f)), 1)
+  }
+}
+
+// One sheet: columns of water beside each other; its rows are what left at the same moment, the first of it on top
+thing sheet(k: Kind, ws: [Throw], layer: int, round: bool) {
+  let rows = 12
+  let last = min(k.age, k.lasts)
+  var ps: [vec3] = []
+  var ms: [vec3] = []
+  let old = k.age / k.long
+  let wide = round ? 3.1 * k.size : .9 * k.size
+  for r in 0..=rows {
+    for w, i in ws {
+      let late = last * r / rows
+      let p = where(k, w, late)
+      let below = smooth(-.06 * k.size, .04 * k.size, p.y - k.level)
+      // drawn out it thins
+      let next = ws[i < ws.count - 1 ? i + 1 : i - 1]
+      let thin = clamp(1.5 * (len(next.from - w.from) + .014 * k.size) / max(len(where(k, next, late) - p), .001), 0, 1)
+      let there = w.thick * mix(.62, 1, thin) * mix(1.15, .58, smooth(.15, .85, old)) * mix(.62, 1,
+        r / float(rows)) * smooth(1.12, .8, old) * below * (r == 0 ? .25 : 1)
+      ps += [(p.x, max(p.y, k.level - .05 * k.size), p.z)]
+      ms += [(wide * i / (ws.count - 1), late * k.size / k.lasts, there)]
+    }
+  }
+  mesh(ws.count - 1, ps, Sheet(k.size, k.flash, layer * 1.0, id: (k.seed & 255) * 8 + layer), ms)
+}
+material Sheet (size, flash, layer: float) {
+  traits = [.through, .noedge, .nocrease, .even]
+  nib = 6
+  length = 7
+  gap = 0
+  haze = .6
+  flow = Course(s: spot.local.y, t: spot.local.x, seed: spot.id)
+  paint = sheet_paint(size, flash, layer)
+  fade = sheet_torn(size, layer)
+}
+fn sheet_paint(size, flash, layer: float) -> colour {
+  let l = .55 * spot.light + 1.1 * (noise(spot.local.x / size * 11 + 60, spot.local.y / size * 4 + 60,
+    821 + spot.id % 32) - .5) + .3 * spot.luck + .12 * layer + .16
+  return mix(l > .22 ? spray_tones.lit : l > -.16 ? spray_tones.half : spray_tones.shade, spray_bolt, .8 * flash)
+}
+fn sheet_torn(size, layer: float) -> float {      // long holes that open while it flies
+  let x = spot.local.x / size
+  let y = spot.local.y / size
+  let hole = .62 * noise(x * 13 + 60, y * 3.2 + 60, 831 + spot.id % 32) + .38 * noise(x * 34 + 60, y * 8 + 60,
+    832 + spot.id % 32)
+  return clamp(1 - smooth(-.10, .16, spot.local.z - .25 - .75 * hole) + .12 * spot.luck, 0, 1)
+}
+// Drops off the edges of the sheet: each flies its own way and is gone where it falls
+thing drops(k: Kind, ws: [Throw], count, layer: int) {
+  for i in 0..count {
+    let key = k.seed * 16 + layer
+    let late = k.lasts * pow(rnd(i, 1, 840 + key), 1.5) * .9
+    if k.age < late + .16 * k.long { continue }
+    let w = ws[int(rnd(i, 2, 840 + key) * (ws.count - .01))]
+    let stray = (rnd(i, 3, 840 + key) - .5, .5 * rnd(i, 4, 840 + key), rnd(i, 5, 840 + key) - .5) * (.20 * len(w.v))
+    let own = Throw(w.from, w.v * (.72 + .42 * rnd(i, 6, 840 + key)) + stray, 1)
+    let p = where(k, own, late)
+    if p.y < k.level { continue }
+    let r = k.size * (.003 + .008 * pow(rnd(i, 7, 840 + key), 2))
+    let v = way_of(k, own, late)
+    line(p, p - v * .06, r, mix(i % 3 == 0 ? spray_tones.half : spray_tones.lit, spray_bolt, .8 * k.flash),
+      Pen(min: 1.3, most: 9, taper: true))
+  }
+}
+// Fine mist: it is braked by the air, goes with the wind and thins out
+thing mist(k: Kind, foot: vec3, f: float, n: int) {
+  let up = 1 - exp(-1.9 * k.age / sqrt(k.size / 8))
+  let c = foot + (0, k.size * [.46, .26][n] * up, 0) + k.drift * (1.3 * k.age)
+  let r = k.size * ([.40, .34][n] + .26 * up)
+  let there = mix(.35, .72, f) * smooth(.08 * k.long, .34 * k.long,
+    k.age) * exp(-1.1 * k.age / k.long) * smooth(k.long + 1.6, k.long * .8, k.age)
+  if there < .02 { return }
+  var ps: [vec3] = []
+  var ms: [vec3] = []
+  for j in 0..=8 {
+    for i in 0..=12 {
+      let u = i / 6.0 - 1
+      let v = j / 4.0 - 1
+      let p = c + cam.right * (1.25 * u * r) + cam.up * (v * r)
+      let d = max(1 - u * u - v * v, 0)
+      ps += [p]
+      ms += [(u * r, v * r - .8 * k.age, there * d * smooth(-.1 * k.size, .15 * k.size, p.y - k.level))]
+    }
+  }
+  mesh(12, ps, Mist(k.size, k.flash, id: (k.seed & 255) * 8 + 4 + n), ms)
+}
+material Mist (size, flash: float) {
+  traits = [.through, .noedge, .nocrease, .even]
+  nib = 3
+  length = 2.6
+  gap = 0
+  haze = .6
+  flow = Course(s: spot.local.y, t: spot.local.x, seed: spot.id)
+  paint = mix(mix(spray_tones.half, spray_tones.lit, spot.luck > .1 ? .6 : .25), spray_bolt, .8 * flash)
+  fade = clamp(1 - spot.local.z * (.4 + 1.3 * noise(spot.local.x / size * 4 + 60, spot.local.y / size * 4 + 60, 851)),
+    0, 1)
+}
+thing rings(foot: vec3, size, age, f, long: float, seed: int) {
+  for n in 0..3 {
+    let a = age - .28 * long * n
+    if a <= 0 { continue }
+    let r = size * .5 + sqrt(size) * 1.5 * a
+    let w = size * (.10 + .10 * a)
+    let there = mix(.5, 1, f) * smooth(0, .15, a) * smooth(long + 2.6, .4 * long, a) * [1, .8, .6][n]
+    if there < .02 { continue }
+    var ps: [vec3] = []
+    var ms: [vec3] = []
+    for j in 0..=2 {
+      for i in 0..=44 {
+        let b = 360° * i / 44
+        let q = r + (j - 1) * w
+        ps += [foot + (cos(b) * q, .03 * size * (j == 1 ? 1 : .2) + .02, sin(b) * q)]
+        ms += [(i * .5, j * 1.0, j == 1 ? there : 0)]
+      }
+    }
+    mesh(44, ps, Ring(id: seed * 4 + n), ms)
+  }
+}
+material Ring {
+  traits = [.noedge, .nocrease, .even]
+  nib = 5
+  length = 6
+  gap = 0
+  haze = .6
+  paint = spot.luck > -.1 ? spray_tones.lit : spray_tones.half
+  fade = clamp(1.05 - spot.local.z * (.5 + 1.1 * noise(spot.local.x + 60, spot.local.y + 60, 861)), 0, 1)
+}
+
+// Foam that is left on the water at the rock: it spreads away from it and goes out in holes
+thing patch(k: Kind, foot, out, side: vec3, f: float) {
+  let a = k.age - .30 * k.long
+  if a <= 0 { return }
+  let reach = k.size * (.30 + .34 * (1 - exp(-a / 1.6)))
+  let there = mix(.6, 1, f) * smooth(0, .5, a) * smooth(k.long + 1.5, .5 * k.long, k.age)
+  if there < .02 { return }
+  var ps: [vec3] = []
+  var ms: [vec3] = []
+  for j in 0..=5 {
+    for i in 0..=24 {
+      let u = i / 12.0 - 1
+      let v = j / 5.0
+      let q = foot + side * (u * .75 * k.size) + out * (v * reach * (1.1 - .5 * u * u))
+      ps += [(q.x, foot.y + .012 * k.size, q.z)]
+      ms += [(u * .75 * k.size, v * reach - .22 * reach * a, there * (1 - u * u * u * u) * (1 - v * v))]
+    }
+  }
+  mesh(24, ps, Foam(k.size, id: (k.seed & 255) * 8 + 6), ms)
+}
+material Foam (size: float) {
+  traits = [.noedge, .nocrease, .even]
+  nib = 6
+  length = 5
+  gap = 0
+  haze = .6
+  paint = spot.luck > -.1 ? spray_tones.lit : spray_tones.half
+  fade = clamp(1.1 - spot.local.z * (.4 + 1.5 * noise(spot.local.x / size * 14 + 60, spot.local.y / size * 9 + 60,
+    871)), 0, 1)
+}
+
+// The wave at a bow, to both sides, all the time. foot: the stem at the water; way: where the ship goes;
+// speed: metres a second; size: how high it goes, metres
+export thing bow_wave(foot: vec3, way: vec3 = (0, 0, 1), speed: float = 6, size: float = 1.5, seed: int = 0,
+  flash: float = 0) {
+  if speed < .3 || !seen(foot, 8 * size) { return }
+  let ahead = norm((way.x, 0, way.z))
+  let clock = shot.start + t
+  let up_ = sqrt(2 * g * size)
+  let long = 2.1 * up_ / g
+  for s in [-1, 1] {
+    let side = (ahead.z, 0, -ahead.x) * (1.0 * s)
+    for layer in 0..3 {
+      var ps: [vec3] = []
+      var ms: [vec3] = []
+      let quick = up_ * [1, .8, .5][layer]
+      let reach = 1.2 * [.45, .8, 1.3][layer]
+      for r in 0..=22 {
+        for c in 0..=9 {
+          let late = long * r / 22
+          let u = c / 9.0
+          let beat = .62 + .42 * noise((clock - late) * 2.3 + 90, s * 3.0 + layer * 5 + 60,
+            881 + seed) * (.6 + .8 * noise((clock - late) * 11 + 90, u * 2 + 60, 882 + seed))
+          let v = quick * beat
+          let y = v * late - g / 2 * late * late
+          let out = late * v * reach * (1.5 - .5 * u) + .10 * size
+          ps += [foot - ahead * (speed * late + .5 * size * (1 - u)) + side * out + (0, max(y, 0) * pow(u, .7), 0)]
+          ms += [(u * 1.4 * size, (clock - late) * speed, smooth(-.05 * size, .06 * size, y + .04 * size) * mix(.98,
+            .50, r / 22.0) * (c == 9 ? .5 : 1))]
+        }
+      }
+      mesh(9, ps, Sheet(1.5 * size, clamp(flash, 0, 1), layer * 1.5 - 3,
+        id: (seed & 255) * 8 + 2 * layer + (s > 0 ? 1 : 0) + 1000), ms)
+    }
+    // foam that stays on the water and falls behind
+    var qs: [vec3] = []
+    var ns: [vec3] = []
+    let tail = 7 * size + 1.6 * speed
+    for r in 0..=24 {
+      for c in 0..=5 {
+        let back = tail * r / 24
+        let v = c / 5.0
+        let out = .25 * size + back * .16 + (v - .25) * (.35 * size + .10 * back)
+        qs += [foot - ahead * back + side * out + (0, .02 * size, 0)]
+        ns += [(out, clock * speed - back, 1.1 * sin(180° * v) * smooth(tail, .15 * tail, back) * smooth(0,
+          .06 * tail, back))]
+      }
+    }
+    mesh(5, qs, Foam(3 * size, id: (seed & 255) * 8 + (s > 0 ? 7 : 6) + 1000), ns)
+    // drops off its edge
+    for i in 0..60 {
+      let life = long * 1.15
+      let all = clock / life + rnd(i, 1, 890 + seed)
+      let n = int(floor(all))
+      let late = (all - n) * life
+      let key = i * 64 + (n & 63)
+      let beat = .55 + .75 * noise((clock - late) * 2.3 + 90, s * 3.0 + 60, 881 + seed)
+      let v = up_ * beat * (.75 + .45 * rnd(key, 2, 891 + seed))
+      let y = v * late - g / 2 * late * late
+      if y < 0 || late < .12 * long { continue }
+      let p = foot - ahead * (speed * late) + side * (late * v * (.35 + .9 * rnd(key, 3, 891 + seed))) + (0, y, 0)
+      line(p, p - ((0, v - g * late, 0) + side * (.7 * v)) * .05, size * (.008 + .02 * rnd(key, 4, 891 + seed)),
+        spray_tones.lit, Pen(min: 1.2, most: 7, taper: true))
+    }
+  }
+}
+
+// A round pool of still water to throw things into. foot: its middle, at the water; size: metres across
+export thing pond(foot: vec3, size: float = 12) {
+  if !seen(foot, size) { return }
+  var ps: [vec3] = []
+  var ms: [vec3] = []
+  for j in 0..=10 {
+    for i in 0..=48 {
+      let a = 360° * i / 48
+      let r = .5 * size * j / 10 * (1 + .12 * noise(cos(a) * 2 + 60, sin(a) * 2 + 60, 895))
+      let q = (cos(a) * r, 0, sin(a) * r)
+      ps += [foot + q]
+      ms += [(q.x, q.z, 0)]
+    }
+  }
+  mesh(48, ps, Pool(), ms)
+}
+material Pool {
+  traits = [.noedge, .nocrease]
+  nib = 9
+  length = 9
+  gap = 0
+  flow = Course(s: spot.local.x, t: spot.local.y)
+  paint = pool_paint()
+}
+fn pool_paint() -> colour {                       // seen flat it mirrors the sky, from above it is dark
+  let to = norm(spot.p - cam.o)
+  let own = mix(look.sky[6], look.under, .25) * .62
+  return mix(own, sky_at(norm((to.x + .10 * spot.luck, max(-to.y, .03) + .16 * spot.luck, to.z))),
+    smooth(.75, .10, -to.y))
+}

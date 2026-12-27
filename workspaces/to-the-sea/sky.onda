@@ -1,0 +1,355 @@
+// sky.onda: the sky itself with its high ice, fair clouds and their shadows, the Horn's banner, mist, beams, spray; the
+// rainbows, moon, stars. The storm is in storm.onda
+// Birds and insects are in wings.onda.
+use cumulus
+use beam
+
+let bow_now = max(t > 180 && t < 205 ? 1.0 : 0.0, smooth(72.6, 73.4, t) * smooth(75.6, 75.0, t))
+let moon_lit = norm((.8, -.5, -.35))              // where the sun went down: to the right, downwards
+
+// ---- the sky: a dome round the camera, behind all else. Bands of uneven height that bend, warm on the side of the sun, and
+// high ice clouds in long torn fibres. One paint, no shapes: it costs what the sky of the engine costs
+let to_moon = nightfall; let sun_sky = norm(keys(min(hour, 227.0), sun_way)); let moon_sky = norm(keys(hour, moon_way))
+let sun_flat = norm(mix(norm((sun_sky.x, 0, sun_sky.z)), norm((moon_sky.x, 0, moon_sky.z)), to_moon))
+let sun_low = mix(smooth(.40, .02, sun_sky.y), smooth(.40, .02, moon_sky.y), to_moon)
+let dark_sky = max(smooth(9, 1, hour), nightfall)
+// the high ice drifts at 35 m/s, always: 1 is about 230 m. Where no sky is in the picture (0:30, 1:13, 2:52) or a cloud lies before it (3:58) it goes on to another field
+let ice_time = keys(t, [(0, 14.5), (29.95, 19), (30.7, 38), (73, 44.4), (73.4, 101.1), (160, 114.1), (171, 115.8), (173, 183), (into_night, 192.7), (into_night + .04, 250), (306, 260.2)], way: .straight)
+let ice_share = keys(ice_time, [(14.5, .585), (19, .585), (38, .31), (44.4, .30), (102.6, .32), (104.2, .62), (106, .62), (110.2, .62), (112.9, .95), (115.8, .9), (183, .36), (192.7, .40), (250, .22), (306, .24)])
+let ice_from_west = smooth(102.4, 105.8, ice_time) * smooth(182, 116, ice_time)       // the veil that runs ahead of the storm: thickest there
+let ice_gone = (.10 * ice_time / 24, -.55 * ice_time / 24)
+let fire = smooth(-.10, .02, sun_sky.y) * sun_low * (1 - to_moon)          // the sun reaches it from below first
+let slit = t > 172 && !moon_up ? .4 : 0.0         // the evening's gold, low in the west
+let sky_stops = [0.0, .050, .115, .200, .320, .480, .760]
+fn heaven_at(way_: vec3, luck: float) -> colour {
+  let d = norm(way_)
+  let e = asin(clamp(d.y, -1, 1)); let flat = max(hypot(d.x, d.z), .001)
+  let along = (d.x * sun_flat.x + d.z * sun_flat.z) / flat
+  // bands: no two of one height, and higher towards a low sun
+  var u = e + .10 * (noise(d.x * 2.3 + d.y + 9, d.z * 2.3 + 9, 131) - .5) + .014 * luck
+  u = max(u, 0) * mix(1, along > 0 ? mix(1, .62, along) : mix(1, 1.30, -along), sun_low)
+  var i = 0; while i < 5 && u > sky_stops[i + 1] { i += 1 }
+  let k = clamp((u - sky_stops[i]) / (sky_stops[i + 1] - sky_stops[i]), 0, 1)
+  var c = mix(sky[i], sky[i + 1], floor(k * 3 + .5) / 3.0)
+  c = mix(c, mix(haze, sky[0], .4), .55 * smooth(.045, -.01, e + .01 * luck))
+  let from_band = d.x * .0200 + d.y * .3609 + d.z * .9324
+  if dark_sky > 0 && moon_up && abs(from_band) < .295 && e > .10 {          // the Milky Way: over the tower of the light
+    let off = from_band + .07 * (noise_at(d * 3 + (20, 20, 20), 133) - .5); let cloudy = noise_at(d * 9 + (20, 20, 20), 134) + .5 * noise_at(d * 21 + (20, 20, 20), 136)
+    let lane = smooth(.028, .006, abs(off + .03 + .05 * (noise_at(d * 6 + (30, 30, 30), 137) - .5)))          // the dark lane in its middle
+    let m = smooth(.26, .02, abs(off)) * (.25 + .75 * smooth(.45, 1.05, cloudy + .22 * luck)) * (1 - .55 * lane) * smooth(.10, .42, e)
+    c = mix(c, mix(sky[0], rgb(.80, .80, 1), .5), .40 * m)
+  }
+  if slit > 0 { let g = slit * smooth(-.1, .5, d.z / flat) * smooth(.34, .10, u); if g > .02 { c = mix(c, u < .045 ? rgb(1, .88, .52) : u < .11 ? rgb(1, .74, .36) : u < .19 ? rgb(.96, .56, .36) : rgb(.72, .44, .52), .95 * g) } }
+  // the ice: fibres that bend, in fields with sky between them
+  if e > .015 {
+    let q = (d.x, d.z) / (d.y + .16) + ice_gone; let a = q.x * .42 + q.y * .91; let b = q.x * .91 - q.y * .42
+    let bend = 1.6 * noise(a * .5 + 30, b * .55 + 30, 135)
+    let here = ice_share + .55 * ice_from_west * (.5 * d.z / flat + .1)
+    // first the wide fields alone: where they are too thin no thread can make ice of them, and most of the sky ends here
+    var thick_ = .56 * noise(a * .34 + 60, (b + bend) * .62 + 60, 137) + .07 * luck - (.86 - .52 * here) - .16 * smooth(.10, .015, e)
+    if thick_ > -.42 { thick_ += .42 * noise(a * .9 + 60, (b + bend) * 6 + 60, 138) }
+    if thick_ > 0 {
+      let heavy = smooth(0, .17, thick_)
+      let warm = fire * mix(.40, 1, smooth(-.5, .7, along)); let day_ = 1 - max(sun_low, dark_sky)
+      let cold = mix(mix(sky[2], sky[4], .35), sky[1], .35 * heavy)
+      let burning = heavy > .62 ? mix(sun_colour, sky[0], .45) : heavy > .28 ? mix(sky[1], sky[0], .3) : mix(sky[2], sky[1], .6)
+      let white = mix(mix(sky[1], rgb(1, 1, 1), .5), c, heavy > .6 ? .08 : heavy > .25 ? .34 : .62)
+      var ice = mix(cold, burning, warm); ice = mix(ice, white, day_ * (1 - warm))
+      ice = mix(ice, mix(c, sky[1], .45), .55 * ice_from_west * day_)            // a milky veil, not a white wall
+      c = mix(c, ice, (heavy > .28 ? .92 : .62) * (1 - .55 * dark_sky * (1 - warm)))
+    }
+  }
+  if sun_size > 0 && e > -.01 {                   // rings of light round the sun; its disc is a ball of its own: strokes of the sky are too broad for it
+    let off = acos(clamp(dot(d, sun_now), -1, 1)) + .006 * luck
+    let glow_ = off < sun_size * 2.1 ? .55 : off < sun_size * 4.2 ? .28 : off < sun_size * 8 ? .12 : 0
+    c = mix(c, mix(sun_colour, sky[0], .3), glow_ * smooth(.9, .55, cloud_share))
+  }
+  return c
+}
+let heaven_far = 20000.0
+fn heaven_flow() -> Course {                      // strokes run round the sky, in long low waves. local: metres round and up
+  let az = spot.local.x / heaven_far; let up = spot.local.y + heaven_far * (.030 * sin(3 * az + 1) + .014 * sin(5 * az + 2.2))
+  let round_ = max(cos(mid_row(up, spot.width) / heaven_far), .05)
+  // along and across are said, though the engine could find them: it asks the flow up to four times more for that, 10 ms a picture in 4K
+  let d = norm(spot.p - cam.o); let h = max(hypot(d.x, d.z), .02); let rise_ = (-d.x * d.y / h, h, -d.z * d.y / h)
+  return Course(s: spot.local.x * round_, t: up, around: 360° * heaven_far * round_, along: ((d.z, 0, -d.x) - rise_ * (.090 * cos(3 * az + 1) + .070 * cos(5 * az + 2.2))) / round_, across: rise_)
+}
+material Heaven 60 { ink = foam; haze = 0; traits = [.local, .lifts, .noedge, .nocrease]; nib = 21; length = 11; gap = 0; flow = heaven_flow(); paint = heaven_at((spot.p - cam.o) / heaven_far, spot.luck) }
+thing heaven() {
+  var points: [vec3] = []; var marks: [vec3] = []
+  for i in 0..=22 { let e = i == 0 ? -20° : -4° + 94° * pow((i - 1) / 21.0, 1.35)
+    for k in 0..=72 { let a = 180° + 5° * k; points += [cam.o + (sin(a) * cos(e), sin(e), cos(a) * cos(e)) * heaven_far]; marks += [(a * heaven_far, e * heaven_far, 0)] } }      // the seam in the east
+  mesh(72, points, Heaven(id: 1), marks)
+}
+// stars of our own, for the dome hides those of the engine. The brightest go last and come first
+thing stars_now() {
+  let on = max(keys(hour, [(0, .5), (9, 0)]), nightfall); if on <= 0 { return }
+  for i in 0..3200 {
+    let y = pow(rnd(i, 1, 141), .8); let a = 360° * rnd(i, 2, 141); let d = (cos(a) * sqrt(1 - y * y), y, sin(a) * sqrt(1 - y * y)); if y < .05 { continue }
+    let p = cam.o + d * 9000; if !seen(p, 60) { continue }
+    let bright_ = pow(rnd(i, 3, 141), 7); let there = smooth(1 - bright_, 1.25 - bright_, on * 1.25); if there < .05 { continue }
+    let size = 9000 / cam.zoom * cam.cy / 540 * (1.1 + 3.4 * bright_) * pow(max(50 / view.z, 1), .45)        // under a long lens each is larger
+      * (.88 + .12 * sin(t * (5 + 4 * rnd(i, 4, 141)) + i)); let s = cam.right * (.5 * size)
+    line(p - s, p + s, size, mix(mix(rgb(1, .98, .90), rgb(.80, .88, 1), rnd(i, 5, 141)), sky[4], 1 - there), Pen(min: 1))
+  }
+}
+
+// ---- fair clouds. Each has its place in the air, goes with the wind of its height and wells; none is ever left out
+struct Fair { p: vec3; size, tall, born, full, fine: float; seed: int; near: bool }
+let fair_wind = (1.2, 0, -8)
+let near_count = 12
+// where the shadow of a cloud at p (its place at 1:30) lies at second s, on the level 46, with the sun there
+fn shadow_of(p: vec3, s: float, to: vec3) -> vec2 { let q = p + fair_wind * (s - 90); let up = (q.y - 46) / max(to.y, .2); return (q.x - to.x * up, q.z - to.z * up) }
+fn spares_the_mill(p: vec3, size: float) -> bool {          // the leaf and the mill stand in the sun while the leaf comes down
+  for k in 0..9 { let q = shadow_of(p, 97 + 1.75 * k, norm(keys(103, sun_way))); if hypot(q.x + 40, q.y - 1088) < .62 * size + 45 { return false } } return true
+}
+let fair: [Fair] = {
+  var all: [Fair] = []; if domes(1.5, 1.5, 1) < -1 { return all }          // only the engine knows domes(): so this list is made when the film starts, and the compiler does not spend its steps on it
+  // over the valley: these throw the shadows. They stand to the south, the sun behind them
+  for i in 0..near_count {
+    let size = 300 + 330 * rnd(i, 4, 142); var p = (-900.0, 1010.0, 0.0)
+    for k in 0..24 { p = (-1300 + 1150 * rnd(i, 1 + 10 * k, 142), 1010 + 50 * rnd(i, 2, 142), 150 + 330 * i + 260 * rnd(i, 3 + 10 * k, 142)); if spares_the_mill(p, size) { break } }
+    all += [Fair(p, size, .46 + .2 * rnd(i, 5, 142), 66 + 9 * rnd(i, 6, 142), 100, 3, 700 + i, true)]
+  }
+  // behind the edge we fell from: they give the wall its height (1:20)
+  all += [Fair((190, 1000, -640), 760, .60, 56, 92, 1.5, 720, false), Fair((-160, 1000, -760), 520, .42, 58, 92, 2.2, 721, false), Fair((560, 1000, -820), 640, .5, 60, 96, 2.2, 722, false)]
+  // all round, in depth to the horizon. Each is a group on one flat base: a broad one, lower ones beside it, a rag
+  for i in 0..86 {
+    let far = i < 26 ? 3600 + 3600 * rnd(i, 1, 143) : 7500 + 23000 * pow(rnd(i, 1, 143), 1.15); let yaw = 360° * ((i * .618034 + .12 * rnd(i, 2, 143)) % 1)
+    let p = (far * sin(yaw), 985 + 50 * rnd(i, 3, 143), 700 + far * cos(yaw))
+    let from_tower = abs((yaw / 1° - 343 + 540) % 360 - 180); if far < 9000 && from_tower < 26 { continue }
+    let luck = pow(rnd(i, 4, 143), 1.7); let size = far > 7500 ? 1200 + 2300 * luck : 760 + 1100 * luck; let heap = (far > 7500 ? .40 : .42) + .30 * luck
+    let born = far > 7500 ? 24 + 26 * rnd(i, 6, 143) : 58 + 22 * rnd(i, 6, 143); let fine = (far - 1500) / 1060; let row = yaw + 90° + 24° * (rnd(i, 7, 143) - .5)      // beside each other as seen from the valley: behind each other their bases look like plates
+    all += [Fair(p, size, heap, born, 118, fine * (far > 7500 ? 1.8 : 1.45), 730 + 5 * i, false)]
+    for k in 1..(size > (far > 7500 ? 1700 : 1100) ? 5 : 3 + i % 2) {
+      let side = k % 2 == 0 ? 1 : -1; let off = size * (.42 + .20 * k) * (.8 + .3 * rnd(i, k, 146)) * side; let s = size * mix(.72, .30, k / 5.0) * (.8 + .4 * rnd(i, k, 147))
+      all += [Fair(p + (off * sin(row), size * .012 * rnd(i, k, 148), off * cos(row)), s, .44 + .26 * rnd(i, k, 149), born + 4 * k, 122, fine * 2.4, 730 + 5 * i + k, false)] }
+  }
+  return all
+}
+fn fair_place(f: Fair) -> vec3 = f.p + fair_wind * (t - 90)
+// They do not grow while one sees them: small ones until the title goes out of the picture and only fields are to be seen (1:13), then the great ones of noon;
+// those over the valley are there when we look up the wall (1:19)
+fn fair_grown(f: Fair) -> float {
+  let young = f.fine > 8 ? .55 : .34; if t < 73.2 { return smooth(f.born, f.born + 26, 52) * young }
+  if f.near { return t < 79.4 ? 0 : smooth(f.born, f.born + 26, 106) }
+  return smooth(f.born, f.born + 26, 106) * (young + (1 - young) * smooth(84, f.full, 106))
+}
+// Is it whole behind the land? Three lines from the lens over its top, a degree to spare: so nothing shows that is left out
+fn behind_land(p: vec3, size, tall: float) -> bool {
+  let d = p - cam.o; let far = hypot(d.x, d.z); let top = d.y + 1.3 * size * (tall + .1); let half = .75 * size; let side = (d.z, -d.x) / far
+  for k in -1..=1 { let q = (d.x + side.x * half * k, d.z + side.y * half * k); let long = hypot(q.x, q.y); var hides = false
+    for i in 0..15 { let s = 60 * pow(1.38, i); if s > min(long, 5200) { break }
+      if (height(cam.o.x + q.x * s / long, cam.o.z + q.y * s / long) - cam.o.y) / s > top / long + .018 { hides = true; break } }
+    if !hides { return false } }
+  return true
+}
+fn wells(size: float) -> float = 250 / size            // so that its heads rise at 5 m/s: they do .02 * size * pace
+fn before_tower(p: vec3) -> bool { let d = p - cam.o; return hypot(d.x, d.z) < 9500 && abs(atan2(d.x, d.z) / 1° - 12) < 26 }          // none stands before the great one
+thing fair_clouds() {
+  if t < 24 || t > 152 { return }
+  for f in fair { let p0 = fair_place(f); let to = (tower_foot.x - p0.x, 0, tower_foot.z - p0.z); let far = max(len(to), 1); let near_ = f.near ? 0 : smooth(9500, 5000, far)
+    let g = fair_grown(f); let p = p0; if t >= 106 && (before_tower(p) || under_deck(p, 1.3 * f.size * (f.tall + .1), .7 * f.size)) { continue }
+    if g < .015 || !seen(p + (0, .3 * f.size, 0), f.size) || behind_land(p, f.size, f.tall) { continue }
+    cumulus(p, size: f.size, grown: g, seed: f.seed, tall: f.tall, wind: (2, 0, -7), pace: wells(f.size), fine: f.fine)
+    // the large ones that stay get company: a lower heap on each side, on the same base; they are there before our look comes round to them (1:55)
+    if t > 103 && near_ > .2 && f.size >= 900 { for e in [-1, 1] { let r = f.size * (.34 + .10 * rnd(f.seed, e + 2, 151)) * e; cumulus(p + (r * to.z / far, 4 * e, -r * to.x / far), size: f.size * (.52 + .16 * rnd(f.seed, e + 4, 151)), grown: g * smooth(103, 107, t), seed: f.seed + 300 + e, tall: f.tall * .9, wind: (2, 0, -7), pace: wells(f.size), fine: 3.4 * f.fine) } } }
+}
+// Their shadows on the land: where the line to the sun goes through one. Reckoned on the level 46, twelve of them, once a picture
+let shade_spots: [vec4] = [shade_spot(i) for i in 0..12]
+fn shade_spot(i: int) -> vec4 {
+  let f = fair[i]; let g = fair_grown(f); if g < .02 || t < 79.4 || t > 139 { return (0, -99999, 1, 0) }
+  let q = shadow_of(f.p, t, sun_now); return (q.x, q.y, .5 * f.size * pow(g, .55), smooth(.02, .25, g))
+}
+fn covered(p: vec3) -> float {                    // cloud over p, 0 to 1. Ask: covered(p) > .5 + .3 * spot.luck, then it is shade
+  if t < 79.4 || t > 139 || sun_now.y < .2 { return 0 }
+  let k = (p.y - 46) / sun_now.y; let x = p.x - sun_now.x * k; let z = p.z - sun_now.z * k
+  let torn = .34 * (noise(x / 120 + 90, z / 120 + 90, 144) - .5) + .12 * (noise(x / 34 + 90, z / 34 + 90, 145) - .5); var most = 0.0
+  for i in 0..12 { let s = shade_spots[i]; let d = hypot(x - s.x, (z - s.y) * 1.15) / s.z + torn; if d < 1.1 { most = max(most, s.w * smooth(1.06, .92, d)) } }
+  return most
+}
+
+// ---- the Horn's banner: cloud that is born behind its tip and torn away to the east; always there, always streaming
+let horn_top = (3900, 1530, 1900)
+fn banner_gone() -> float {
+  let u = spot.local.z; let v = abs(spot.local.y)
+  let n = .55 * noise(spot.local.x / 150 + 90, spot.local.y * 1.6 + 90, 146) + .45 * noise(spot.local.x / 46 + 90, spot.local.y * 4 + 90, 147)
+  return smooth(-.10, .10, .28 + .85 * u * u + .45 * v * v - n + .16 * spot.luck)
+}
+fn banner_colour() -> colour {
+  let up = spot.local.y + .5 * spot.luck; let lit_ = spot.p.y > sunline_now
+  let sunny = up > .1 ? mix(foam.lit, sun_colour, .3) : up > -.5 ? foam.half : mix(foam.half, foam.shade, .5)
+  return mix(lit_ ? sunny : up > 0 ? foam.half : foam.shade, sky[2], .12 + .3 * spot.local.z)
+}
+material Banner 91 { ink = foam; haze = .3; traits = [.local, .lifts, .noedge, .nocrease]; nib = 9; length = 9; gap = 0
+  flow = Course(s: spot.local.x, t: 90 * spot.local.y); fade = banner_gone(); paint = banner_colour() }
+thing banner() {
+  if t > 125 || !seen(horn_top + (0, 60, -500), 900) { return }
+  var points: [vec3] = []; var marks: [vec3] = []
+  for i in 0..=26 { let u = i / 26.0; let s = 1250 * u; let half = 16 + 125 * pow(u, .8)
+    let c = horn_top + (90 * u, -14 + 95 * u + 26 * u * sin(5 * u - .12 * t), -s)
+    for k in 0..=6 { let v = k / 3.0 - 1; points += [c + (0, half * v, 0)]; marks += [(s - 30 * t, v, u)] } }
+  mesh(6, points, Banner(id: 1), marks)
+}
+
+// ---- mist: pale strokes with little colour, one behind the other, that are born, drift and go. Where it lies the land shows
+// through; the nearer to the lens the less of it
+fn mist_tone(h: float, p: vec3) -> colour {
+  let lit_ = sun_power > .3 && p.y > sunline_now
+  let c = h > .55 ? mix(sky[0], foam.lit, .55) : h > .25 ? mix(sky[1], foam.half, .55) : mix(sky[2], foam.half, .5)
+  return lit_ ? mix(c, sun_colour, h > .4 ? .35 : .15) : mix(c, mix(sky[3], haze, .5), .35)
+}
+// a bank of it round c, c.y its lower level (or the land, where that is higher): rx, rz half its width, deep its height,
+// thick 0 to 1, count strokes. It drifts by go metres a second
+thing mist(c: vec3, rx, rz, deep, thick: float, count, seed: int, go: vec3 = (.4, 0, .8), long: float = 0) {
+  if thick <= .01 || !seen(c + (0, .5 * deep, 0), max(rx, rz) + deep) { return }
+  for i in 0..int(1.7 * count) {
+    let life = 9 + 7 * rnd(i, 1, 150 + seed); let turn = t / life + rnd(i, 2, 150 + seed) + 40; let n = int(floor(turn)); let k = turn - n
+    let r = sqrt(rnd(i, n, 151 + seed)); let a = 360° * rnd(i, n, 152 + seed); let h = pow(rnd(i, n, 153 + seed), 1.4)
+    let x = c.x + rx * r * cos(a) + go.x * life * (k - .5); let z = c.z + rz * r * sin(a) + go.z * life * (k - .5)
+    let foot = height(x, z); if foot > c.y + 1.6 * deep { continue }
+    let y = max(foot, c.y) + deep * (.12 + .88 * h) * smooth(1.15, .55, r) + .25 * deep * (k - .5) * h
+    let wide = deep * (.12 + .26 * rnd(i, n, 154 + seed)); let half = (long > 0 ? long : 2.4 * deep) * (.7 + 1.5 * rnd(i, n, 155 + seed)); let p = (x, y, z)
+    let d = len(p - cam.o); let near = smooth(.8 * half, 2.2 * half, d) * smooth(1.5 * wide, 5 * wide, d)
+    let much = min(thick * sin(180° * k) * near * smooth(1, .6, r) * mix(.50, .24, h), .5); if much < .012 || !seen(p, half) { continue }
+    let side = norm((cam.o.z - z, 0, x - cam.o.x)) * half + (0, .06 * half * (rnd(i, n, 156 + seed) - .5), 0); let tone = mist_tone(h, p)
+    line(p - side, p + side, .7 * wide, tone, Pen(fade: 1 - .55 * much, taper: true, min: .5))
+    line(p - side * .62 + (0, .1 * wide, 0), p + side * .5, wide, tone, Pen(fade: 1 - .65 * much, taper: true, min: .5))
+  }
+}
+// the bank in which the brook leaves the moss, z 33 to 47: we fly through it, and while it is all that we see the dawn becomes the morning (score.onda, hour).
+// Broad strokes from the far end to the near one; those next to the lens clear away
+thing fog_bank() {
+  if t < 23 || cam.o.z > 47 { return } let there = smooth(23, 29.2, t); let n = 430
+  for i in 0..n { let z = 47.5 - 14.5 * i / n; let ahead_ = z - cam.o.z; if ahead_ < .5 { break }
+    let y = 255.5 + 15.5 * rnd(i, 1, 240); let x = river_x(z) + 30 * (rnd(i, 2, 240) - .5) + .35 * (t - 29) * (.6 + rnd(i, 3, 240)); let half = 4 + 5 * rnd(i, 4, 240); let wide = 1.3 + 1.3 * rnd(i, 5, 240)
+    let much = .62 * there * smooth(.5, 3.6, ahead_) * smooth(271.5, 266.5, y + 1.6 * noise(x / 7 + 40, i * .02 + 40, 241)); if much < .02 || !seen((x, y, z), half) { continue }
+    let h = clamp((y - 259) / 11 + .22 * (rnd(i, 6, 240) - .5), 0, 1); let c = mix(mix(mix(sky[2], haze, .5), mix(sky[1], foam.half, .4), smooth(.1, .5, h)), mix(sky[0], foam.lit, .4), smooth(.45, .9, h)); let tilt = .05 * half * (rnd(i, 7, 240) - .5)
+    line((x - half, y - tilt, z), (x + half, y + tilt, z), wide, c, Pen(fade: 1 - much, taper: true, min: .5)) }
+}
+// Inside it: 0:29.4 to 0:31.3 there is nothing else to see. Walls of strokes stand every 1.6 m across our way, to z 47.4, and three thin, torn ones after them; the fifth metre ahead is always
+// closed, and what is nearer clears away as it goes past. The light comes up behind it: from the pink of dawn through a grey with hardly a colour
+// to the white of the morning, in 1.7 s. The hour itself changes in the middle of that, unseen
+let mist_dawn = mix(looks, .718 + later); let mist_day = mix(looks, 2.0 + later); let mist_turn = (t - 29.4) / 1.7
+fn bank_tone(l: Look, half_, lit_: colour, h: float) -> colour = mix(mix(mix(l.sky[2], l.haze, .5), mix(l.sky[1], half_, .4), smooth(.1, .5, h)), mix(l.sky[0], lit_, .4), smooth(.45, .9, h))
+fn mist_inside(h, luck: float) -> colour {
+  let u = mist_turn + .14 * luck + .12 * (h - .5); let flat = mix(.5, h, max(smooth(.40, 0, u), smooth(.75, 1.05, u)))
+  let grey = mix(rgb(.79, .73, .77), rgb(.90, .85, .84), clamp(h, 0, 1))
+  return mix(mix(bank_tone(mist_dawn, rgb(.76, .70, 1), rgb(.97, .90, .87), flat), grey, smooth(0, .58, u)), bank_tone(mist_day, rgb(.80, .90, .98), rgb(1, .98, .90), flat), smooth(.52, 1, u))
+}
+thing in_the_mist() {
+  if t < 28.3 || t > 32 { return }
+  for w in 0..=19 { let z = 52.2 - 1.6 * w; let thin = w < 3; let ahead_ = z - cam.o.z; if ahead_ < .5 || ahead_ > 8.2 { continue }
+    let lean_ = .14 * (rnd(w, 1, 243) - .5); let bank_ = .5 * rnd(w, 2, 243)
+    for i in 0..30 { let wisp = i >= 12; let luck = rnd(w * 40 + i, 3, 243); let closes = pow(smooth(0, .75, t - 28.35 - .30 * luck), 2.6) * (thin ? .30 + .12 * w : 1) * smooth(32, 31.6, t); if closes <= 0 { continue }
+      let lean = lean_ + .05 * (luck - .5); let half = wisp ? 1.0 + 2.2 * rnd(w * 40 + i, 4, 243) : thin ? 2.5 + 3.5 * rnd(w * 40 + i, 4, 243) : 11.0; let x = 2.6 + (wisp || thin ? 11 * (rnd(w * 40 + i, 5, 243) - .5) : 0); let y = 262.7 + (wisp ? 7 * (rnd(w * 40 + i, 6, 243) - .5) : .92 * (i - 5.5) + bank_)
+      let much = closes * (wisp ? .55 * smooth(.6, 2.4, ahead_) * smooth(8, 5, ahead_) : smooth(.9, 5.0, ahead_)); if much < .02 { continue }
+      let c = mist_inside((y - 259) / 11 + .20 * (luck - .5) + (wisp ? .16 : 0), luck - .5) * (1 + (wisp ? .05 : .03) * (luck - .4)); let wide = wisp ? .35 + .7 * rnd(w * 40 + i, 7, 243) : 1.5
+      line((x - half, y - lean * half, z - (wisp ? .4 : 0)), (x + half, y + lean * half, z - (wisp ? .4 : 0)), wide, c, Pen(fade: max(1 - much, .03), taper: wisp || thin, min: .5)) } }
+}
+// The evening cloud, 3:56 to 4:00: a low flat one over the reeds, through which we climb. The walls of it stand across our way, one every .11 s of it; it is entered in the sun's last
+// light and left under the moon. While it is all that one sees, the hour goes on (score.onda, into_night)
+let cloud_last = mix(looks, 6.3 + later); let cloud_night = mix(looks, 8.8 + later)
+fn cloud_inside(h, luck: float) -> colour {
+  let old = bank_tone(cloud_last, rgb(.90, .68, .66), rgb(1, .90, .76), h); let grey = .4 * old.r + .4 * old.g + .2 * old.b
+  let u = (t - into_night) / 1.4 + .5 + .07 * luck + .10 * (h - .5); let flat = mix(.5, h, max(smooth(.40, 0, u), smooth(.70, 1.05, u)))
+  return mix(mix(mix(old, rgb(grey, .93 * grey, .98 * grey), .50) * (1.02 + .14 * h), mix(rgb(.50, .43, .60), rgb(.66, .57, .69), clamp(h, 0, 1)), smooth(0, .55, u)), bank_tone(cloud_night, rgb(.36, .42, .70), rgb(.66, .72, .94), flat), smooth(.50, 1, u))
+}
+thing evening_cloud() {
+  if t < 234.6 || t > 240.4 { return }
+  for w in 0..=32 { let s = 236.1 + .11 * w; let c = eye_at(s); let ahead_ = dot(c - cam.o, cam.ahead); if ahead_ < 1.2 || ahead_ > 75 { continue }
+    let v = view_at(s); let d = towards(v.x * 1°, v.y * 1°); let side = norm(cross((0, 1, 0), d)); let up_ = cross(d, side); let thin = w > 28 ? .45 - .10 * (w - 29) : 1.0; let lean_ = .10 * (rnd(w, 1, 245) - .5); let bank_ = 5 * rnd(w, 2, 245)
+    for i in 0..42 { let wisp = i >= 20 || thin < 1; let id = w * 40 + i; let luck = rnd(id, 3, 245); let closes = pow(smooth(0, 1.9, t - 234.9 - .5 * luck), 2.2) * thin; if closes <= 0 { continue }
+      let half = wisp ? 9 + 20 * rnd(id, 4, 245) : 95.0; let x = wisp ? 90 * (rnd(id, 5, 245) - .5) : 0; let y = wisp ? 62 * (rnd(id, 6, 245) - .5) : 6.0 * (i - 9.5) + bank_ - 2
+      let much = closes * (wisp ? .55 * smooth(4, 16, ahead_) * smooth(75, 45, ahead_) : smooth(4, 26, ahead_)); if much < .02 { continue }
+      let m = c + side * x + up_ * y; let to = side * half + up_ * (half * (lean_ + (wisp ? .05 : .014) * (luck - .5)))
+      line(m - to, m + to, wisp ? 3 + 5 * rnd(id, 7, 245) : 10.5, cloud_inside(y / 62 + .5 + .34 * (luck - .5) + (wisp ? .16 : 0), luck - .5) * (1 + (wisp ? .14 : .07) * (luck - .4)), Pen(fade: max(1 - much, .03), taper: wisp, min: .5)) } }
+}
+// and before the Horn the high meadow lies under a sea of it, as long as we look that way: nine rows, each to the knees or the crowns of what stands there
+thing sea_of_mist() {
+  if t > 24 { return } let there = smooth(24, 19, t)
+  for i in 0..9 { let s = 400 * pow(.72, i); let deep_ = 5.2 + .008 * s; let far_ = 1 - (i + 1) / 10.0
+    for k in 0..66 { let turn = .004 * t + rnd(k, 100 + i, 242); let u = turn % 1 - .5; let x = 2.7 * s * u; let h = pow(rnd(k, 120 + i, 242), 1.2) * (.62 + .5 * noise(x / (9 * deep_) + 3.7 * i + 40, i + .5, 242)); let half = s * (.12 + .14 * rnd(k, 140 + i, 242)); let wide = deep_ * (.22 + .16 * rnd(k, 160 + i, 242))
+      let p = (-2.8 + s * sin(62°) + x * cos(62°), 0, .8 + s * cos(62°) - x * sin(62°)); if !seen((p.x, height(p.x, p.z), p.z), half) { continue }
+      let to = (cos(62°) * half, 0, -sin(62°) * half); let a = p - to; let b = p + to; let up = (0, h * deep_, 0)
+      let c = mix(mix(mix(sky[4], haze, .45), mix(sky[3], haze, .5), smooth(.1, .5, h)), mix(sky[2], foam.half, .45), clamp(.62 * smooth(.3, .9, h) + .34 * far_, 0, 1))
+      line((a.x, height(a.x, a.z), a.z) + up, (b.x, height(b.x, b.z), b.z) + up, wide, c, Pen(fade: 1 - .60 * there * smooth(.5, .40, abs(u)), taper: true, min: .5)) } }
+}
+let meadow_mist = smooth(20, 34, t) * smooth(56, 44, t)
+let wood_mist = keys(t, [(36, .55), (46, .75), (52, .85), (56, 1), (58, .9), (61.5, 0)])
+thing mists() {
+  sea_of_mist(); fog_bank(); layer 1 { in_the_mist(); evening_cloud() }
+  if t < 46 {                                     // the spring: a breath over the water, and seas of it in the bowls towards the Horn
+    let gone = smooth(46, 27, t)
+    mist((-1, 262.1, 4), 9, 8, 1.1, .75 * smooth(33, 24, t), 60, 0, go: (.25, 0, .35), long: 2.6)
+    for b in [(330, 160, 8, 90), (640, 310, 13, 110), (1050, 510, 20, 110), (1650, 800, 34, 110), (2500, 1220, 60, 110)] {
+      let k = b.x / 640; let y = height(b.x, b.y); mist((b.x, y - 2, b.y), 260 * k, 330 * k, b.z, .95 * gone, int(b.w), 10 + int(k * 4), go: (2 * k, 0, -5 * k), long: 60 * k) }
+    // and down the valley, in the hollow of the wood
+    mist((0, 226, 262), 130, 80, 8, .8 * meadow_mist * smooth(46, 39, t), 130, 50, go: (.6, 0, 1.2), long: 22)
+    for i in 0..7 { let z = 112 + 16.0 * i; mist((river_x(z) + (i % 2 == 0 ? 9 : -7), river_y(z) - .3, z), 26, 11, 2.2, .62 * smooth(29, 32.5, t) * smooth(43.5, 39, t), 30, 330 + 5 * i, go: (.5, 0, .9), long: 8) }       // over the brook in the high meadow
+    for i in 0..4 { mist((-260 + 170 * i, 262 + 26 * rnd(i, 1, 157), 90 + 60 * rnd(i, 2, 157)), 60, 60, 12, .55 * smooth(24, 32, t) * smooth(45, 38, t), 26, 60 + i, go: (1.4, 1.5, -.6), long: 24) }       // rags along the walls
+  }
+  if t > 40 && t < 63 {                           // breast-high in the wood; it goes down the valley with us, thickens, tears at the edge
+    for i in 0..15 { let z = 216 + 10 * i; let ahead_ = z - cam.o.z; if ahead_ < -6 || ahead_ > 120 { continue }
+      let open = smooth(346, 326, z); mist((river_x(z), river_y(z) - .2, z), 34, 7, 2.6, smooth(40, 43, t) * wood_mist * (.55 + .45 * open) * (.7 + .5 * noise(i * .7, t * .12, 158)), 34, 70 + 5 * i, go: (.3, 0, 1.6), long: 6.5) }
+  }
+  if t > 72 && t < 100 {                          // round the plunge pool: blown outwards, low, so that the ring stays clear
+    let k = smooth(73, 77, t) * smooth(100, 92, t)
+    mist((-26, 48, 404), 20, 22, 6, .55 * k, 44, 160, go: (-3, 0, 2), long: 9); mist((27, 48, 404), 20, 22, 6, .55 * k, 44, 165, go: (3, 0, 2), long: 9)
+    mist((0, 48, 436), 34, 16, 4, .45 * k, 40, 170, go: (0, 0, 5), long: 10)
+  }
+}
+
+// ---- beams of the sun in the wood: where the crowns have a gap. They stand
+let shaft_way = norm(mix((-.50, .66, -.56), (-.58, .70, -.42), 0.5))      // a little more from the side than the sun: seen from behind they would be dots
+let beam_feet: [vec4] = [(-6, 250, 1.8, 0), (-3.5, 254, 1.1, 0), (7, 266, 2.4, 0), (-9, 276, 2.0, 0), (-5.5, 280, 1.2, 0), (4.5, 288, 1.4, 0), (9, 293, 1.7, 0), (-7, 304, 2.2, 0),
+  (-3.2, 308, 1.0, 0), (11, 324, 2.0, 0), (-8, 331, 1.6, 0)]
+thing beams() {
+  if t < 43 || t > 62 { return }
+  for b, i in beam_feet { let ahead_ = b.y - cam.o.z; let k = smooth(8, 22, ahead_) * smooth(78, 48, ahead_); if k <= 0 { continue }
+    let foot = (river_x(b.y) + b.x, 0, b.y); let p = (foot.x, height(foot.x, foot.z) - .3, foot.z)
+    beam(p + shaft_way * 25, p, wide: b.z, start: .82 * b.z, strength: k * (.80 + .25 * wander(t * .23 + 3 * i, 159)) * smooth(43, 47, t), dust: .34, tint: rgb(1, .93, .66), dark: .85, seed: i, wind: (.10, -.03, .22)) }
+}
+
+// ---- the foot of the fall: bursts that rise, are blown outwards and thin away; each in its own time
+thing spray_now() {
+  if t < 70 || t > 101 { return }
+  let on = smooth(70, 72, t) * smooth(101, 95, t)
+  for i in 0..46 { let turn = t * (.24 + .14 * rnd(i, 4, 118)) + rnd(i, 1, 118) + 9; let n = int(floor(turn)); let k = turn - n; let a = 360° * rnd(i, n, 119); let far = 5 + 15 * rnd(i, n, 120)
+    let up = 26 * rnd(i, n, 121) * rnd(i, n, 122) + 3
+    powder((far * cos(a) * (.4 + 1.1 * k), 49 + up * (1.7 * k - k * k), 392 + 17 * k + .6 * far * sin(a)), 2.6 + 6.5 * k, on * .17 * pow(1 - k, 1.3) * smooth(0, .12, k), 300 + i, k) }
+  // drops thrown up in fans, white against the wet rock
+  for i in 0..150 { let turn = t * (.7 + .4 * rnd(i, 1, 123)) + rnd(i, 2, 123) + 9; let n = int(floor(turn)); let k = turn - n; let a = 360° * rnd(i, n, 124); let v = 7 + 9 * rnd(i, n, 125)
+    let s = k * 1.5; let p = (2.5 * cos(a) + 4.5 * cos(a) * s, 48.4 + v * s - 4.9 * s * s, 388 + 2 * sin(a) + (3 + 4 * sin(a)) * s); if p.y < 48.3 { continue }
+    let v_now = (4.5 * cos(a), v - 9.8 * s, 3 + 4 * sin(a)) * .05; line(p - v_now, p + v_now, .13, foam.lit, Pen(min: .8, taper: true, fade: 1 - .8 * on * (1 - k))) }
+}
+
+material Sun 93 { ink = foam; traits = [.lifts, .local, .noedge, .nocrease]; nib = 5; gap = 0; glow = true; paint = mix(sun_colour, rgb(1, 1, .94), .6) }
+thing sky_far() {
+  layer -1 { heaven() }
+  if t > 172 && !moon_up && sun_size > .001 { layer -1 { lump(cam.o + sun_now * 15000, 15000 * sun_size, Sun(id: 1), around: 28, down: 18) } }
+  stars_now()
+  if t > 205 { layer -1 { lump(cam.o + moon_sky * 9000, 172, Moon(), around: 28, down: 18) } }          // one size always; pale by day, and it comes in over the picture's upper edge
+  if moon_up { glow(cam.o + moon_sky * 8800, 175, .42, tint: rgb(.72, .78, 1), dark: 1) }
+  fair_clouds(); banner()
+  storm_far()
+}
+thing sky_near() {
+  mists(); beams(); spray_now(); wings()
+  storm_near()
+  if t > 186 && t < 206 { bow(191, 42°, 1, 340); bow(191, 51°, -1, 350) }
+  if t > 72.4 && t < 75.8 { bow(73, 25°, 1, 360) }          // the ring in the spray. Real is 42°, the lens is too narrow for it
+  starlings()                                      // starlings.onda
+}
+// a rainbow: a ring of angle round the point opposite the light, seen from here; six bands. way: 1 red outside, -1 inside
+let bow_colours = [rgb(.98, .36, .30), rgb(1, .66, .30), rgb(1, .92, .46), rgb(.50, .86, .50), rgb(.36, .66, .96), rgb(.56, .40, .86)]
+thing bow(s, angle: float, way: int, id: int) {
+  let far = s < 100 ? 34.0 : 1050.0; let back = -sun_now; let side = norm(cross(back, (0, 1, 0))); let up_ = cross(side, back)
+  for c, k in bow_colours { let a = angle - way * (k - 2.5) * (s < 100 ? .55° : .42°); var ps: [vec3] = []
+    for i in 0..=72 { let b = 360° * i / 72; ps += [cam.o + (back * cos(a) + (side * cos(b) + up_ * sin(b)) * sin(a)) * far] }
+    var edge: [vec3] = []; let w = far * (s < 100 ? .0052 : .0040)
+    if s > 100 {                                  // the great bow: lines, a veil of this size costs 7 ms
+      for i in 0..72 { line(ps[i], ps[i + 1], 1.9 * w, mix(c, sky[2], way < 0 ? .45 : .12), Pen(min: .8, fade: 1 - (way < 0 ? .36 : .56) * bow_now)) } continue }
+    for p in ps { let out = norm(p - cam.o - back * dot(p - cam.o, back)); edge += [p - out * w, p + out * w] }
+    mesh(1, edge, Bow(mix(c, sky[2], way < 0 ? .45 : .12), id: id + k)) }
+}

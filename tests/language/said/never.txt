@@ -1,0 +1,162 @@
+=== right S
+fn fail(what: text) -> never { stop("no: {what}") }
+fn worse(what: text) -> never { print(what); fail(what) }
+fn f(x: int) -> int { if x > 0 { return x } fail("{x}") }
+fn g(x: int) -> int = x > 0 ? x : fail("{x}")
+fn h(x: int) -> int { let y = x < 0 ? stop("{x}") : x; return y }
+fn k(x: int) -> int { while true { if x > 0 { fail("{x}") } } }
+fn all(xs: [int]) { for x in xs { if x > 9 { fail("{x}") } print("{x}") } }
+export fn go() { print("{f(1)} {g(2)} {h(3)} {k(4)}"); all([5]) }
+--- right
+=== with_else S
+fn fail(what: text) -> never { stop("no: {what}") }
+fn number_of(s: text) -> int { let n = whole(s) else why { fail(why) } return n }
+export fn go() { print("{number_of("3")}") }
+--- right
+=== nothing_behind_it S
+fn fail(what: text) -> never { print(what) }
+fn worse(what: text) -> never { }
+fn perhaps(x: int) -> never { if x > 0 { stop("no") } }
+fn until(x: int) -> never { while x > 0 { stop("no") } }
+fn leaves(x: int) -> never { while true { if x > 0 { break } } }
+export fn go() { fail("a"); worse("b"); perhaps(1); until(1); leaves(1) }
+--- 1:32: fail never comes back, so nothing may lead to its end: the last statement must be stop(...), or a call of another such function
+--- 2:4: worse never comes back, so nothing may lead to its end: the last statement must be stop(...), or a call of another such function
+--- 3:31: perhaps never comes back, so nothing may lead to its end: the last statement must be stop(...), or a call of another such function
+--- 4:29: until never comes back, so nothing may lead to its end: the last statement must be stop(...), or a call of another such function
+--- 5:30: leaves never comes back, so nothing may lead to its end: the last statement must be stop(...), or a call of another such function
+=== it_gives_something S
+fn a() -> never { return }
+fn b() -> never { return 1 }
+fn c() -> never = 1
+fn d() -> never = stop("no")
+fn e() -> never { return stop("no") }
+fn f() -> never { 1 }
+export fn go() { a(); b(); c(); d(); e(); f() }
+--- 1:19: it says -> never, so there is no return: it ends with stop(...), or with a call of another such function
+--- (the same in line 2, line 5)
+--- 3:19: it says never, and this gives a whole number (int)
+--- 4:19: this gives no value, so it stands in { } and not behind =
+--- 6:19: this value is made and not used. Is there a return missing?
+--- 6:19: f never comes back, so nothing may lead to its end: the last statement must be stop(...), or a call of another such function
+=== no_value S
+fn fail(what: text) -> never { stop("no: {what}") }
+export fn go() {
+  let a = fail("a")
+  let b: int = fail("b")
+  print("{fail("c")}")
+  let d = 1 + fail("d")
+  let e = [fail("e"), 1]
+  if fail("f") { }
+}
+--- 3:3: this gives no value
+--- 4:16: b wants a whole number (int), and this never comes back
+--- 5:10: never cannot be written into a text
+--- 6:11: a whole number (int) + never does not go
+--- 7:23: a list holds things of one kind: never and a whole number (int)
+--- 8:6: if wants a yes or no (bool), and this never comes back
+=== neither_side S
+fn fail(what: text) -> never { stop("no: {what}") }
+export fn go() {
+  let x = 3
+  let a = x > 2 ? fail("a") : fail("b")
+  let b = x > 2 ? stop("a") : fail("b")
+  x > 2 ? fail("a") : fail("b")
+}
+--- 4:11: neither side of the : gives a value: write if ... { } else { }
+--- (the same in line 5, line 6)
+=== as_a_type S
+struct Bird { name: never }
+fn a(x: never) { }
+fn b() -> never? { stop("no") }
+fn c(x: [never]) { }
+fn d(m: [int: never]) { }
+export fn go() { let x: never = 1; let y: int = never }
+--- 1:15: a field cannot be never
+--- 2:6: a value cannot be never
+--- 3:11: never? cannot be: what fails comes back and says why
+--- 4:10: never cannot be kept: a list, a table and a field hold values
+--- (the same in line 5)
+--- 6:33: x wants never, and this is a whole number (int)
+--- 6:49: nothing here is called never
+=== which_side_fits S
+fn fail(what: text) -> never { stop("no: {what}") }
+export fn go() {
+  let x = 3
+  let a: text = x > 2 ? 1 : fail("a")
+  let b: [text] = x > 2 ? fail("b") : [1, 2]
+  let c: [text] = x > 2 ? [] : fail("c")
+  let d = x > 2 ? [] : fail("d")
+  let e: float = x > 2 ? 1 : fail("e")
+  let f: long = x > 2 ? fail("f") : x
+  print("{a} {b.count} {c.count} {d.count} {e} {f}")
+}
+--- 4:17: a wants a text, and this is a whole number (int)
+--- 5:40: this list wants a text, and this is a whole number (int)
+--- 7:3: an empty list needs its type: d: [float] = []
+=== handed_over S
+fn fail(x: int) -> never { stop("no: {x}") }
+fn say(x: int) { print("{x}") }
+fn does(h: fn(int), x: int) { h(x) }
+fn ends(h: fn(int) -> never, x: int) -> int { if x > 0 { return x } h(x) }
+fn gives(h: fn(int) -> int, x: int) -> int = h(x)
+export fn go() { does(fail, 1); print("{ends(fail, 1)}"); print("{ends(say, 1)}"); print("{gives(fail, 1)}") }
+--- 6:72: h of ends wants fn(int) -> never, and this is fn(int)
+--- 6:98: h of gives wants fn(int) -> int, and this is fn(int) -> never
+=== for_c S
+extern fn exit(code: int) -> never
+given fn give_up(code: int) -> never { stop("given up with {code}") }
+extern fn on_trouble(tell: fn(int) -> never)
+export fn ended(code: int) -> never { exit(code) }
+fn end(code: int) -> int { if code > 0 { exit(code) } give_up(code) }
+export fn go() { on_trouble(ended); print("{end(3)}") }
+--- right
+=== a_pass S
+pass each[i](x: int) -> never on cores { stop("{x}") }
+export fn go() { each[3](1) }
+--- 1:25: a pass comes back when all its points are done
+=== other_languages S
+fn a() -> noreturn { stop("no") }
+fn b() -> Never { stop("no") }
+fn c() -> void { }
+export fn go() { a(); b(); c() }
+--- 1:11: there is no type noreturn. Do you mean never?
+--- 2:11: there is no type Never. Do you mean never?
+--- 3:11: there is no type void. Do you mean nothing?
+=== nothing_after_it S
+fn fail(what: text) -> never { stop("no: {what}") }
+fn f() -> int { fail("a"); print("b"); return 1 }
+fn g() -> int { return 1; print("b") }
+export fn go() { print("{f()} {g()}") }
+--- 3:27: this is never reached
+=== in_a_film T
+fn bad(x: float) -> never { stop("there is no {x}") }
+fn height_of(x: float) -> float = x > -100 ? x : bad(x)
+let first = height_of(3)
+world { let y = t > 9 ? bad(t) : t; box((first, y, 0), (1, 1, 1), Rock()) }
+--- right
+=== at_the_top T
+fn bad(x: float) -> never { stop("there is no {x}") }
+let first = rnd(1, 2, 3) > 2 ? 1.0 : bad(3)
+world { box((first, 0, 0), (1, 1, 1), Rock()) }
+--- 1:29: there is no 3
+=== in_a_stroke T
+fn bad(x: float) -> never { stop("there is no {x}") }
+fn shade(x: float) -> float = x > -100 ? x : bad(x)
+material Odd 9 { ink = stone; glow = shade(spot.p.x) > 2 }
+world { box((0, 0, 0), (1, 1, 1), Odd()) }
+--- 2:46: the glow of Odd calls shade. All of this runs on the graphics chip, once for every stroke or pixel, and there it cannot be that the film is stopped. Work it out before: let x = ... at the top of the file
+=== own_name T
+fn never(x: float) -> float = x * 2
+world { box((never(1), 0, 0), (1, 1, 1), Rock()) }
+--- right
+=== meant_as_never S
+fn a() -> nevr { fail("x") }
+fn b() -> None { let x = 3 }
+fn c() -> [f32] { let x = 3 }
+fn fail(what: text) -> nevr { print(what) }
+--- 1:11: there is no type nevr. Do you mean never?
+--- (the same in line 4)
+--- 2:11: there is no type None. Do you mean nothing?
+--- 3:12: there is no type f32. Do you mean float?
+--- 3:19: c has to give a value on every way through: the last statement must be return ...

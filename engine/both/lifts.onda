@@ -1,0 +1,134 @@
+// lifts.onda: LIFTS: strokes that keep their size while the camera comes and goes.
+use system
+
+// The course of a material's own strokes. Gives how far the thing is stretched there.
+fn course_of(m: Material, t: Tri, flags: int, p, local, n: vec3, var r: Run) -> float {
+  let is_bed = t.mat == GROUND && on_bed(p, &r)
+  if !is_bed { r = run_of(m, t, flags, p, local, n) }
+  let turned = is_turned(t) && !is_bed
+  if is_bed || !has(flags, FACES) { lie_down(&r, turned ? local_normal(t, n) : n) }
+  if !turned { return 1 }
+  let wide = dot(r.across, r.across)
+  r.along = in_world(t, r.along)
+  r.across = in_world(t, r.across)
+  // wide is 0 where the strokes' own directions stand upright on this face
+  return wide > 1e-12 ? sqrt(dot(r.across, r.across) / wide) : 1
+}
+
+fn is_nothing(v: vec3) -> bool = v.x == 0 && v.y == 0 && v.z == 0
+
+// The course a little way from a spot, in the same row of strokes: another may measure s otherwise.
+// way: on the triangle, one long; own: the same in Spot.local. step: how far, then how far it was.
+fn beside(f: Frame, s: Spot, w: Course, way, own: vec3, var step: float) -> Course {
+  var q = s; var c = w
+  for i in 0..2 {
+    q.p = s.p + way * step
+    q.local = s.local + own * step
+    c = w
+    film_flow(f, q, &c)
+    if i == 1 || floor(c.t / w.width) == floor(w.t / w.width) { break }
+    step = -step
+  }
+  return c
+}
+// How much s changes, once round a thing that meets itself or not.
+fn s_change(a, b: Course) -> float = a.around > 0 ? remainderf(b.s - a.s, a.around) : b.s - a.s
+
+// A flow that gives only s and t: along and across from the flow at two places close by.
+fn feel_out(f: Frame, t: Tri, s: Spot, var w: Course) {
+  let side_a = t.p[1] - t.p[0]; let side_b = t.p[2] - t.p[0]
+  let ka = 1 / len(side_a); let kb = 1 / len(side_b); let a = side_a * ka; let b = side_b * kb
+  var da = .15 * w.width; var db = da
+  let x = beside(f, s, w, a, (t.local[1] - t.local[0]) * ka, &da)
+  let y = beside(f, s, w, b, (t.local[2] - t.local[0]) * kb, &db)
+  let sa = s_change(w, x) / da; let sb = s_change(w, y) / db // for one metre along each side
+  let ta = (x.t - w.t) / da; let tb = (y.t - w.t) / db
+  let k = sa * tb - sb * ta
+  if abs(k) > .04 {
+    w.along = (a * tb - b * ta) * (1 / k)
+    w.across = (b * sa - a * sb) * (1 / k)
+    return
+  }
+  // s stands still on this face, or runs with t: in that direction it is one stroke, else the way to its
+  // middle would be kilometres long. across is where t grows
+  let slant = dot(a, b); let up = a * (ta - slant * tb) + b * (tb - slant * ta); let steep = dot(up, up)
+  if steep > 1e-3 { w.across = up * ((1 - slant * slant) / steep) }
+}
+
+// cover: 1, or 0 where one sees what is behind: only in a veil (FADES), where a stroke is missing and where
+// the paper would show. There a stroke is never half there: while it comes it grows from its middle to its
+// ends.
+export fn lifting(f: Frame, t: Tri, m: Material, flags: int, mesh: bool, p, local, n: vec3,
+                  var cover: float) -> vec3 {
+  let eye = f.cam.o; let to_p = p - eye
+  var s = Spot(p, local, n, 0, 0, 0, 0, 0, t.id, t.mat, 0, 0, 0, 0, 0, 0)
+  var r = Run((0, 0, 0), (0, 0, 0), 0, 0, m.nib, m.length)
+  let stretch = has_flow(m) ? 1.0 : course_of(m, t, flags, p, local, n, &r)
+  // The width wanted here is nib times the distance; all widths are powers of two. A film may give corners
+  // that are no numbers; max() keeps its first then, here as elsewhere the one that surely is a number.
+  let nib = r.nib * canvas.unit / f.cam.f / max(1e-3, stretch); let nib2 = nib * nib
+  let far2 = dot(to_p, to_p)
+  var set = floor(.5 * log2(far2 * nib2) + .6)
+  let sun = dot(n, f.sun); let fill = f.inside != 0 ? dot(n, f.inside_light) : 0.0
+  let is_veil = has(flags, FADES); cover = 1
+  var left = 1.0; var i = 0; var all = (0, 0, 0)
+  while i < 3 && left > .01 {
+    var w = Course(s: 0, t: 0, width: 0, length: 0, around: 0, along: (0, 0, 0), across: (0, 0, 0), seed: 0)
+    var k = Whole(0, 0, 0, 0, 0, 0, 0, 0)
+    var row = (0, 0, 0); var away2 = 0.0; var luck = 0.0; var share = 0.0; var seed = 0
+    while share <= 0 { // finds the next stroke seen here, so that threads that run together paint together
+      w = Course(s: r.s, t: r.t, width: ldexpf(1, set), length: r.length, around: 0, along: r.along,
+                 across: r.across, seed: 0)
+      s.p = p
+      if has_flow(m) {
+        film_flow(f, s, &w)
+        if is_nothing(w.along) && is_nothing(w.across) { feel_out(f, t, s, &w) }
+      }
+      seed = m.seed * 7 + 16 * set + w.seed + (t.id & 15)
+      k = whole_stroke(w, seed)
+      row = to_p + w.across * (k.t - w.t)
+      let middle = row + w.along * (k.mid - w.s)
+      away2 = max(.01 * far2, dot(middle, middle))
+      luck = k.r - .5
+      share = 1                                   // the last always is, which ends this
+      if i < 2 { // all of a stroke goes at once, each a little sooner or later than the others
+        share = smooth(0, .15, .5 * log2(away2 * nib2) + .8 * luck - set)
+      }
+      i += 1
+      set -= 1
+    }
+    if is_veil && share < 1 {
+      if abs(2 * k.e - 1) >= share { continue }
+      share = 1
+    }
+    s.p = has(flags, STEADY) ? p : eye + (row + w.along * (colour_from(k, w, seed) - w.s))
+    s.dist = sqrt(away2)
+    s.jn = luck
+    s.s = k.mid
+    s.t = k.t
+    let slope = sun + (m.ragged > 0 ? luck * m.ragged : has(flags, ROUND) ? luck * .16 : 0)
+    s.shadow = slope > 0 && surface_shadowed(f, s.p, p, n, flags, mesh) ? 1 : 0
+    s.nl = f.inside != 0 ? fill : slope
+    var c = paint(f, &s, s.dist * (1 + .16 * luck)) // so haze comes stroke by stroke too
+    let is_thin = m.gap > 0 && s.glow == 0 && shows_paper(k, seed)
+    if is_veil { cover = is_thin || rnd(k.row, k.n, seed + 10) < s.fade ? 0 : 1 }
+    else if is_thin { c = mix(c, f.under, m.gap) }
+    all += (has(flags, EVEN) ? c : c * ink_of(k, seed)) * (left * share)
+    left *= 1 - share
+  }
+  return all
+}
+
+// A mark on the ground is wide enough from 25 units on and too wide from 100; there the marks of
+// the next smaller squares have come. Gives how much of it is seen; dist: from the camera.
+export fn mark_lifts(f: Frame, m: Mark, var dist: float) -> float {
+  let way = m.p - f.cam.o
+  let away2 = dot(way, way); let units = m.size * f.cam.f / canvas.unit; let units2 = units * units
+  if units2 <= 625 * away2 || units2 >= 10000 * away2 { return 0 }
+  dist = sqrt(away2)
+  let bigger = log2(units / dist) - 4.643856; let smaller = 2 - bigger // log2(25)
+  let z = dot(way, f.cam.F); let facing = -dot(m.n, way) / dist
+  return smooth(0, .15, bigger - .5 * rnd(m.seed, 7, 6)) *
+         smooth(0, .15, smaller - .5 * rnd(m.seed, 8, 6)) * smooth(2.5, 3.5, z) *
+         smooth(0, .06, facing)
+}

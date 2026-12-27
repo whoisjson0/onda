@@ -1,0 +1,50 @@
+// Washing on a line and a flag in a gust
+use wind
+use cloth
+
+film "The line" { powder_ink = smoke; haze_range = Haze(near: 200, far: 900, most: .7) }
+ink grass, smoke, wood
+ground { size = 4096
+  fn height(x, z: float) -> float = .4 * noise(x / 40, z / 40, 1)
+  fn kind(p, n: vec3) -> Ink = grass
+}
+material Ground 1 { ink = grass; traits = [.soft, .lifts]; gap = 0 }
+material Post 2 { ink = wood; traits = [.casts] }
+look day {
+  grass  .72 .80 .36 | .40 .62 .36 | .16 .34 .46
+  smoke    1   1 .95 | .86 .88   1 | .58 .62 .96
+  wood   .92 .86 .76 | .62 .52 .54 | .32 .26 .44
+  sky      1 .90 .62 |   1 .82 .60 | .92 .86 .78 | .62 .84 .92 | .34 .72 .94 | .18 .56 .92 | .10 .42 .86
+  sun      1 .97 .80; haze .60 .74 .97; under 1 .46 .24
+}
+
+let post = [(-5, 3.1, 0), (0, 3.1, 0), (5, 3.1, 0)]
+// A place on the line, which hangs through between the posts
+fn on_line(x: float) -> vec3 {
+  let u = (x + 5) % 5 / 5
+  return (x, 3.05 - .9 * u * (1 - u), 0)
+}
+let sheets = [
+  cloth_run(on_line(-4.6), on_line(-2.4), long: 2, seed: 1),
+  cloth_run(on_line(-2.1), on_line(-.4), long: 1.7, pegs: [12, 15, 17], seed: 2),      // the wind takes this one
+  cloth_run(on_line(.5), on_line(2.6), long: 2, pegs: [1e9, 1e9, 14], seed: 3),
+  cloth_run(on_line(3.1), on_line(4.4), long: 1.1, seed: 4)]
+let banner = cloth_run((8, 7, 2), (8, 5.2, 2), long: 2.9, falls: (1, 0, 0), seed: 5)
+
+world {
+  for p in post { box((p.x, 1.5, p.z), (.06, 1.65, .06), Post()) }
+  for i in 0..32 {
+    let a = -5 + i * .3125
+    let b = i % 16 == 15 ? post[div(i, 16) + 1] - (0, .05, 0) : on_line(a + .3125)
+    line(on_line(a), b, .02, wood.lit, Pen(min: 1.2))
+  }
+  box((8, 3.6, 2), (.06, 3.6, .06), Post())
+  for s, i in sheets { cloth(s, id: i) }
+  cloth(banner, lit: rgb(1, .42, .26), shade: rgb(.46, .12, .36), id: 9)
+}
+shot "The line" 6s {
+  wind = (mix(3, 21, smooth(.3, .7, t)), 0, mix(1.5, 9, smooth(.3, .7, t)))
+  gusts = .6
+  camera = Camera(from: (1, 3, -12), to: (1.5, 3, 0), angle: 52°)
+  sun = (-.5, .6, -.5)
+}

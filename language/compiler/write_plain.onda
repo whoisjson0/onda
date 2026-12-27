@@ -1,0 +1,373 @@
+// write_plain.onda: loops of nothing but arithmetic. C can do several rounds of such a loop at once, if all
+// of them go the same way and none can stop. So three things are written otherwise there. The first:
+//
+//   for o in near { if o.w > 0 { dark = max(dark, 1 / o.w) } }
+//   float dark_before_1_ = dark;
+//   for (...) {
+//     bool if_2_ = o.w > 0.f;
+//     dark = max_float_(dark, if_2_ ? 1.f / o.w : dark_before_1_);
+//   }
+//
+// dark is never less than it was before the loop, so where the condition does not hold it stays what it is: also
+// -0 and what is no number, for max and min give back the first of two unless the second is larger, or smaller.
+// The second: whether all places are there is asked once, before the loop. If one might not be, the same loop
+// runs with a check at each place, as everywhere else: it stops at the right one, or finds that all is well.
+// The third: of c ? xs[i] : xs[i + 1] both are read, once it is known that both are there (pick_float_).
+use system
+
+struct CWhen { by: int; is_yes: bool }                 // what is done only if a condition holds, or does not
+struct COpen { place: int; when: [CWhen] }
+struct CPlain {
+  own: [int] = []                 // locals that the loop brings: its names, and the lets and vars in it
+  open: [COpen] = []              // places a[b] that need a check
+  best: [int] = []                // the .set x = max(x, e) or min(x, e) under an if, where x is from outside
+  others: [int] = []              // all other .set of something from outside that is no place in a list
+  tests: [text] = []              // what has to hold if all places are there
+  when: [CWhen] = []              // the conditions round what is looked at now
+  picks: [int] = []               // all c ? a : b
+  is_function: bool = false       // it is no loop, but the body of a function that a loop calls
+}
+var c_best: [int] = []            // the .set of the loop in work that become a choice,
+var c_best_before: [text] = []    // and the name of what stood there before the loop
+var c_if = ""                     // under an if that is none in C: the variable with what it says
+var c_are_there: [int] = []       // the b of places a[b] of which that is known by now
+var c_picks: [int] = []           // the c ? a : b of which a and b may both be worked out: see c_find_picks
+
+// ---- which loops? ----
+fn c_plain_loop(n: int) -> CPlain {                    // of the .for_ n; if it is another one: CPlain()
+  var p = CPlain(own: [nodes[k].decl for k in kids_of(n)])
+  if c_on_chip || c_is_short(n) || !c_is_plain_body(nodes[n].b, &p) { return CPlain() }
+  if (c_signs(nodes[n].a) & c_acts) != 0 { return CPlain() }     // its head changes what is asked before it
+  if !c_goes_together(n, p) || !c_find_tests(n, &p) { return CPlain() }
+  return p
+}
+fn c_is_short(n: int) -> bool {   // fewer rounds than C does at once
+  let over = nodes[n].a; let is_range = nodes[over].kind == .range
+  if is_range && c_is_tabled(nodes[over].b) { return false }                                // it can change
+  return (is_range ? range_count(over) : known_count(over)) in 0..8
+}
+fn c_is_plain_body(n: int, var p: CPlain) -> bool {
+  if nodes[n].kind == .if_ { return c_is_plain_statement(n, &p) }      // else if
+  for k in kids_of(n) { if !c_is_plain_statement(k, &p) { return false } }
+  return true
+}
+fn c_is_plain_statement(n: int, var p: CPlain) -> bool {
+  let node = nodes[n]
+  if node.kind == .let_ || node.kind == .var_ {
+    p.own += [node.decl]
+    return node.c == 0 && is_simple(locals[node.decl].type) && c_is_plain(node.b, &p)
+  }
+  if node.kind == .if_ {
+    let outer = p.when
+    if !c_is_plain(node.a, &p) { return false }
+    p.when = outer + [CWhen(n, true)]
+    if !c_is_plain_body(node.b, &p) { return false }
+    p.when = outer + [CWhen(n, false)]
+    if node.c > 0 && !c_is_plain_body(node.c, &p) { return false }
+    p.when = outer
+    return true
+  }
+  if node.kind == .return_ { return p.is_function && c_is_plain(node.b, &p) }
+  if node.kind != .set || c_may_stop(n) { return false }
+  if !c_is_plain(node.a, &p) || !c_is_plain(node.b, &p) { return false }
+  let root = c_root(node.a); let is_own = root.local > 0 && root.local in p.own
+  if is_own || p.is_function { return is_own }         // what else a function changes, everybody would see
+  if c_has_index(node.a) { return true }
+  if root.local == 0 || c_locals[root.local].form != .plain { return false }
+  if p.when.count > 0 && c_is_best(n) { p.best += [n] } else { p.others += [n] }
+  return true
+}
+fn c_is_best(n: int) -> bool {    // x = max(x, e) or min(x, e)
+  let node = nodes[n]; let b = nodes[node.b]
+  return node.sign == .becomes && b.kind == .call && b.means == .always && b.sign in [.min, .max]
+    && b.count == 2 && types[nodes[node.a].type].form in [.fraction, .whole]
+    && nodes[node.b].type == nodes[node.a].type && c_same_place(node.a, nodes[kid(node.b, 0)].b)
+}
+let c_plain_functions = [Word.min, .max, .abs, .clamp, .mix, .smooth, .dot_product, .cross, .len, .norm,
+  .floor, .ceil, .sqrt, .int, .float, .rgb]
+fn c_is_plain(n: int, var p: CPlain) -> bool {         // arithmetic, and a look at places in lists
+  let node = nodes[n]
+  if node.kind == .number || node.kind == .hex { return true }
+  if !is_simple(node.type) { return false }
+  if node.kind == .name { return node.means in [.local, .top, .yes_no] }
+  let is_part = node.kind == .field && (node.sign != .count || is_simple(nodes[node.a].type))      // colour.r
+  if is_part { return c_is_plain(node.a, &p) }
+  if node.kind in [.field, .place] { return c_is_plain_way(n, &p) }
+  if node.kind == .minus || node.kind == .not_ { return c_is_plain(node.a, &p) }
+  if node.kind == .choice || node.kind == .two && node.sign in [.both, .either] {
+    let outer = p.when
+    if !c_is_plain(node.a, &p) { return false }
+    p.when = outer + [CWhen(n, node.sign != .either)]
+    if !c_is_plain(node.b, &p) { return false }
+    p.when = outer + [CWhen(n, false)]
+    if node.c > 0 && !c_is_plain(node.c, &p) { return false }
+    p.when = outer
+    if node.kind == .choice { p.picks += [n] }
+    return true
+  }
+  if node.kind == .two {
+    if c_may_stop(n) || !(node.sign in [.plus, .minus, .times, .over_sign, .same, .other, .at_most, .at_least,
+      .below, .above, .bits_or, .bits_and, .bits_xor]) { return false }
+    return is_simple(nodes[node.a].type) && c_is_plain(node.a, &p) && c_is_plain(node.b, &p)
+  }
+  if node.kind != .call && node.kind != .vector { return false }
+  let is_known = node.kind == .vector || node.means == .always && node.sign in c_plain_functions
+  if !is_known && !(node.means == .top && c_is_plain_function(n)) { return false }
+  if node.kind == .call && c_may_stop(n) { return false }
+  for k in kids_of(n) { if !c_is_plain(node.kind == .call ? nodes[k].b : k, &p) { return false } }
+  return true
+}
+// fn upwind(u, a, b: float) -> float = u > 0 ? a : b: C puts it where it is called, so it has to be plain,
+// too. None with a loop in it: that might never end where the condition round the call does not hold.
+var c_plain_known: [int] = []     // by decl: 0 nobody has asked, 1 is being looked at, 2 no, 3 yes
+fn c_is_plain_function(call: int) -> bool {
+  let d = nodes[call].decl; let f = nodes[decls[d].node]
+  let is_whole = f.b > 0 && f.mark == .no_word && nodes[call].count == f.count
+  if decls[d].kind != .function || !is_whole { return false }
+  while c_plain_known.count < decls.count { c_plain_known += [0] }
+  if c_plain_known[d] == 0 {
+    c_plain_known[d] = 1
+    var p = CPlain(is_function: true)
+    c_plain_known[d] = c_is_plain_body(f.b, &p) && p.open.count == 0 ? 3 : 2
+  }
+  return c_plain_known[d] == 3
+}
+fn c_is_plain_way(n: int, var p: CPlain) -> bool {     // w.rows[y][x]: a name, then fields and places
+  let node = nodes[n]
+  if node.kind == .name { return node.means in [.local, .top] && !c_hangs_on_time(n) }
+  if !(node.kind in [.field, .place]) || !c_is_plain_way(node.a, &p) { return false }
+  if node.kind == .field { return true }
+  let is_one = types[nodes[node.a].type].form in [.list, .fixed] && nodes[node.b].kind != .range
+  if !is_one || !c_is_plain(node.b, &p) { return false }
+  if !c_is_place_in(node.b, node.a) { p.open += [COpen(n, p.when)] }       // rows[y] is noted already
+  return true
+}
+// What the loop keeps from round to round must be a sum, or the least or the largest so far, and nobody may
+// look at it on the way.
+fn c_goes_together(n: int, p: CPlain) -> bool {
+  for k in p.others { if !(nodes[k].sign in [.adds, .takes]) && !c_is_best(k) { return false } }
+  let below = c_all_below(nodes[n].b)
+  for k in p.best + p.others {
+    let place = nodes[k].a; let l = c_root(place).local; var named = 0
+    for i in below {
+      if nodes[i].kind == .name && nodes[i].means == .local && nodes[i].decl == l { named += 1 }
+    }
+    for i in p.best + p.others {
+      let other = nodes[i].a
+      if c_root(other).local != l { continue }
+      named -= c_is_best(i) ? 2 : 1
+      let is_other = c_is_best(i) != c_is_best(k) || nodes[nodes[i].b].sign != nodes[nodes[k].b].sign
+      if is_other && (c_leads_to(place, other) || c_leads_to(other, place)) { return false }   // v, v.x
+    }
+    if named > 0 { return false }
+  }
+  return true
+}
+
+// ---- are all places there? ----
+struct CEnd { terms: [text] = []; by: long = 0 }       // the sum of these numbers of C, and by
+struct CReach { is_known: bool = false; low, high: CEnd = CEnd() }
+fn c_find_tests(n: int, var p: CPlain) -> bool {       // false: of one nobody can say it beforehand
+  let does = c_effects(nodes[n].b)
+  let _ = c_signs(n)              // who may stop is noted now, while every check still counts
+  p.picks = [k for k in p.picks if c_is_pick(k, p, does)]
+  for k in p.open {
+    let list = nodes[k.place].a
+    let reach = c_reach(nodes[k.place].b, n, p, does)
+    if !reach.is_known || !c_is_steady_list(list, p, does) { c_are_there = []; return false }
+    var test = "fits_({c_end(reach.low)}, {c_end(reach.high)}, {c_count_of(list)})"
+    for w in k.when {             // what each round asks anew counts as true; so does an if that is none in C
+      let ask = nodes[w.by].a; let is_none = nodes[w.by].kind == .if_ && p.best.count > 0
+      if is_none || !c_is_steady_value(ask, p, does) { continue }
+      test = "({(w.is_yes ? "!" : "")}{c_in(c_seen(ask), c_unary)} || {test})"
+    }
+    if !(test in p.tests) { p.tests += [test] }
+    c_are_there += [nodes[k.place].b]                  // from here on: the next ones may lie in it
+  }
+  c_are_there = []
+  return true
+}
+// u[i] > 0 ? h[i] : h[i + 1]: C does not know that both places are there, so it would go round by round. Here
+// that is known. If the sides cost next to nothing, both are looked at, and then one of them is taken.
+fn c_is_pick(n: int, p: CPlain, does: CEffects) -> bool =
+  types[nodes[n].type].form in [.fraction, .whole] && !c_is_steady_value(nodes[n].a, p, does)
+    && c_is_light(c_all_below(nodes[n].b) + c_all_below(nodes[n].c))
+fn c_is_light(all: [int]) -> bool {                    // looks at places, and costs next to nothing
+  var places = 0
+  for k in all {
+    if nodes[k].kind in [.call, .vector] || nodes[k].sign == .over_sign { return false }
+    if nodes[k].kind == .place { places += 1 }
+  }
+  return places > 0
+}
+fn c_is_steady_value(n: int, p: CPlain, does: CEffects) -> bool =          // and may it be asked beforehand?
+  (c_signs(n) & (c_acts | c_stops)) == 0 && c_is_steady(n, p, does)
+fn c_count_of(list: int) -> text {
+  let count = c_length(list)
+  return count >= 0 ? "{count}" : c_dotted(c_looked_at(list), "n").text
+}
+// Is it the same one in all rounds, and surely there? How many things it has does not change in such a loop.
+fn c_is_steady_list(list: int, p: CPlain, does: CEffects) -> bool {
+  var way = CPlain(); let name = nodes[c_root_name(list)]
+  let is_way = c_is_plain_way(list, &way) && way.open.count == 0
+  if !is_way || name.means == .local && name.decl in p.own { return false }
+  var k = list
+  while nodes[k].kind != .name {
+    if nodes[k].kind == .place && !c_is_steady(nodes[k].b, p, does) { return false }
+    k = nodes[k].a
+  }
+  return true
+}
+fn c_is_steady(n: int, p: CPlain, does: CEffects) -> bool {                // the same in all rounds?
+  let node = nodes[n]
+  if node.kind == .field && node.sign == .count && !is_simple(nodes[node.a].type) {
+    return c_is_steady_list(node.a, p, does)
+  }
+  if node.kind == .name && node.means == .local {
+    return !(node.decl in p.own) && !(node.decl in does.changes_own)
+  }
+  if node.kind == .name && node.means == .top && decls[node.decl].kind == .top_var {
+    return !c_changes_var(does, node.decl)
+  }
+  for k in [node.a, node.b, node.c] + kids_of(n) { if k > 0 && !c_is_steady(k, p, does) { return false } }
+  return node.kind != .call || node.means == .always
+}
+// Between which numbers does n lie in all rounds?
+fn c_reach(n, loop: int, p: CPlain, does: CEffects) -> CReach {
+  let node = nodes[n]; let x = c_bounds(n); let form = types[node.type].form
+  if x.low == x.high { return CReach(true, CEnd(by: x.low), CEnd(by: x.high)) }
+  if form == .long { return CReach() }
+  if c_is_steady_value(n, p, does) {
+    let one = CEnd([c_in(c_seen(n), c_unary)])
+    return CReach(true, one, one)
+  }
+  if form == .whole && node.kind == .name && node.means == .local && node.decl in p.own {
+    let by = nodes[locals[node.decl].node]
+    if by.kind == .let_ { return c_reach(by.b, loop, p, does) }
+    let there = by.kind == .new_name ? c_reach_of_loop(node.decl, loop, p, does) : CReach()
+    if there.is_known { return there }
+  }
+  if form == .whole && node.kind == .two && node.sign in [.plus, .minus] {
+    let a = c_reach(node.a, loop, p, does); let b = c_reach(node.b, loop, p, does)
+    if a.is_known && b.is_known {
+      return node.sign == .plus ? CReach(true, c_sum(a.low, b.low), c_sum(a.high, b.high))
+        : CReach(true, c_sum(a.low, c_less(b.high)), c_sum(a.high, c_less(b.low)))
+    }
+  }
+  if x.low == c_any_int.low || x.high >= c_any_int.high - 1 { return CReach() }
+  return CReach(true, CEnd(by: x.low), CEnd(by: x.high))
+}
+fn c_reach_of_loop(l, loop: int, p: CPlain, does: CEffects) -> CReach {    // l: a name that it brings
+  let over = nodes[loop].a; let range = nodes[over]; let is_first = l == nodes[kid(loop, 0)].decl
+  if range.kind != .range {       // the place, not the thing itself
+    let count = c_length(over)
+    let is_same = types[range.type].form != .table && (count >= 0 || c_is_steady_list(over, p, does))
+    if is_first || !is_same { return CReach() }
+    return CReach(true, CEnd(), count >= 0 ? CEnd(by: count - 1) : CEnd([c_count_of(over)], -1))
+  }
+  let less = range.sign == .up_to ? 1 : 0; let by = range.c > 0 ? known(range.c) : Known(true, 1)
+  let from = c_reach(range.a, loop, p, does); let to = c_reach(range.b, loop, p, does)
+  if !by.known || !from.is_known || !to.is_known { return CReach() }
+  let low = by.whole > 0 ? from.low : CEnd(to.low.terms, to.low.by + less)
+  let high = by.whole > 0 ? CEnd(to.high.terms, to.high.by - less) : from.high
+  if is_first { return CReach(true, low, high) }
+  return abs(by.whole) == 1 ? CReach(true, CEnd(), c_sum(high, c_less(low))) : CReach()       // the rounds
+}
+fn c_sum(a, b: CEnd) -> CEnd = CEnd(a.terms + b.terms, a.by + b.by)
+fn c_less(e: CEnd) -> CEnd = CEnd(["-(int64_t){x}" for x in e.terms], 0 - e.by)
+fn c_end(e: CEnd) -> text {       // as C: more than an int
+  if e.terms.count == 0 { return "{e.by}" }
+  let by = e.by == 0 ? "" : e.by > 0 ? " + {e.by}" : " - {abs(e.by)}"
+  return e.terms.count == 1 && by == "" ? e.terms[0] : "(int64_t){join(e.terms, " + ")}{by}"
+}
+
+// ---- the loop itself ----
+fn write_plain(n: int, p: CPlain) {
+  c_best = p.best; c_best_before = []
+  for k in p.best {
+    let place = nodes[k].a; var name = ""
+    for i in 0..c_best_before.count {
+      if c_same_place(nodes[p.best[i]].a, place) { name = c_best_before[i]; break }
+    }
+    if name == "" {
+      let is_name = nodes[place].kind == .name
+      let word = is_name ? c_local_name(nodes[place].decl) : c_name(nodes[place].word)
+      name = c_save(c_type(nodes[place].type), "{word}_before", c_seen(place).text)
+    }
+    c_best_before += [name]
+  }
+  if p.tests.count > 0 { write_open("if ({join(p.tests, " && ")}) \{") }
+  c_are_there = [nodes[k.place].b for k in p.open]; c_picks = p.picks
+  let written = c_written.count
+  write_loop(n)
+  write_statements(nodes[n].b)
+  c_best = []; c_best_before = []; c_are_there = []; c_picks = []
+  if p.tests.count == 0 { return }
+  c_written = c_written[0..written]                    // only one of the two loops runs
+  write_close()
+  c_deep -= 1
+  write_open("} else \{")
+  write_loop(n)
+  write_statements(nodes[n].b)
+  write_close()
+}
+fn c_has_best(n: int) -> bool {   // does something in it become a choice?
+  if c_best.count == 0 { return false }
+  for k in c_all_below(n) { if k in c_best { return true } }
+  return false
+}
+fn write_plain_if(n: int) {       // with a choice in it: it is none in C
+  let node = nodes[n]; let around = c_if; let c = c_value(node.a)
+  let is_so = around == "" ? c.text : "{around} & {c_in(c, c_unary)}"
+  let yes = c_flag("if", is_so, node.c > 0 || c_needs_if(node.b))
+  write_under(node.b, yes)
+  if node.c > 0 {
+    write_under(node.c, c_flag("else", around == "" ? "!{yes}" : "{around} & !{yes}", c_needs_if(node.c)))
+  }
+  c_if = around
+}
+fn c_flag(what, is_so: text, is_asked: bool) -> text =                     // C warns of one that nobody asks
+  c_save(is_asked ? "bool" : "UNUSED_ bool", what, is_so)
+fn write_under(body: int, is_so: text) {
+  c_if = is_so
+  if nodes[body].kind == .if_ { write_plain_if(body); return }                             // else if
+  var brings = false
+  for k in kids_of(body) { if nodes[k].kind in [.let_, .var_] { brings = true } }
+  if brings { write_open("\{") }
+  write_statements(body)
+  if brings { write_close() }
+}
+fn write_asked(n: int) {
+  let is_so = c_if
+  c_if = ""
+  write_open("if ({is_so}) \{"); write_statement(n); write_close()
+  c_if = is_so
+}
+fn c_needs_if(body: int) -> bool {                     // if the condition does not hold, must something wait?
+  let node = nodes[body]
+  if node.kind == .if_ { return c_needs_if(node.b) || node.c > 0 && c_needs_if(node.c) }
+  for k in kids_of(body) { if !c_is_always_done(k, body) { return true } }
+  return false
+}
+// What a let or a var of this very body gets, nobody sees elsewhere
+fn c_is_always_done(n, body: int) -> bool {
+  let l = nodes[n].kind == .set ? c_root(nodes[n].a).local : 0
+  return nodes[n].kind in [.let_, .var_] || l > 0 && locals[l].node in kids_of(body)
+}
+// For write_set: max(x, e) is ready then, as max_(x, if_1_ ? e : x_before_2_)
+fn c_note_choice(n: int) {
+  let all = nodes[n].b; let e = nodes[kid(all, 1)].b; let ready = c_ready.count; var before = ""
+  for k, i in c_best { if k == n { before = c_best_before[i] } }
+  if c_says_sure {
+    let x = c_seen(nodes[n].a); let least = nodes[all].sign == .min ? "min_" : "max_"
+    let most = c_least(least, nodes[all].type, [x, CValue(before)]).text
+    write_line("SURE_STAYS_({x.text}, {most}, {c_where(n)});")
+  }
+  let value = c_seen(e); let type = c_type(nodes[e].wanted)
+  let choice = c_is_light(c_all_below(e)) ? "pick_{type}_({c_if}, {value.text}, {before})"
+    : "{c_if} ? {c_in(value, c_ask)} : {before}"
+  c_ready += [e]; c_ready_texts += [choice]
+  let whole = c_made(all, false).text
+  c_forget_ready(ready)
+  c_ready += [all]; c_ready_texts += [whole]
+}

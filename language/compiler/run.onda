@@ -1,0 +1,174 @@
+// run.onda: goes through the statements and calls of a let that is worked out while the film is checked.
+use system
+
+fn run_body(b: int) -> End {
+  for i in 0..nodes[b].count {
+    let end = run(kid(b, i))
+    if end != .next || !goes_on() { return end }
+  }
+  return .next
+}
+fn run(n: int) -> End {
+  spend(1)
+  if !goes_on() { return .next }
+  deep += 1
+  let end = run_statement(n)
+  deep -= 1
+  return end
+}
+fn run_statement(n: int) -> End {
+  let kind = nodes[n].kind; let b = nodes[n].b; let c = nodes[n].c
+  if kind in [.let_, .var_] { return run_let(n, b, c) }
+  if kind == .set { run_set(n, nodes[n].a, b); return .next }
+  if kind == .if_ {
+    return is_yes(worked_out(nodes[n].a)) ? run_body(b) : c == 0 ? .next
+      : nodes[c].kind == .if_ ? run(c) : run_body(c)
+  }
+  if kind == .for_ { return run_for(n, b) }
+  if kind == .return_ { given_back = b > 0 ? worked_out(b) : Value(); return .returns }
+  if kind == .do_ { let v = worked_out(b); return c > 0 && !is_yes(v) ? run_else(c, v) : .next }
+  if kind == .while_ {
+    while goes_on() && is_yes(worked_out(nodes[n].a)) {
+      let end = run_body(b)
+      if end == .breaks { return .next }
+      if end == .returns { return end }
+    }
+    return .next
+  }
+  if kind == .body { return run_body(n) }
+  if kind == .break_ { return .breaks }
+  if kind != .continue_ { stop("a fault of the compiler: nobody says how a {kind} is worked out") }
+  return .continues
+}
+fn run_let(n, b, c: int) -> End {
+  let v = worked_out(b)
+  if c > 0 {                                      // let x = f() else why { return }
+    if goes_on() && !is_yes(v) { return run_else(c, v) }
+    if goes_on() { store[slot(nodes[n].decl)] = v.parts[0] }
+    return .next
+  }
+  store[slot(nodes[n].decl)] = v
+  return .next
+}
+fn run_else(c: int, v: Value) -> End {
+  if nodes[c].count > 0 { store[slot(nodes[kid(c, 0)].decl)] = a_text(v.text) }
+  return run_body(nodes[c].b)
+}
+fn run_for(n, b: int) -> End {
+  let over = walked(nodes[n].a); let first = slot(nodes[kid(n, 0)].decl)
+  let second = nodes[n].count > 1 ? slot(nodes[kid(n, 1)].decl) : -1
+  for i in 0..over.count {
+    spend(1)
+    store[first] = value_of_round(over, i)
+    if second >= 0 { store[second] = name_of_round(over, i) }
+    let end = run_body(b)
+    if end == .returns || end == .breaks || !goes_on() { return end == .returns ? end : .next }
+  }
+  return .next
+}
+fn run_set(n, to, b: int) {
+  let way = way_to(to); let root = root_of(to); let sign = nodes[n].sign
+  if nodes[root].means != .local { let _ = stays_open("it changes {name_of(nodes[root].word)}"); return }
+  let l = slot(nodes[root].decl)
+  if sign == .becomes { let v = worked_out(b); if goes_on() { put(&store[l], way, 0, v) }; return }
+  let more = worked_out(b); let t = nodes[to].type
+  if !goes_on() { return }
+  if sign == .adds && form_of(t) in [.list, .text] { grow(&store[l], way, 0, more); return }
+  let old = part_there(store[l], way, 0)
+  let new = goes_on() ? together(n, sign_of_set(sign), old, more, t) : old
+  if goes_on() { put(&store[l], way, 0, new) }
+}
+
+// ======== calls ========
+
+fn work_call(n: int) -> Value {
+  let d = nodes[n].decl; let means = nodes[n].means
+  if means == .always { return work_always(n) }
+  if means == .local { return call_worked(n, int(store[slot(d)].whole)) }
+  if decls[d].kind == .function { return call_worked(n, d) }
+  return decls[d].kind == .struct_ ? made(n, d) : part_made(n, d)
+}
+struct Lent { slot, by: int; way: [Step] }        // the caller's own place, and the name that stands for it
+
+fn call_worked(n, d: int) -> Value {
+  let f = node_of(d); let outer = frame
+  let base = filled; let names = names_of(d); var all: [Lent] = []
+  if nodes[f].b == 0 { return asked(n, d) }
+  if nodes[f].sign == .pass { return stays_open("it starts a pass") }
+  if deep > deepest_call { return stays_open("{name_of(decls[d].word)} calls itself very often") }
+  make_room(names.count)
+  for i in 0..nodes[n].count {
+    let e = kid(n, i); let b = nodes[e].b; let to = base + nodes[param(d, nodes[e].which)].decl - names.first
+    if nodes[b].kind != .lend { store[to] = worked_out(b); continue }
+    let place = nodes[b].a; let way = way_to(place); let root = root_of(place)
+    if nodes[root].means != .local { return stays_open("it changes {name_of(nodes[root].word)}") }
+    let from = slot(nodes[root].decl)
+    if !goes_on() { return Value() }
+    store[to] = part_there(store[from], way, 0)
+    all += [Lent(from, to, way)]
+  }
+  fill_left_out(n, d, base - names.first)
+  frame = Frame(base, names.first)
+  let end = goes_on() ? run_body(nodes[f].b) : .next
+  let v = end == .returns && given_back.type > 0 ? given_back : Value(types[decls[d].type].of, 1)
+  given_back = Value()
+  spend_on(v)
+  frame = outer; filled = base
+  for l in all { if goes_on() { let new = store[l.by]; put(&store[l.slot], l.way, 0, new) } }
+  return v
+}
+fn fill_left_out(n, d, to: int) {                 // what is not given in the call n
+  for i in 0..params_of(d) {
+    let p = param(d, i)
+    if nodes[p].b > 0 && !is_handed(n, i) { store[to + nodes[p].decl] = worked_out(nodes[p].b) }
+  }
+}
+fn is_handed(n, i: int) -> bool {
+  for k in 0..nodes[n].count { if nodes[kid(n, k)].which == i { return true } }
+  return false
+}
+fn made(n, d: int) -> Value {                     // Bird(p: ...)
+  var v = Value(decls[d].type, parts: [Value() for i in 0..params_of(d)])
+  for i in 0..nodes[n].count {
+    let e = kid(n, i); let which = nodes[e].which; v.parts[which] = worked_out(nodes[e].b)
+  }
+  for i in 0..params_of(d) { if !is_handed(n, i) { v.parts[i] = worked_out(nodes[param(d, i)].b) } }
+  spend_on(v)
+  return v
+}
+fn part_made(n, d: int) -> Value {  // Lamp(rgb(1, 0, 0), id: 3): the fields of a Part come first
+  let part = in_onda.values[int(Word.part_type)]; let own = params_of(d); let all = params_of(part)
+  var v = Value(decls[part].type, parts: [Value() for i in 0..all + own])
+  for i in 0..nodes[n].count {
+    let e = kid(n, i); let which = nodes[e].which
+    v.parts[which < own ? all + which : which - own] = worked_out(nodes[e].b)
+  }
+  for i in 0..own { if !is_handed(n, i) { v.parts[all + i] = worked_out(nodes[param(d, i)].b) } }
+  for i in 0..all {
+    if nodes[param(part, i)].word == int(Word.material) { v.parts[i] = Value(material_type, decls[d].number) }
+    else if !is_handed(n, own + i) { v.parts[i] = worked_out(nodes[param(part, i)].b) }
+  }
+  return v
+}
+fn needs_no_film(d: int) -> bool {              // a function of the engine that gives the same in every film
+  return decls[d].own && name_of(decls[d].word) in ["rnd", "hash", "noise", "wander", "darker"]
+}
+fn asked(n, d: int) -> Value {                    // a function that lives in C
+  let name = name_of(decls[d].word); var a: [Value] = []
+  if !needs_no_film(d) {
+    return stays_open("only the engine answers {name}")
+  }
+  for i in 0..nodes[n].count { a += [Value()] }
+  for i in 0..nodes[n].count {
+    let e = kid(n, i); let which = nodes[e].which; a[which] = worked_out(nodes[e].b)
+  }
+  if !goes_on() { return Value() }
+  if name in ["noise", "wander"] && (a[0].x != a[0].x || a[1].x != a[1].x) {
+    return stays_open("its place is no number")
+  }
+  if name == "darker" { return Value(nodes[n].type, min(a[0].whole + 1, 2)) }
+  if name == "noise" { return a_float(noise(a[0].x, a[1].x, int(a[2].whole))) }
+  if name == "wander" { return a_float(wander(a[0].x, int(a[1].whole))) }
+  let x = int(a[0].whole); let y = int(a[1].whole); let z = int(a[2].whole)
+  return name == "rnd" ? a_float(rnd(x, y, z)) : a_number(int_type, hash(x, y, z))
+}

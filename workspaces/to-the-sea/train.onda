@@ -1,0 +1,146 @@
+// train.onda: the evening train that crosses the viaduct at 3:07 to 3:30: a red engine under steam, its tender, nine coaches.
+// Its own places: z forwards from the buffers of the engine (so all of it lies below 0), x to its left, which is the west, y above the rails.
+// It runs at 40 m/s from x 398 in the north to -394 in the south.
+
+let train_speed = 40.0
+let train_nose = 380 - train_speed * (t - train_comes)                 // x of its buffers
+let coach_long = 20.0; let coaches = 9
+fn in_tunnel(x: float) -> bool = x > 399.5 || x < -396
+// ---- light on it: straight out of the west; what faces us is lit, its round edges fall off into violet
+fn train_light() -> float = (sun_power < .1 ? .1 : spot.light + .20 * spot.n.y) + .10 * spot.luck
+fn sheen(c, dark: colour) -> colour {              // enamel: sky along the shoulder, the sun on the side
+  let l = train_light(); let n = spot.n
+  return l > .62 ? mix(c, sun_colour, n.y > .30 && n.y < .62 ? .55 : .16) : l > .25 ? c : mix(c, dark, l > 0 ? .45 : .72)
+}
+material Loco 219 { haze = .999; ink = red; traits = [.lifts, .casts, .local, .nearsize]; gap = 0; nib = 5; length = 9; paint = loco_colour() }
+let enamel = [rgb(.97, .21, .08), rgb(.86, .12, .09)]
+fn loco_colour() -> colour {
+  let kind = spot.id & 15; let q = spot.local; let dark = rgb(.22, .08, .30)
+  if kind == 1 { return sheen(rgb(.25, .20, .30), rgb(.11, .08, .22)) }                       // smoke box, frames
+  if kind == 2 { return sheen(rgb(.98, .74, .30), rgb(.52, .26, .26)) }                       // brass
+  if kind == 3 { let l = train_light(); return l > .5 ? rgb(1, .93, .74) : l > .1 ? rgb(.74, .66, .72) : rgb(.36, .32, .50) }         // rods, bright steel
+  if kind == 4 { return sheen(rgb(.98, .86, .62), rgb(.52, .38, .50)) }                       // cream lines
+  if kind == 5 { return spot.luck > .1 ? rgb(.16, .10, .20) : rgb(.27, .19, .28) }              // coal
+  return sheen(kind == 6 ? enamel[1] : enamel[0], dark)
+}
+material Lamp_e 220 (c: float) { traits = [.lifts, .local]; glow = true; nib = 4; paint = c < 1 ? rgb(1, .95, .74) : c < 2 ? rgb(1, .20, .10) : mix(rgb(1, .62, .18), rgb(1, .36, .10), .5 + spot.luck) }
+let wheel_go = (380 - train_nose)                  // metres run
+thing spoked(p: vec3, r: float, spokes: int, weight: bool, id: int) {  // a wheel that rolls forwards; its axle along x
+  place (p, turn: wheel_go / r, axis: (1, 0, 0)) {
+    var ps: [vec3] = []; for k in 0..=20 { let a = 18° * k; for q in [(-.07, 1.0), (.07, 1.0), (.07, .84), (-.07, .84)] { ps += [(q.x, r * q.y * cos(a), r * q.y * sin(a))] } }
+    for k in 0..20 { for m in 0..4 { let a = 4 * k + m; let b = 4 * k + (m + 1) % 4; let e = 18° * (k + .5); let n = m == 0 ? (0, cos(e), sin(e)) : m == 1 ? (1, 0, 0) : m == 2 ? (0, -cos(e), -sin(e)) : (-1, 0, 0); quad(ps[a], ps[b], ps[b + 4], ps[a + 4], n, Loco(id: id + (m == 0 ? 3 : 6))) } }
+    for k in 0..spokes { let a = 360° * k / spokes; let d = (0, cos(a), sin(a)); slab(d * (.47 * r), (.035, 0, 0), d * (.40 * r), (0, -sin(a), cos(a)) * .045, Loco(id: id + 6)) }
+    box((0, 0, 0), (.13, .15 * r, .15 * r), Loco(id: id + 6)); if weight { slab((.02, -.60 * r, 0), (.07, 0, 0), (0, .17 * r, 0), (0, 0, .42 * r), Loco(id: id + 6)) }
+  }
+}
+let drive_r = 1.0; let drivers: [float; 3] = [-5.1, -7.25, -9.4]
+thing engine() {
+  let base = 1600                                 // ids: multiples of 16 and the kind
+  // frames, running board, buffers, cylinders
+  box((0, 1.02, -6.2), (.55, .28, 6.0), Loco(id: base + 1)); for s in [-1, 1] { box((1.30 * s, 1.92, -5.9), (.30, .05, 5.2), Loco(id: base + 1)); box((1.58 * s, 1.84, -5.9), (.03, .13, 5.2), Loco(id: base)); box((1.615 * s, 1.84, -5.9), (.008, .035, 5.15), Loco(id: base + 4))
+    revolve((1.12 * s, .98, -2.05), [(0, 0), (.36, 0), (.36, 0), (.36, 1.25), (.36, 1.25), (0, 1.25)], Loco(id: base + 16), axis: (0, 0, -1), sides: 12); box((1.12 * s, 1.55, -2.65), (.28, .3, .60), Loco(id: base + 16))
+    revolve((.86 * s, 1.05, .10), [(.24, 0), (.24, .06), (.10, .08), (.10, .5)], Loco(id: base + 1), axis: (0, 0, -1), sides: 12) }
+  box((0, 1.08, -.42), (1.42, .24, .07), Loco(id: base + 6)); slab((0, 1.55, -.95), (1.35, 0, 0), (0, .32, -.42), (0, .03, .03), Loco(id: base))
+  // the boiler: smoke box, bands, dome, chimney, valves; behind it the fire box and the cab
+  let y = 2.86; revolve((0, y, -1.35), [(0, 0), (.50, .03), (.86, .16), (.92, .24), (.92, 1.9), (.92, 1.9)], Loco(id: base + 1), axis: (0, 0, -1), sides: 20)
+  revolve((0, y, -3.25), [(.95, 0), (.95, 0), (1.0, 5.6), (1.0, 5.6)], Loco(id: base), axis: (0, 0, -1), sides: 20); for k in 0..5 { revolve((0, y, -3.28 - 1.38 * k), [(.975 + .01 * k, 0), (.99 + .01 * k, .02), (.99 + .01 * k, .10), (.975 + .01 * k, .12)], Loco(id: base + 2), axis: (0, 0, -1), sides: 20) }
+  box((0, 2.75, -9.75), (1.0, .95, .95), Loco(id: base)); revolve((0, y + .85, -2.35), [(.30, 0), (.25, .15), (.27, .62), (.34, .70), (.34, .78), (.26, .78)], Loco(id: base + 1), sides: 14); revolve((0, y + .85, -4.6), [(.34, 0), (.30, .1), (.30, .36), (.18, .55), (0, .60)], Loco(id: base + 2), sides: 14); revolve((0, y + .85, -6.6), [(.36, 0), (.32, .1), (.32, .30), (.2, .46), (0, .5)], Loco(id: base), sides: 14)
+  for s in [-1, 1] { tube([(.98 * s, 3.42, -1.9), (1.03 * s, 3.45, -5), (1.06 * s, 3.45, -8.9)], [.03, .03, .03], 5, Loco(id: base + 3)); box((1.0 * s, 3.1, -11.5), (.035, 1.02, .85), Loco(id: base)); box((1.03 * s + .25 * s, 2.35, -11.5), (.24, .5, .85), Loco(id: base)); box((1.04 * s, 3.36, -11.35), (.02, .30, .40), Loco(id: base + 4)); box((1.055 * s, 3.36, -11.35), (.02, .25, .34), Lamp_e(2, id: 3)) }
+  var roof_: [vec2] = []; for k in 0..=8 { let a = 180° * k / 8; roof_ += [(1.42 * cos(a), .42 * sin(a))] } for k in 0..8 { let p = roof_[k]; let q = roof_[k + 1]; let n = norm((q.y - p.y, p.x - q.x) * -1); quad((p.x, 4.06 + p.y, -10.5), (q.x, 4.06 + q.y, -10.5), (q.x, 4.06 + q.y, -12.7), (p.x, 4.06 + p.y, -12.7), (n.x, abs(n.y), 0), Loco(id: base + 1)) }
+  // three lamps in front, the number plate
+  for q, i in [(-.95, 1.62), (.95, 1.62), (0.0, 4.05)] { revolve((q.x, q.y, -.55 - (i == 2 ? 1.1 : 0)), [(0, 0), (.19, 0), (.19, 0), (.21, .24), (0, .24)], Lamp_e(0, id: i), axis: (0, 0, -1), sides: 12) }
+  // wheels and rods. The left side runs a quarter turn before the right one
+  for s in [-1, 1] { for z in drivers { spoked((.76 * s, drive_r, z), drive_r, 11, true, base + 32) } for z in [-1.55, -3.45] { spoked((.76 * s, .48, z), .48, 8, false, base + 48) } spoked((.76 * s, .58, -11.6), .58, 9, false, base + 48)
+    let a = wheel_go / drive_r + (s > 0 ? 90° : 0); let pin = (0, -.33 * cos(a), -.33 * sin(a)); let x = .98 * s
+    box((x, drive_r + pin.y, -7.25 + pin.z), (.035, .075, 2.25), Loco(id: base + 3)); for z in drivers { box((x, drive_r + pin.y, z + pin.z), (.05, .12, .13), Loco(id: base + 3)) }
+    let big = (x + .10 * s, drive_r + pin.y, -7.25 + pin.z); let cross_ = (x + .10 * s, .98, -4.35 + pin.z); slab((big + cross_) / 2, (.03, 0, 0), norm(cross((1, 0, 0), big - cross_)) * .075, (big - cross_) / 2, Loco(id: base + 3)); box(cross_, (.07, .16, .20), Loco(id: base + 3)); slab((x + .10 * s, .98, (cross_.z - 3.3) / 2), (.03, 0, 0), (0, .035, 0), (0, 0, (cross_.z + 3.3) / 2), Loco(id: base + 3)) }
+  // tender: coal under its rim, a gold line
+  box((0, 2.05, -17.0), (1.45, .92, 3.9), Loco(id: base)); box((0, 1.0, -17.0), (1.2, .16, 4.0), Loco(id: base + 1)); for s in [-1, 1] { box((1.458 * s, 2.72, -17), (.008, .04, 3.7), Loco(id: base + 4)); box((1.458 * s, 1.36, -17), (.008, .04, 3.7), Loco(id: base + 4)); for z in [-14.2, -16.0, -18.0, -19.8] { spoked((.76 * s, .50, z), .50, 8, false, base + 48) } }
+  for i in 0..14 { let u = i % 7; lump((-.7 + 1.4 * div(i, 7), 3.0 + .16 * sin(3.0 * i), -14.2 - .75 * u), .62, Loco(id: base + 64 + 5), squash: .55, rough: .6, seed: i, around: 8, down: 5) }
+}
+// ---- the coaches: one skin, painted. local: (metres behind the coach's head, height, side)
+material Coach 221 { haze = .999; ink = red; traits = [.lifts, .casts, .local, .nearsize]; gap = 0; nib = 5; length = 10; glow = coach_glows(); paint = coach_colour() }
+let window_pitch = 1.92
+fn window_no(z: float) -> int = int(floor((z - 1.9) / window_pitch))
+fn in_window(q: vec3) -> bool { let u = (q.x - 1.9) / window_pitch; let f = u - floor(u); return q.x > 1.95 && q.x < 17.2 && f > .15 && f < .83 && q.y > 2.12 && q.y < 3.02 }
+// the low sun in the panes: only round the place where they mirror it to us (glint_x)
+fn coach_flash() -> float {                       // 0 to 1
+  if glint_on < .01 || spot.n.z < .6 || !in_window(spot.local) { return 0 }
+  let u = (spot.p.x - glint_x) / 11; return glint_on * exp(-u * u)
+}
+fn coach_glows() -> bool = coach_flash() > .15 || in_window(spot.local)
+fn coach_colour() -> colour {
+  let q = spot.local; let n = spot.n; let dark = rgb(.24, .09, .31); let j = window_no(q.x)
+  if q.y > 3.42 { let c = mix(rgb(.62, .47, .50), rgb(.42, .34, .48), .5 - .4 * n.z); return abs(q.x % 3.2 - 1.6) < .10 ? c * .8 : sheen(c, rgb(.22, .17, .36)) }
+  if in_window(q) {
+    let f = coach_flash(); if f > .10 + .5 * (spot.luck + .5) { return f > .6 ? rgb(1, .97, .80) : rgb(1, .80, .40) }
+    let head = hypot((q.x - 1.9) / window_pitch - j - .30 - .35 * rnd(spot.id, j, 832), (q.y - 2.36) / .9); if rnd(spot.id, j, 833) < .62 && (head < .11 || q.y < 2.28 && head < .22) { return rgb(.40, .16, .22) }         // somebody who looks out
+    return rnd(spot.id, j, 834) < .10 ? rgb(.42, .26, .40) : mix(rgb(1, .82, .40), rgb(1, .62, .26), clamp(.5 + spot.luck + .6 * (2.5 - q.y), 0, 1))
+  }
+  let u = (q.x - 1.9) / window_pitch; let door_ = q.x < 1.35 && q.x > .45 || q.x > 17.85 && q.x < 18.75
+  if door_ && (abs(q.x - .9) > .40 && q.x < 2 || abs(q.x - 18.3) > .40 && q.x > 2) { return sheen(rgb(.55, .10, .16), dark) }
+  if door_ && q.y > 2.12 && q.y < 3.0 && (abs(q.x - .9) < .22 || abs(q.x - 18.3) < .22) { return rgb(1, .74, .34) }
+  if q.y > 1.98 && q.y < 3.16 && !door_ { return sheen(rgb(.99, .86, .62), rgb(.55, .36, .50)) }              // the cream band
+  if abs(q.y - 1.90) < .06 || abs(q.y - 3.24) < .05 { return sheen(rgb(1, .72, .26), rgb(.5, .24, .28)) }
+  if q.y < .95 { return sheen(rgb(.30, .20, .28), rgb(.13, .09, .22)) }
+  return sheen(mix(enamel[0], rgb(1, .36, .10), .20), dark)
+}
+let coach_outline: [vec2] = [(1.36, .86), (1.45, 1.10), (1.47, 1.95), (1.46, 3.10), (1.40, 3.40), (1.40, 3.40), (1.20, 3.72), (.70, 3.98), (0, 4.06), (-.70, 3.98), (-1.20, 3.72), (-1.40, 3.40), (-1.40, 3.40), (-1.46, 3.10), (-1.47, 1.95), (-1.45, 1.10), (-1.36, .86)]
+thing coach(k: int) {                             // its head at z 0, 19.2 m long
+  let part = Coach(id: 40 + k); let long = 19.2; var ps: [vec3] = []; var ms: [vec3] = []
+  for z in [0.0, 9.6, 19.2] { for p in coach_outline { ps += [(p.x, p.y, -z)]; ms += [(z, p.y, p.x)] } } mesh(coach_outline.count - 1, ps, part, ms)
+  for e in [0.0, 19.2] { let n = (0, 0, e == 0 ? 1.0 : -1.0); for i in 1..coach_outline.count - 1 { let a = coach_outline[0]; let b = coach_outline[i]; let c = coach_outline[i + 1]; tri((a.x, a.y, -e), (b.x, b.y, -e), (c.x, c.y, -e), n, n, n, (5, .5, 0), (5, .5, 0), (5, .5, 0), part) } }
+  box((0, 2.3, -19.6), (.72, 1.15, .42), Loco(id: 1600 + 1)); box((0, .72, -9.6), (.9, .18, 5.2), Loco(id: 1600 + 1)); for i in 0..6 { box((0, 4.08, -1.9 - 3.1 * i), (.16, .12, .34), Loco(id: 1600 + 1)) }
+  for b in [-3.1, -16.1] { box((0, .62, b), (1.0, .16, 1.6), Loco(id: 1600 + 1)); for s in [-1, 1] { box((1.02 * s, .58, b), (.06, .15, 1.65), Loco(id: 1600 + 1)); for z in [-1.15, 1.15] { spoked((.76 * s, .47, b + z), .47, 0, false, 1600 + 48); revolve((.80 * s, .47, b + z), [(.40, 0), (.40, .03), (0, .05)], Loco(id: 1600 + 48 + 1), axis: (float(s), 0, 0), sides: 10) } } }
+  if k == coaches - 1 { for s in [-1, 1] { revolve((1.0 * s, 3.2, -19.2), [(.0, .12), (.16, .10), (.16, 0)], Lamp_e(1, id: 5), axis: (0, 0, -1), sides: 10) } }
+}
+// ---- its steam. One puff for every two turns of the big wheels: it shoots up, swells, stays behind in the air, goes with the wind of the
+// storm. A puff is five balls that roll about one another; they drift apart, get holes and thin out.
+// local: (metres round it, metres up it, how far it is gone, 0 to 1); id: which puff. So its strokes turn as it turns
+material Steam_ 222 { haze = .6; ink = foam; traits = [.lifts, .noedge, .nocrease, .through]; gap = 0; nib = 7; length = 5; flow = Course(s: spot.local.x, t: spot.local.y); fade = steam_fade(); paint = steam_colour() }
+fn steam_fade() -> float {                        // it is eaten from its edges and through holes that widen: rags remain, no dust
+  let q = spot.local; let body = noise(q.x * .27 + 40 + .37 * spot.id, q.y * .36 + 40 + 1.3 * q.z, 837); let rim = abs(dot(spot.n, norm(spot.p - cam.o)))
+  return smooth(-.10, .10, 1.18 * pow(q.z, .8) - .16 - .62 * body - .30 * rim) * .94 + .06 * smooth(.2, .8, q.z)
+}
+fn steam_colour() -> colour {                      // gold where the sun has it, cream, then lilac, violet underneath and between; the older the more of the sky in it
+  let q = spot.local; let l = .42 * spot.light + .80 * spot.n.y + .22 * noise(q.x * .6 + 40, q.y * .7 + 40 + .3 * spot.id, 835) + .12 * spot.luck - .34 * q.z
+  let c = l > .74 ? mix(foam.lit, sun_colour, .38) : l > .36 ? mix(foam.lit, foam.half, .55) : l > .04 ? mix(foam.half, sky[4], .42) : l > -.30 ? mix(foam.shade, sky[4], .40) : mix(foam.shade, sky[5], .60)
+  return mix(c, mix(haze, sky[4], .55), .62 * smooth(.22, .85, q.z))
+}
+let steam_beat = 2 * 6.2832 * drive_r / train_speed          // seconds between two puffs
+let steam_life = 8.0
+thing steam_ball(c: vec3, r, turn, gone: float, key, id: int) {        // rough, and what is rough on it goes round with it
+  var ps: [vec3] = []; var ms: [vec3] = []; let around = 11; let down = 7
+  for i in 0..=down { let e = 180° * i / down - 90°; for m in 0..=around { let a = 360° * m / around; let d = (cos(e) * cos(a + turn), cos(e) * sin(a + turn), sin(e))
+    let q = r * (.60 + .82 * noise_at((cos(e) * cos(a), cos(e) * sin(a), sin(e)) * (1.5 + .5 * gone) + (20.0 + key, 20 + 1.6 * gone, 20), 838)); ps += [c + d * q]; ms += [(r * a * 1.0, r * e + key % 7, gone)] } }
+  mesh(around, ps, Steam_(id: id), ms)
+}
+thing steam_puffs() {
+  let first = int(ceil((t - steam_life) / steam_beat)); let last = int(floor(t / steam_beat)); let here_ = blown_at(t)
+  for i in first..=last {
+    let born = i * steam_beat; let a = t - born; let x = 382.4 - train_speed * (born - train_comes); if x > 394 || x < -390 { continue }
+    let strong = (i % 2 == 0 ? 1.0 : .80) * (.88 + .24 * rnd(i, 1, 839)); let life = steam_life * (.62 + .38 * rnd(i, 2, 839)); let gone = a / life; if gone >= 1 { continue }
+    let go = here_ - blown_at(born); let r = strong * (.60 + 3.5 * pow(a, .55))
+    let c = (x - 5 * (1 - exp(-3 * a)) + go.x + .9 * a * (rnd(i, 3, 839) - .5), rail_y + 4.4 + strong * 7.5 * (1 - exp(-1.5 * a)) + .75 * a * (.5 + rnd(i, 4, 839)), line_z + go.z * smooth(-.5, 2.5, a) + 1.1 * a * (rnd(i, 5, 839) - .5))
+    if !seen(c, 2 * r) { continue }
+    let roll = 1.9 * log(1 + 1.5 * a) + 6.28 * rnd(i, 6, 839); let apart = .30 + .42 * smooth(0, 1.2, a) + .50 * smooth(.35, 1, gone)
+    steam_ball(c, .78 * r, roll, gone, i % 97, i & 15)
+    for k in 0..4 { let b = roll + 90° * k + 40° * rnd(i, 7 + k, 839); let u = r * apart * (.8 + .4 * rnd(i, 11 + k, 839)); steam_ball(c + (cos(b) * u, .82 * sin(b) * u, u * .9 * (rnd(i, 15 + k, 839) - .35)), r * (.40 + .24 * rnd(i, 19 + k, 839)) * (1 - .25 * gone), 1.7 * roll, min(gone + .12 * rnd(i, 23 + k, 839), 1), (i * 5 + k) % 89, i & 15) }
+  }
+  // a white breath at the cylinders
+  if !in_tunnel(train_nose - 2) { for k in 0..5 { let b = (t * 3.2 + k * .2) % 1; steam_ball((train_nose + 2.5 + 3.5 * b + .5 * k, rail_y + .7 + .5 * b, line_z + 1.6 + .9 * b), .25 + .55 * b, 3 * b, .15 + .6 * b, k, 1 + k) } }
+}
+// Where a flat pane mirrors the sun to us: that place stands nearly still beside the rails while the windows run through it, so the light
+// goes along the train from pane to pane, once, 3:17 to 3:20. It swells and fades; no star, and nothing that waits for a pane
+let glint_x = cam.o.x + (cam.o.z - line_z - 1.5) * sun_now.x / max(sun_now.z, .1)
+let glint_on = smooth(196.9, 198.3, t) * smooth(200.2, 198.9, t)
+thing glint_now() {
+  if glint_on < .01 { return }
+  glow((glint_x, rail_y + 2.5, line_z + 2.2), .9 + 1.5 * glint_on, .95 * glint_on, tint: rgb(1, .80, .40), dark: 1)
+}
+thing train_now() {
+  if !here(train_comes + 1.5, 209) { return }
+  place ((train_nose, rail_y, line_z), turn: -90°) { if !in_tunnel(train_nose - 2) { engine() }
+    for k in 0..coaches { let z = -21.6 - coach_long * k; let x = train_nose - z; if in_tunnel(x + 1) && in_tunnel(x + 18) { continue } place ((0, 0, z)) { coach(k) } } }
+  glint_now(); steam_puffs()
+}

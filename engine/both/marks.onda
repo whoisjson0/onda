@@ -1,0 +1,60 @@
+// marks.onda: the marks on the ground: where on the picture each one lies as a brush stroke, and its colour.
+use system
+
+// plain: no strokes in the colour of the gaps among them.
+export fn mark_colour(f: Frame, m: Mark, dist: float, plain: int) -> vec3 {
+  let jn = rnd(m.seed, 5, 6) - .5; let nl = dot(m.n, f.sun) + jn * .14
+  let shadow = film.early != 0
+    ? shadowed_early(f, m.p + (0, 1.2 + m.size * .03, 0), .6 + m.size * .10, nl) : shadowed(f, m.p, m.n, 1)
+  var s = Spot(m.p, m.p, m.n, dist, nl, jn, 0, shadow, 1, GROUND, 0, 0, 0, 0, 0, 0)
+  let c = paint(f, &s, haze_distance(f, m.p, m.p, 0, dist))
+  if s.plain != 0 { return c }
+  let luck = rnd(m.seed, 6, 6)
+  if luck < .22 {                                 // one tone darker
+    let tone = tone_of(f, nl, shadow != 0, m.p.y, jn) + 1
+    return mix(c, f.ink[m.kind][min(tone, 2)], .45)
+  }
+  if luck > .93 && plain == 0 { return mix(c, f.under, .22) }
+  return luck > .70 ? c * 1.08 : c
+}
+
+// Gives false, and leaves b alone, if nothing of the mark is to be seen.
+export fn brush_of(f: Frame, mark: Mark, var b: Brush) -> bool {
+  let unit = canvas.unit; let cam = f.cam; let p = to_camera(f, mark.p)
+  if p.z < 2.5 { return false }
+  var m = mark; let lifts = (materials[GROUND].flags & LIFTS) != 0
+  var dist = m.px / unit * f.plan.zoom
+  if lifts {                                      // the mark as it is now
+    m.alpha = mark_lifts(f, mark, &dist)
+    if m.alpha <= 0 { return false }
+    m.px = dist / cam.f * unit
+    m.kind = ground_kind(f, m.p, m.n)
+  }
+  var size = m.px / (p.z / cam.f * unit); let fade = smooth(.09, .26, size)
+  if fade <= 0 { return false }
+  if size > 1.25 { size = 1.25 }
+  let x = cam.cx + p.x * cam.f / p.z; let y = cam.cy - p.y * cam.f / p.z; let margin = 130 * unit
+  if x < -margin || y < -margin || x > canvas.w + margin || y > canvas.h + margin { return false }
+  let facing = dot(m.n, norm(cam.o - m.p))
+  if facing < 0 { return false }
+  let px = int(clamp(x, 0, canvas.w - 1)); let py = int(clamp(y, 0, canvas.h - 1))
+  if near_at(px, py) * p.z > 1.6 && seen_at(px, py).mat == GROUND { return false } // behind a hill
+
+  let lie = lie_of(m.kind); let jn = rnd(m.seed, 5, 6) - .5; let colour = mark_colour(f, m, dist, lie.plain)
+  let n = m.n; var way = (n.x * n.y, -(1 - n.y * n.y) - .05, n.z * n.y) // downhill
+  var length = lie.length > 0 ? lie.length : 3.2; var longest = 74.0
+  if !lifts && f.scene.shutter > 0 && dist < 90 { // it rushes past
+    way = f.scene.follows_path != 0 ? path_dir(m.p.z) : f.scene.way
+    length = 9
+    longest = 260
+  } else if lie.tuft != 0 { way = (jn * .8, 1, jn * .5) }
+  else if dot(lie.along, lie.along) > 0 { way = lie.along }
+  let q = to_camera(f, m.p + norm(way) * (m.size * .3))
+  if q.z < 1.5 { return false }
+  let ex = cam.cx + q.x * cam.f / q.z - x; let ey = cam.cy - q.y * cam.f / q.z - y
+  let l = sqrt(ex * ex + ey * ey) + 1e-3
+  b = Brush(x, y, dx: ex / l, dy: ey / l, length: clamp(l * length, 13 * unit * size, longest * unit * size),
+            width: max(1.2, 9 * unit * clamp(facing * 1.7, .35, 1) * size), alpha: m.alpha * .95 * fade,
+            near: 1 / p.z, colour: colour, seed: m.seed)
+  return true
+}

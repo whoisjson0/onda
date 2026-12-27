@@ -1,0 +1,333 @@
+// pieces.onda: a film's shots cut into pieces: what each is called, how it is drawn, whether it is whole.
+use system
+
+struct Area { x, y, w, h: int }
+struct Request {                                  // what was asked for
+  set: Settings
+  stage, jobs: int                                // stage: --pass; jobs 0: as many as are good
+  from, to: int                                   // shots, from 1; 0: all
+  program: text                                   // draw with this one; "": build the film
+  limit: Limit                                    // of a second file; 0 bytes: none
+  is_exact: bool                                  // pieces that lose nothing, in rgb, for a GIF
+  since, until: long                              // a stretch by time, in microseconds; until 0: none
+  all_jumps: bool                                 // for a sheet: not only the worst
+  every: int                                      // for a sheet: every such picture; 0: some moments
+  crop: Area                                      // for a sheet: of the picture; w 0: all of it
+}
+struct Piece {
+  shot, first, end: int                           // shot: place in the list; end: not in it
+  path, log: text
+  is_cut: bool = false                            // the whole film has no such piece: at the end of a stretch
+}
+struct Film {
+  program: text
+  shots: [Shot]
+  pieces: [Piece] = []                            // of the whole film
+  asked: [Piece] = []                             // of what was asked for
+  drawn: Size
+}
+
+let draft = 0; let hevc = 1                       // places in quality_names, encoder_names
+fn on_chip(r: Request) -> bool = r.set.engine == 1
+
+// A third larger, then scaled down: smooth edges.
+export fn drawn(n, quality: int) -> int = quality == draft ? n : div(div(n * 4, 3) + 1, 2) * 2
+
+// ---- how many at a time
+// What a piece needs at its worst, film program and ffmpeg together: measured, ENGINE.md section 7. The other
+// half of the memory is for the rest of the machine.
+fn usual_jobs(r: Request, size: Size) -> int {    // size: as drawn
+  let points = long(size.w) * size.h; let of_video = long(r.set.w) * r.set.h
+  let is_hevc = r.set.encoder == hevc
+  var each = 245000000 + points * [125, 96, 113][r.set.quality]
+  var most = fast_cores()
+  if on_chip(r) {
+    // The film program by the drawn points, and x264, which holds pictures in the size of the video, or the
+    // Mac's encoder, which needs far less.
+    each = 560000000 + points * 42 + of_video * (is_hevc ? 40 : [150, 150, 180][r.set.quality])
+    // Above 1080p more gains nothing: x264 is then the slowest part, and two of them have all the cores. With
+    // the Mac's encoder the film's own C code can be, and a third piece helps it.
+    if of_video > 1920 * 1080 { most = min(most, is_hevc ? 3 : 2) }
+  }
+  return int(clamp(div(memory(), 2 * each), 1, most))
+}
+
+fn jobs_for(r: Request, size: Size) -> int = r.jobs > 0 ? r.jobs : min(usual_jobs(r, size), fitting())
+
+// That is a guess by the size of the pictures, and a film of many triangles can need four times as much. So the
+// memory of all that run is looked at once a second. The number only falls: nothing goes to and fro. What is
+// drawn does not depend on it, only when.
+var greatest: long = 0                            // that one of them has had, a film program with its ffmpeg
+fn fitting() -> int = greatest == 0 ? 1000 : int(clamp(div(memory(), 2 * greatest), 1, 1000))
+
+fn gigabytes(bytes: long) -> text {               // "2.6 GB"
+  let tenths = div(bytes + 50000000, 100000000)
+  return "{div(tenths, 10)}.{tenths % 10} GB"
+}
+
+enum State { drawing, ended, over }               // ended: by onda, for want of memory
+struct Watch { most, told, looked: int; rest: int = 0 }                // most: at a time; rest: begin none till then
+fn watch_of(jobs: int) -> Watch = Watch(jobs, jobs, seconds())
+
+// states: of all that were started; the first of them has the number `first`. all: how many there are to draw.
+// true: it has said something
+fn look(var m: Watch, var states: [State], first, all: int, memory_of: fn(int) -> long, end: fn(int)) -> bool {
+  if seconds() == m.looked { return false }
+  let before = m.most; var running = 0
+  m.looked = seconds()
+  for state, i in states {
+    if state == .drawing { running += 1; greatest = max(greatest, memory_of(first + i)) }
+  }
+  m.most = min(m.most, fitting())
+  for k in 0..states.count {                      // those begun last have the least to lose
+    let i = states.count - 1 - k
+    if running > m.most && states[i] == .drawing { states[i] = .ended; running -= 1; end(first + i) }
+  }
+  if m.most != before || m.most == m.told || all <= m.most { return false }                // it may still fall
+  m.told = m.most
+  say("this film needs {gigabytes(greatest)} for each piece: {m.most} at a time from now on")
+  return true
+}
+// macOS stops a drawing on the graphics chip when the screen cannot keep up, or when another program has
+// brought the chip down. So the piece is drawn again after a rest, and one fewer at a time than were running.
+// This goes for --jobs, too: a finished video matters more.
+let most_again = 3                                // for each piece
+var is_stop_told = false
+fn after_stop(var m: Watch, running: int) {
+  m.most = clamp(running - 1, 1, m.most); m.told = m.most; m.rest = seconds() + 2
+  tell_stop("{m.most} at a time from now on")
+}
+fn tell_stop(more: text) {
+  if !is_stop_told {
+    say("macOS stopped a drawing on the graphics chip. Nothing is wrong with the film: \
+      it is drawn again, {more}")
+  }
+  is_stop_told = true
+}
+
+fn first_that(waits: [bool]) -> int {             // the place of the first true
+  for w, i in waits { if w { return i } }
+  return -1
+}
+
+// ---- the film
+fn shot_from(line: text, number, rate: int) -> Shot? {                 // FIRST END DRAWINGS[/HOLD] NAME
+  let no = "the film gave a list of shots that makes no sense: {line}"
+  let parts = split(line, tab)
+  if parts.count < 4 { return none(no) }
+  let speed = split(parts[2], slash)
+  let first = whole_number(parts[0], 1 << 30); let end = whole_number(parts[1], 1 << 30)
+  let a_second = whole_number(speed[0], 1 << 30)  // drawings, or with a hold behind them pictures
+  let hold = speed.count > 1 ? whole_number(speed[1], 1 << 30) : a_second > 0 ? div(rate, a_second) : 0
+  if first < 0 || end <= first || a_second < 1 || hold < 1 { return none(no) }
+  return Shot(number, first, end, hold, join(parts[3..parts.count], "\t"))
+}
+// draws: whether pictures will be drawn, so that it matters if the chip can. If it cannot, the request is for
+// the C engine from then on.
+fn open_film(var r: Request, draws: bool) -> Film {
+  if r.program == "" {
+    let built = built_film(on_chip(r), draws); r.program = built.program
+    if built.no_chip != "" {
+      warn("the graphics chip cannot draw this film: {built.no_chip}")
+      warn("the C engine draws it instead, which takes much longer")
+      r.set.engine = 0
+    }
+  }
+  let size = Size(drawn(r.set.w, r.set.quality), drawn(r.set.h, r.set.quality))
+  return Film(r.program, shots_of(r, size), drawn: size)
+}
+fn shots_of(r: Request, size: Size) -> [Shot] {   // of r.program
+  let list = output_from([r.program, "{size.w}", "{size.h}", "{r.stage}", "-n", "{r.set.fps}"]) else why {
+    if environment("ONDA_PICK") != "" && ends_with(why, "status 2") {     // the film has said which
+      wrong_use("nothing is drawn: a name after --without or --only is wrong")
+    }
+    give_up("the film cannot list its shots: it {why}"); return []
+  }
+  var all: [Shot] = []; var end = 0
+  for line in split(list, line_break) {
+    if line == "" { continue }
+    let shot = shot_from(line, all.count + 1, r.set.fps) else why { give_up(why); continue }
+    if shot.first != end { give_up("the film gave a list of shots that makes no sense: {line}") }
+    end = shot.end; all += [shot]
+  }
+  if end == 0 { give_up("the film has no shots") }
+  return all
+}
+struct Span { first, end: int; range: text }      // pictures of the film; range: for a file's name, "-shot05"
+fn range_of(r: Request) -> text = r.until > 0 ? "-{time_in_name(r.since)}-{time_in_name(r.until)}"
+  : r.from == 0 ? "" : r.from == r.to ? "-shot{r.from:02}" : "-shots{r.from:02}-{r.to:02}"
+fn span_of(f: Film, var r: Request) -> Span {     // sets from and to if all shots are meant, or a stretch
+  let n = f.shots.count
+  if r.until > 0 { return span_by_time(f, &r) }
+  if r.to > n {
+    let times = "{div(r.from, 60)}:{r.from % 60:02}-{div(r.to, 60)}:{r.to % 60:02}"
+    let hint = r.from < r.to ? ". For seconds write {times}" : ""
+    wrong_use("there is no shot {r.to}. This film has shots 1 to {n}{hint}")
+  }
+  let range = range_of(r)
+  if r.from == 0 { r.from = 1; r.to = n }
+  return Span(f.shots[r.from - 1].first, f.shots[r.to - 1].end, range)
+}
+fn span_by_time(f: Film, var r: Request) -> Span {                     // whole drawings
+  let fps = r.set.fps; let all = f.shots[f.shots.count - 1].end
+  let from = div(r.since * fps, 1000000); let next = div(r.until * fps + 999999, 1000000)
+  if from >= all || next > all { past_the_end(all, fps) }
+  var first = int(from); var end = int(next)
+  for s in f.shots {
+    if from >= s.first && from < s.end { r.from = s.number; first -= (first - s.first) % s.hold }
+    if next > s.first && next <= s.end {
+      r.to = s.number; end = min(s.end, s.first + div(end - s.first + s.hold - 1, s.hold) * s.hold)
+    }
+  }
+  return Span(first, end, range_of(r))
+}
+fn times_of(p: Piece, fps: int) -> text =         // as onda render takes them
+  "{start_of(p.first, fps)}-{end_of(p.end, fps)}"
+fn lasts(frames, fps: int) -> text {              // "1:59.3"
+  let tenths = div(frames * 10, fps)
+  return "{div(tenths, 600)}:{div(tenths, 10) % 60:02}.{tenths % 10}"
+}
+
+// ---- the arguments of the programs
+// video: the pictures are for the encoder. The chip then makes them in its size and colours.
+fn film_arguments(f: Film, r: Request, first, end: int, video: bool) -> [text] {
+  var all = [f.program]
+  if on_chip(r) { all += ["-chip"] }
+  if on_chip(r) && video { all += ["-nv12", "{r.set.w}", "{r.set.h}"] }
+  return all + ["{f.drawn.w}", "{f.drawn.h}", "{r.stage}", "{first}", "{end}", "{r.set.fps}"]
+}
+fn ffmpeg_reads(fps: int, points: text, size: Size) -> [text] =
+  ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", points, "-s", "{size.w}x{size.h}",
+    "-r", "{fps}", "-i", "-", "-vf"]
+
+let x264_draft = ["-preset", "veryfast", "-crf", "23"]
+let x264_normal = ["-preset", "veryfast", "-crf", "19"]
+// The preset looks 40 pictures ahead: half as much memory again, for nothing that can be seen.
+let x264_high = ["-preset", "medium", "-crf", "14", "-rc-lookahead", "20"]
+
+fn video_arguments(f: Film, r: Request) -> [text] {
+  let fps = r.set.fps; let scale = "scale={r.set.w}:{r.set.h}:flags=area"
+  if r.is_exact {
+    return ffmpeg_reads(fps, "rgb24", f.drawn) +
+      [scale, "-c:v", "libx264rgb", "-qp", "0", "-preset", "ultrafast", "-threads", "1"]
+  }
+  var all: [text] = []
+  if on_chip(r) {
+    // Without setparams ffmpeg 8 takes these pictures for another colour space and darkens them. Primaries
+    // and transfer stay unset, so that the video gets the tags of the C engine's.
+    all = ffmpeg_reads(fps, "nv12", Size(r.set.w, r.set.h)) + ["setparams=range=tv:colorspace=bt709"]
+  } else {
+    all = ffmpeg_reads(fps, "rgb24", f.drawn) +
+      ["{scale}:out_color_matrix=bt709:out_range=tv,format=yuv420p"]
+  }
+  if r.set.encoder == hevc {                      // without the tag hvc1 QuickTime and iPhones do not play it
+    all += ["-c:v", "hevc_videotoolbox", "-q:v", ["60", "75", "85"][r.set.quality], "-g", "48",
+      "-tag:v", "hvc1"]
+  } else {
+    // The C engine needs the cores itself. Beside the chip they are free for x264, and more threads than fast
+    // cores only take memory. The number is part of a piece's key, so it must not depend on --jobs.
+    let threads = on_chip(r) ? fast_cores() : 1
+    all += ["-c:v", "libx264"]
+    all += r.set.quality == draft ? x264_draft : r.set.quality == 1 ? x264_normal : x264_high
+    all += ["-threads", "{threads}", "-g", "48"]
+  }
+  return all + ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
+}
+
+// ---- pieces
+// Each engine and encoder has its own folder, so that trying another one deletes no pieces.
+fn folder_for(r: Request) -> text {
+  let kind = r.is_exact ? "gif" : quality_names[r.set.quality]
+  let engine = on_chip(r) ? "-metal" : ""; let encoder = r.set.encoder == hevc ? "-hevc" : ""
+  return ".onda/pieces/{r.set.w}x{r.set.h}-{kind}-pass{r.stage}{engine}{encoder}"
+}
+// Every piece costs up to a second of set-up, a drawing about half a second at 720p; with the chip .3 s and a
+// few hundredths. The cuts must not depend on --jobs or on the shots asked for, or finished pieces would be
+// of no use later.
+let least_drawings = 32; let least_on_chip = 96
+
+fn cut_shots(shots: [Shot], least: int) -> [Piece] {
+  var pieces: [Piece] = []
+  for s, i in shots {
+    let all = drawings(s); let n = max(1, div(all, least))
+    for k in 0..n {
+      let end = k == n - 1 ? s.end : s.first + div(all * (k + 1), n) * s.hold
+      pieces += [Piece(i, s.first + div(all * k, n) * s.hold, end, "", ".onda/log/{s.number:02}-{k + 1}.txt")]
+    }
+  }
+  return pieces
+}
+
+// A piece is called by a number made of all that it depends on: 64-bit FNV-1a.
+fn hashed(h: long, b: byte) -> long = (h ^ b) * 0x100000001b3
+fn with_text(before: long, s: text) -> long {     // with the 0 behind it, so that "ab", "c" is not "a", "bc"
+  var h = before
+  for i in 0..s.count { h = hashed(h, s[i]) }
+  return hashed(h, 0)
+}
+fn in_hex(x: long) -> text {
+  let signs = "0123456789abcdef"; var s = ""
+  for i in 0..16 { let k = int(x >> (60 - 4 * i) & 15); s += signs[k..k + 1] }
+  return s
+}
+fn key_of(f: Film, r: Request, version: text) -> long {                // of all that is the same for all pieces
+  let bytes = read_bytes(f.program) else why { give_up("cannot read {shown(f.program)}: {why}"); return 0 }
+  var all: long = -3750763034362895579              // 0xcbf29ce484222325
+  for b in bytes { all = hashed(all, b) }
+  // The arguments hold the size, the rate and the quality; of the chip's pictures only the size of the video.
+  var words = video_arguments(f, r) + [version, "{r.stage}", environment("ONDA_PICK")]
+  if on_chip(r) { words += ["{f.drawn.w}", "{f.drawn.h}"] }
+  for word in words { all = with_text(all, word) }
+  return all
+}
+fn name_pieces(var pieces: [Piece], shots: [Shot], folder: text, all: long) {
+  for p, i in pieces {
+    let key = in_hex(with_text(with_text(all, "{p.first}"), "{p.end}")); let mark = p.is_cut ? "cut-" : ""
+    pieces[i].path = "{folder}/{shots[p.shot].number:02}-{mark}{key}.mp4"
+  }
+}
+// What a stretch needs: the pieces of the whole film that lie in it, and at its ends parts of some.
+fn pieces_in(whole: [Piece], span: Span) -> [Piece] {
+  var some: [Piece] = []
+  for p in whole {
+    if p.end <= span.first || p.first >= span.end { continue }
+    if p.first >= span.first && p.end <= span.end { some += [p]; continue }
+    some += [Piece(p.shot, max(p.first, span.first), min(p.end, span.end), "", p.log, true)]
+  }
+  return some
+}
+
+// ---- is a video whole?
+fn number_at(h: [byte], from, count: int) -> long {
+  var n: long = 0
+  for i in from..from + count { n = n << 8 | h[i] }
+  return n
+}
+struct Box { from, end: long }                    // its contents: places in the file
+// The first box of this kind among those in `inside` of an mp4.
+fn box_in(path: text, inside: Box, kind: text) -> Box? {
+  var from = inside.from
+  while from + 8 <= inside.end {
+    let h = read_at(path, from, 16) else why { return none(why) }
+    if h.count < 8 { break }
+    let is_long = number_at(h, 0, 4) == 1         // then its length follows, in 8 bytes
+    if is_long && h.count < 16 { break }
+    let size = is_long ? number_at(h, 8, 8) : number_at(h, 0, 4)
+    if size < (is_long ? 16 : 8) || size > inside.end - from { break }
+    if number_at(h, 4, 4) == number_at([kind[i] for i in 0..4], 0, 4) { return Box(from + 8, from + size) }
+    from += size
+  }
+  return none("it has no {kind}")
+}
+// The pictures of its first track, as its table says; -1 if it cannot be read or was cut short.
+fn pictures_in(path: text) -> int {
+  if !is_file(path) { return -1 }
+  var here = Box(0, size_of(path))
+  let _ = box_in(path, here, "mdat") else { return -1 }
+  for kind in ["moov", "trak", "mdia", "minf", "stbl", "stsz"] {
+    let inner = box_in(path, here, kind) else { return -1 }
+    here = inner
+  }
+  let h = read_at(path, here.from, 12) else { return -1 }
+  return h.count < 12 ? -1 : int(number_at(h, 8, 4))
+}

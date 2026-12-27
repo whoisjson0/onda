@@ -1,0 +1,25 @@
+// A gust goes through an oak, two birches and a poplar, and through the wood behind them
+use wind
+use trees
+film "A gust" { powder_ink = smoke; haze_range = Haze(near: 200, far: 1200, most: .7) }
+ink grass, smoke
+ground { size = 4096
+  fn height(x, z: float) -> float = 2 * noise(x / 50, z / 50, 1) + 60 * smooth(300, 1400, hypot(x, z)) * noise(x / 300,
+    z / 300, 2)
+  fn kind(p, n: vec3) -> Ink = grass
+}
+material Ground 1 { ink = grass; traits = [.soft, .lifts]; gap = 0 }
+look day {
+  grass  .72 .80 .36 | .40 .62 .36 | .16 .34 .46
+  smoke    1   1 .95 | .86 .88   1 | .58 .62 .96
+  sky      1 .90 .62 |   1 .82 .60 | .92 .86 .78 | .62 .84 .92 | .34 .72 .94 | .18 .56 .92 | .10 .42 .86
+  sun      1 .97 .80; haze .60 .74 .97; under 1 .46 .24
+}
+fn on(x, z: float) -> vec3 = (x, height(x, z), z)
+world {
+  oak(on(-11, 4), height: 13, seed: 3); birch(on(3, 2), seed: 5); birch(on(7, 7), height: 11, seed: 8)
+    poplar(on(14, 8), seed: 2)
+  wood((0, 0, 170), wide: 420, deep: 120, gap: 11, seed: 4)
+}
+shot "A gust" 6s { wind = (mix(4, 23, smooth(.3, .8, t)), 0, 4); gusts = .5; wind_front = (-14, 0, 4)
+  camera = Camera(from: (0, 5, -29), to: (1, 8, 6), angle: 54°); sun = (-.5, .6, -.5) }

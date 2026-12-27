@@ -1,0 +1,508 @@
+// Loops of nothing but arithmetic: C does several rounds of them at once, and the places are looked at before
+// the loop. Nobody may notice.
+use system
+
+// ---- the least and the largest so far, under an if ----
+// = 7 2
+export fn the_most_and_the_least() {
+  var most = 0; var least = 99
+  for x in [3, -5, 7, 2, -9, 4, 6, 5, 1, 2] {
+    if x > 0 { let y = x; most = max(most, y); least = min(least, y + 1) }
+  }
+  print("{most} {least}")
+}
+// Rounds 0 to 11: 0 4 8 are for the first, 2 6 10 for the second, all odd ones for the last.
+// = 80 60 1100
+export fn an_else_if_and_an_else() {
+  var a = 0; var b = 1000; var c = 0
+  for i in 0..12 {
+    if (i & 1) == 0 {
+      let half = i & 2
+      if half == 0 { a = max(a, 10 * i) } else if i < 11 { b = min(b, 30 * i) }
+    } else { c = max(c, 100 * i) }
+  }
+  print("{a} {b} {c}")
+}
+// v is 1, but where i is above 7 it is i
+// = 11 1
+export fn a_var_under_an_if_that_changes_under_another() {
+  var most = 0; var least = 50
+  for i in 0..12 {
+    if i != 3 { var v = 1; if i > 7 { v = i; most = max(most, v) } least = min(least, v) }
+  }
+  print("{most} {least}")
+}
+// Nothing in the else counts, but x and more are read there all the same
+// = 5
+export fn an_else_for_nothing() { print("{over_two([1, 2, 3, 4, 5, -1, -2, -3], 2)}") }
+fn over_two(xs: [int], more: int) -> int {
+  var most = 0
+  for x, i in xs { if i > 1 { most = max(most, i < 5 ? i + 1 : 0) } else if x > 0 { let y = more } }
+  return most
+}
+// v.x also moves with v, so it may be less than before the loop when it is asked: 3 - 13, then 0 - 7
+struct Moving { v: vec3 = (3, 0, 0); most: float = 0 }
+// = -7 7 -1.25 -7 3
+export fn a_part_beside_the_whole() {
+  var v: vec3 = (3, 0, 0); var w = v; var c = rgb(1, .5, .25); var m = Moving(); let n = given_back(20)
+  for i in 0..n { v -= (1, 0, 0); if i == 12 { v.x = max(v.x, 0) } }
+  for i in 0..n { w += (1, 0, 0); if i == 12 { w.x = min(w.x, 0) } }
+  for i in 0..n { c -= rgb(.25, 0, 0); if i == 12 { c.r = max(c.r, .5) } }
+  for i in 0..n { m.v -= (1, 0, 0); if i == 12 { m.v.x = max(m.v.x, 0); m.most = max(m.most, 3) } }
+  print("{v.x} {w.x} {c.r} {m.v.x} {m.most}")
+}
+// What is asked and kept before a loop is what its head leaves behind
+fn only_one(var xs: [int]) -> [int; 8] { xs = [1]; return [0; 8] }
+fn less(var x: int) -> [int; 8] { x = 0; return [-1, -1, -1, -1, -1, -1, -1, 3] }
+// = 0
+// stop +4: there is no [1]: the list has 1, counted from 0
+export fn a_head_that_changes_something() {
+  var most = 5; var xs = [7; 8]; var sum = 0
+  for x in less(&most) { if x > 100 { most = max(most, x) } }
+  print("{most}")
+  for x, i in only_one(&xs) { sum += x + xs[i] }
+  print("{sum}")
+}
+// The index of a row makes another list shorter. The row is surely there, the place in the other list is not
+var few_now: [int] = []
+fn fewer() -> int { few_now = few_now[0..2]; return 1 }
+let grid: [[int; 8]; 4] = [[0; 8]; 4]
+// stop +2: there is no [2]: the list has 2, counted from 0
+export fn an_index_that_changes_something() {
+  var s = 0; let n = given_back(8); few_now = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+  for i in 0..n { s += grid[fewer() & 3][i & 7] + few_now[i] }
+}
+// stop +2: there is no [2]: the list has 2, counted from 0
+export fn an_index_before_a_count() {
+  var s = 0; let n = given_back(8); few_now = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+  for i in 0..n { s += grid[fewer() & 3].count + few_now[i] }
+}
+// = 0 1.5
+export fn numbers_that_nobody_reaches() {
+  var high = 0.0; var low = 1.5
+  for i in 0..10 { if i > 20 { high = max(high, 3); low = min(low, -1) } }
+  print("{high} {low}")
+}
+struct Seen { far, near: float; n: int }
+// = 6 1.5 4
+export fn a_field_and_a_sum() {
+  var seen = Seen(0, 100, 0)
+  for x in [1.5, -2, 6, 3, -8, 2.5, -1, -4, -5, -6] {
+    if x > 0 { seen.far = max(seen.far, x); seen.near = min(seen.near, x); seen.n += 1 }
+  }
+  print("{seen.far} {seen.near} {seen.n}")
+}
+// = 20 -3
+export fn what_was_there_before_stays() {
+  var most = 20; var least = -3
+  for i in 0..16 { if i > 4 { most = max(most, i); least = min(least, i) } }
+  print("{most} {least}")
+}
+fn nothing_over_nothing(x: float) -> float = (x - x) / (x - x)
+// max(a, b) is b only where a < b: what is no number is never taken, and never goes away
+// = 9 yes
+export fn what_is_no_number_strict() {
+  var most = 0.0; var none = nothing_over_nothing(1)
+  for i in 0..10 {
+    let x = float(i)
+    if x > 2 { most = max(most, x == 5 ? (x - x) / (x - x) : x); none = max(none, x) }
+  }
+  print("{most} {(is_number(none) ? "no" : "yes")}")
+}
+// 1 / x is not worked out for x = 0, or nobody sees it
+// = 0.5
+export fn what_only_the_if_makes_right() {
+  var most = 0.0
+  for i in 0..9 { let x = float(i & 3); if x > 1 { most = max(most, 1 / x) } }
+  print("{most}")
+}
+// 5, 1 in round 2, then 8 to 18: where the second if does not hold, nothing becomes 5 again
+// = 18
+export fn up_and_down_again() {
+  var x = 5
+  for i in 0..10 { if i > 3 { x = max(x, 2 * i) } if i == 2 { x = min(x, 1) } }
+  print("{x}")
+}
+// Who reads it on the way sees it as it is
+// = 45 9
+export fn read_on_the_way() {
+  var most = 0; var sum = 0
+  for i in 0..10 { if i > 0 { most = max(most, i) } sum += most }
+  print("{sum} {most}")
+}
+// The least of a, but b goes along: it is that of the round in which a became less
+// = 1 5
+export fn two_that_belong_together() {
+  var a = 9; var b = 0
+  for x, i in [4, 7, 3, 8, 2, 1, 6, 5, 9, 9] { if x < a { a = min(a, x); b = i } }
+  print("{a} {b}")
+}
+
+// ---- places ----
+fn add_part(var to: [float], q: [float], a, k: int) { for i in 0..to.count { to[i] += k * q[a + i] } }
+// = 1 3 5
+export fn a_part_of_another_list() {
+  var to: [float] = [1, 1, 1]
+  add_part(&to, [7, 0, 1, 2, 9], 1, 2)
+  print("{to[0]} {to[1]} {to[2]}")
+}
+// stop in add_part: there is no [5]: the list has 5, counted from 0
+export fn a_part_that_goes_too_far() {
+  var to: [float] = [1, 1, 1]
+  add_part(&to, [7, 0, 1, 2, 9], 3, 2)
+}
+// stop in add_part: there is no [-2]: the list has 5, counted from 0
+export fn a_part_that_begins_too_early() {
+  var to: [float] = [1, 1, 1]
+  add_part(&to, [7, 0, 1, 2, 9], -2, 2)
+}
+// stop in add_part: there is no [2147483647]: the list has 5, counted from 0
+export fn a_part_at_the_end_of_int() {
+  var to: [float] = [1, 1, 1]
+  add_part(&to, [7, 0, 1, 2, 9], 2147483647, 2)
+}
+// No round, no place
+// = 0
+export fn a_part_of_nothing() {
+  var to: [float] = []
+  add_part(&to, [], 1000, 2); add_part(&to, [], -1000, 2)
+  print("{to.count}")
+}
+fn middle(xs: [int], a, b, less: int) -> int { var sum = 0; for i in a..b { sum += xs[i - less] } return sum }
+// = 6 0
+export fn from_below_zero() {
+  let xs = [1, 2, 3]
+  print("{middle(xs, -7, -4, -7)} {middle(xs, 5, 2, 0)}")
+}
+// 2147483647 + 1 is -2147483648, as everywhere
+// = 5
+export fn a_sum_that_goes_round() {
+  let xs = [1, 2, 3]
+  print("{middle(xs, -2147483648, -2147483646, 2147483647)}")
+}
+// stop in middle: there is no [2147483647]: the list has 3, counted from 0
+export fn a_place_that_is_too_large() { print("{middle([1, 2, 3], 2147483646, 2147483647, -1)}") }
+// stop in middle: there is no [-2147483648]: the list has 3, counted from 0
+export fn a_place_that_goes_round() { print("{middle([1, 2, 3], 2147483645, 2147483647, -3)}") }
+fn up_to(xs: [int], n: int) -> int { var sum = 0; for i in 0..=n { sum += xs[i] } return sum }
+// = 6
+// stop in up_to: there is no [3]: the list has 3, counted from 0
+export fn one_too_far() { print("{up_to([1, 2, 3], 2)}"); print("{up_to([1, 2, 3], 3)}") }
+fn down_to(xs: [int], n: int) -> int { var sum = 0; for i in 2..=n by -1 { sum += xs[i] } return sum }
+// = 6 5
+// stop in down_to: there is no [-1]: the list has 3, counted from 0
+export fn one_too_deep() {
+  let xs = [1, 2, 3]
+  print("{down_to(xs, 0)} {down_to(xs, 1)}"); print("{down_to(xs, -1)}")
+}
+fn both(a, b: [int], from: int) -> int { var sum = 0; for i in 0..9 { sum += a[i] + b[from - i] } return sum }
+// = 36
+export fn up_and_down() { print("{both([0; 9], [0, 1, 2, 3, 4, 5, 6, 7, 8], 8)}") }
+// a ends in round 5, b in round 3: it stops where b ends
+// stop in both: there is no [-1]: the list has 9, counted from 0
+export fn the_first_that_is_not_there() { print("{both([0; 5], [0; 9], 2)}") }
+// stop in both: there is no [2]: the list has 2, counted from 0
+export fn the_other_one_first() { print("{both([0; 2], [0; 9], 2)}") }
+fn of_row(rows: [[int]], k, a, b: int) -> int { var sum = 0; for i in a..b { sum += rows[k][i] } return sum }
+// = 12 0 0
+export fn a_row_of_rows() {
+  let rows = [[1, 2, 3], [4, 5, 6, 7]]
+  print("{of_row(rows, 1, 1, 3) + of_row(rows, 0, 0, 1)} {of_row(rows, 1, 3, 3)} {of_row(rows, 7, 3, 3)}")
+}
+// stop in of_row: there is no [7]: the list has 2, counted from 0
+export fn a_row_that_is_not_there() { print("{of_row([[1], [2]], 7, 0, 9)}") }
+// stop in of_row: there is no [2]: the list has 2, counted from 0
+export fn a_row_that_is_too_short() { print("{of_row([[1, 2, 3], [4, 5]], 1, 0, 3)}") }
+// Each place is the one before it, so the first goes through to the end
+// = 1 1 1 1 1 1 1 1 1 1
+export fn one_after_the_other() {
+  var xs = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]; let n = given_back(9)
+  for i in 0..n { xs[i + 1] = xs[i] }
+  print(join(["{x}" for x in xs], " "))
+}
+fn given_back(n: int) -> int = n
+// = 9 8 7 6 5 4 3 2 1 0 | 0 0 2 0 4 0 6 0 8 0
+export fn down_and_by_two() {
+  var a = [0; 10]; var b = [0; 10]; let n = given_back(10)
+  for i in n - 1..=0 by -1 { a[i] = n - 1 - i }
+  for i in 0..n by 2 { b[i] = i }
+  print("{join(["{x}" for x in a], " ")} | {join(["{x}" for x in b], " ")}")
+}
+fn into(var to: [int], from: [int]) { for x, i in from { to[i] = x * x } }
+// = 1 4 9 0
+export fn from_list_to_list() {
+  var to = [0; 4]
+  into(&to, [1, 2, 3]); into(&to, [])
+  print(join(["{x}" for x in to], " "))
+}
+// stop in into: there is no [2]: the list has 2, counted from 0
+export fn into_a_shorter_one() { var to = [0; 2]; into(&to, [1, 2, 3]) }
+// The place to begin at changes in the loop itself: 0, then 1 + 1, then 2 + 2
+// = 5 0 6 0 7
+export fn a_place_that_moves() {
+  var start = [0]; var to = [0; 5]; let n = given_back(3)
+  for i in 0..n { to[start[0] + i] = 5 + i; start[0] += 1 }
+  print(join(["{x}" for x in to], " "))
+}
+// 0, 2, then 4
+// stop +3: there is no [4]: the list has 4, counted from 0
+export fn a_place_that_moves_too_far() {
+  var start: [int; 1] = [0]; var to = [0; 4]; let n = given_back(3)
+  for i in 0..n {
+    to[start[0] + i] = 5 + i
+    start[0] += 1
+  }
+}
+var begin: [int; 2] = [0, 0]
+// stop +3: there is no [4]: the list has 4, counted from 0
+export fn a_place_that_moves_at_the_top() {
+  var to = [0; 4]; let n = given_back(3)
+  for i in 0..n {
+    to[begin[1] + i] = 5 + i
+    begin[1] += 1
+  }
+}
+var lengths = [3, 1, 2]
+var plan = [0; 12]
+// = 0 1 2 3 0 0 0 0 0 0 0 0
+export fn lists_of_the_top() {
+  for i in 0..lengths[0] { plan[lengths[1] + i] = i + 1 }
+  print(join(["{x}" for x in plan], " "))
+}
+// Under an if a place need not be there: 0 0 1 2 3 4 5 6 7 8 for i - 1
+// = 36
+export fn a_place_under_an_if() {
+  let xs = [for_place for for_place in 0..9]; var most = 0; var sum = 0; let n = given_back(10)
+  for i in 0..n { if i > 0 { let x = xs[i - 1]; most = max(most, x); sum += x } }
+  print("{sum + most - 8}")
+}
+
+// ---- places behind a condition ----
+// The place is not there where the condition does not hold: nobody may ask for it, and nobody may look at it.
+fn next_ones(h: [int], n: int) -> int { var s = 0; for i in 0..n { s += i + 1 < n ? h[i + 1] : 0 } return s }
+// = 44 0
+export fn a_place_behind_a_choice() {
+  print("{next_ones([1, 2, 3, 4, 5, 6, 7, 8, 9], 9)} {next_ones([1], 1)}")
+}
+// stop in next_ones: there is no [9]: the list has 9, counted from 0
+export fn a_choice_that_asks_too_late() { print("{next_ones([1, 2, 3, 4, 5, 6, 7, 8, 9], 11)}") }
+// The one before is above 2: in 6 of 9 rounds. The one before is above 2, or there is none: in 7.
+// = 36 6 7 8
+export fn places_behind_all_kinds_of_conditions() {
+  let h = [1, 2, 3, 4, 5, 6, 7, 8, 9]; let n = given_back(9)
+  var s = 0; var a = 0; var b = 0; var most = 0
+  for i in 0..n { if i > 0 { s += h[i - 1] } }
+  for i in 0..n { if i > 0 && h[i - 1] > 2 { a += 1 } }
+  for i in 0..n { if i == 0 || h[i - 1] > 2 { b += 1 } }
+  for i in 0..n { if i > 0 { most = max(most, h[i - 1]) } }
+  print("{s} {a} {b} {most}")
+}
+// y > 0 holds for a whole row, or not at all: the first row has none above it
+// = 0 0 0 0 0 0 0 0 | 0 1 2 3 4 5 6 7 | 8 9 10 11 12 13 14 15
+export fn a_condition_for_a_whole_row() {
+  let n = given_back(8); let h = [i for i in 0..n * 3]; var above = [0; 24]
+  for y in 0..3 { for x in 0..n { above[y * n + x] = y > 0 ? h[y * n + x - n] : 0 } }
+  let rows = [join(["{k}" for k in above[y * 8..y * 8 + 8]], " ") for y in 0..3]
+  print(join(rows, " | "))
+}
+// All are there, so both sides are read: which one counts is still said by u
+// = 1 3 3 4 6 6 7 9 9 10
+export fn both_sides_are_there() {
+  let u = [1.0, -1, .5, 1, -2, 3, 0, -1, 2, 9]; let h = [i for i in 1..12]
+  let n = given_back(10); var to = [0; 10]
+  for i in 0..n { to[i] = u[i] > 0 || i == 6 ? h[i] : h[i + 1] }
+  print(join(["{x}" for x in to], " "))
+}
+// = 6 2
+export fn the_most_of_places_behind_a_condition() {
+  let u = [1, -1, 1, 1, -1, 1, -1, -1, 1, 1]; let h = [5, 9, 4, 6, 8, 2, 7, 7, 3, 5]
+  let n = given_back(10)
+  var most = 0; var least = 9
+  for i in 0..n { if u[i] > 0 { most = max(most, h[i]); least = min(least, h[i]) } }
+  print("{most} {least}")
+}
+
+// ---- lists that change on the way ----
+// = 45 10
+export fn a_list_that_grows() {
+  var xs: [int] = []; var s = 0; let n = given_back(10)
+  for i in 0..n { xs += [i]; s += xs[i] }
+  print("{s} {xs.count}")
+}
+// stop +3: there is no [5]: the list has 3, counted from 0
+export fn a_list_that_gets_shorter() {
+  var xs = [0; 9]; var s = 0; let n = given_back(9)
+  for i in 0..n {
+    s += xs[i]
+    if i == 4 { xs = xs[0..3] }
+  }
+}
+// stop +3: there is no [5]: the list has 1, counted from 0
+export fn a_list_that_is_given_away() {
+  var xs = [0; 9]; var all = [[1]]; var s = 0; let n = given_back(9)
+  for i in 0..n {
+    s += xs[i]
+    if i == 4 { all += [xs]; xs = [all.count] }
+  }
+}
+var top = [0; 9]
+fn cut() -> int { top = [7]; return 1 }
+// stop +3: there is no [5]: the list has 1, counted from 0
+export fn a_function_that_makes_it_shorter() {
+  var s = 0; let n = given_back(9)
+  for i in 0..n {
+    s += top[i]
+    if i == 4 { s += cut() }
+  }
+}
+fn push_along(var to: [int]) { let n = given_back(8); for i in 0..n { to[i + 1] += to[i] } }
+// = 1 3 6 10 15 21 28 36 45
+export fn what_the_round_before_wrote() {
+  var xs = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+  push_along(&xs)
+  print(join(["{x}" for x in xs], " "))
+}
+// A let is the list as it was: what the loop writes into xs does not reach it
+// = 1 1 2 3 4 5 6 7 8 | 1 2 3 4 5 6 7 8 9
+export fn a_second_name() {
+  var xs = [1, 2, 3, 4, 5, 6, 7, 8, 9]; let before = xs; let n = given_back(8)
+  for i in 0..n { xs[i + 1] = before[i] }
+  print("{join(["{x}" for x in xs], " ")} | {join(["{x}" for x in before], " ")}")
+}
+struct Pond { h: [int]; n: int }
+// = 0 1 2 3 4 5 6 7 8 | 100
+export fn a_list_in_a_struct() {
+  var pond = Pond([0; 9], given_back(9))
+  for i in 0..pond.n { pond.h[i] += i }
+  print("{join(["{x}" for x in pond.h], " ")} | {pond.n + 91}")
+}
+
+// ---- y * n + x ----
+fn of_grid(h: [int], y, n: int) -> int { var s = 0; for x in 0..n { s += h[y * n + x] } return s }
+// 2^30 * 9 goes round to 2^30, 2^30 * 8 to 0: that is the first row then, as everywhere
+// = 36 164 100
+export fn rows_of_a_grid() {
+  let h = [i for i in 1..33]
+  print("{of_grid(h, 0, 8)} {of_grid(h, 2, 8)} {of_grid(h, 1 << 30, 8) + 64}")
+}
+// stop in of_grid: there is no [32]: the list has 32, counted from 0
+export fn a_row_too_many() { print("{of_grid([0; 32], 4, 8)}") }
+// stop in of_grid: there is no [1073741824]: the list has 32, counted from 0
+export fn a_row_far_away() { print("{of_grid([0; 32], 1 << 30, 9)}") }
+// stop in of_grid: there is no [-2147483648]: the list has 32, counted from 0
+export fn a_row_that_goes_round() { print("{of_grid([0; 32], 1 << 28, 8)}") }
+
+// ---- rows of rows ----
+fn of_rows(h: [[int]], y, n: int) -> int { var s = 0; for x in 0..n { s += h[y][x] + h[y + 1][x] } return s }
+// = 21 0
+export fn two_rows_at_once() { print("{of_rows([[1, 2, 3], [4, 5, 6]], 0, 3)} {of_rows([], 7, 0)}") }
+// stop in of_rows: there is no [2]: the list has 2, counted from 0
+export fn the_row_below_is_not_there() { print("{of_rows([[1, 2, 3], [4, 5, 6]], 1, 3)}") }
+// stop in of_rows: there is no [3]: the list has 2, counted from 0
+export fn no_row_is_there() { print("{of_rows([[1, 2, 3], [4, 5, 6]], 3, 3)}") }
+// stop in of_rows: there is no [2]: the list has 2, counted from 0
+export fn the_row_below_is_too_short() { print("{of_rows([[1, 2, 3], [4, 5]], 0, 3)}") }
+fn thirds(h: [[int]]) -> int { var s = 0; for row in h { s += row[2] } return s }
+// = 9
+// stop in thirds: there is no [2]: the list has 1, counted from 0
+export fn a_place_in_every_row() {
+  print("{thirds([[1, 2, 3], [4, 5, 6]])}")
+  print("{thirds([[1, 2, 3], [4]])}")
+}
+// Both rows are surely there, but each round looks at the other one
+// stop +3: there is no [1]: the list has 1, counted from 0
+export fn another_row_in_each_round() {
+  let h: [[int]; 2] = [[1, 2, 3, 4, 5, 6, 7, 8, 9], [5]]; var s = 0; let n = given_back(9)
+  for x in 0..n { s += h[x & 1][0] }
+  for x in 0..n { s += h[x & 1][x] }
+}
+// The sum of the row above and the row below, where there is one
+// = 4 5 6 | 8 10 12 | 4 5 6
+export fn rows_behind_a_condition() {
+  let h = [[1, 2, 3], [4, 5, 6], [7, 8, 9]]; let n = given_back(3); var to = [[0; 3] for y in 0..3]
+  for y in 0..n {
+    for x in 0..n { to[y][x] = (y > 0 ? h[y - 1][x] : 0) + (y + 1 < n ? h[y + 1][x] : 0) }
+  }
+  print(join([join(["{x}" for x in row], " ") for row in to], " | "))
+}
+// The row k is not there, but no round asks for it
+fn longest(rows: [[int]], k, n: int) -> int {
+  var most = 0
+  for i in 0..n { if i > 100 { let c = rows[k].count; most = max(most, c + i) } }
+  return most
+}
+// = 0
+export fn a_count_that_nobody_asks_for() { print("{longest([[1]], 5, given_back(9))}") }
+struct Lake { rows: [[float]]; order: [int] }
+// order[1] is 2: the row is known only from another list
+// = 0 1.5 3 4.5 6 7.5 9 10.5
+// stop +5: there is no [3]: the list has 3, counted from 0
+export fn a_row_that_a_list_names() {
+  var lake = Lake([[0; 8] for y in 0..3], [0, 2, 3]); let n = given_back(8)
+  let k = given_back(1)
+  for x in 0..n { lake.rows[lake.order[k]][x] += x * 1.5 }
+  print(join(["{x}" for x in lake.rows[2]], " "))
+  for x in 0..n { lake.rows[lake.order[k + 1]][x] += 1 }
+}
+
+// ---- functions in such a loop ----
+fn upwind(u, a, b: int) -> int = u > 0 ? a : b
+fn squared(x: int) -> int { let y = x; if y > 100 { return 0 } return y * y }
+// = 1 3 3 4 6 6 8 9 9 10 | 81
+export fn small_functions() {
+  let u = [1, -1, 1, 1, -2, 3, 0, -1, 2, 9]; let h = [i for i in 1..12]; let n = given_back(10)
+  var to = [0; 10]; var most = 0
+  for i in 0..n { to[i] = upwind(u[i], h[i], h[i + 1]); if u[i] > 0 { most = max(most, squared(u[i])) } }
+  print("{join(["{x}" for x in to], " ")} | {most}")
+}
+// They are asked only where the condition holds, for they leave something behind
+var noted_: [int; 4] = [0, 0, 0, 0]
+fn noted(x: int) -> int { noted_[x & 3] += 1; return x }
+fn noted_in(var to: [int; 4], x: int) -> int { to[x & 3] += 1; return x }
+// = 19 17 16 | 2 2 1 1 | 1 1 1 1
+export fn functions_that_change_a_list() {
+  let n = given_back(20); var a = 0; var b = 0; var c = 0; var own: [int; 4] = [0; 4]
+  for i in 0..n { if i > 15 { let y = noted(i); a = max(a, y) } }
+  for i in 0..n { if i > 15 { if i < 18 && noted(i) > 0 { b = max(b, i) } } }
+  for i in 0..n { if i > 15 { if noted_in(&own, i) < 17 { c = max(c, i) } } }
+  print("{a} {b} {c} | {join(["{x}" for x in noted_], " ")} | {join(["{x}" for x in own], " ")}")
+}
+// halved(0) never ends, steps_to(-1, 1) neither, and tenth(0) and prime(4) stop: nobody asks for them
+fn halved(x: int) -> int { var y = x; var n = 0; while y & 1 == 0 { y = y >> 1; n += 1 } return n }
+fn steps_to(x, y: int) -> int = x == y ? 0 : 1 + steps_to(x + 1, y)
+fn tenth(x: int) -> int = 100 % x
+let primes = [2, 3, 5, 7]
+fn prime(i: int) -> int = primes[i]
+// = 3 6 10 7
+export fn functions_that_must_not_be_asked() {
+  let n = given_back(9); var a = 0; var b = 0; var c = 0; var d = 0
+  for i in 0..n { if i > 0 { let k = halved(i); a = max(a, k) } }
+  for i in 0..n { if i > 1 { let k = steps_to(1, i - 1); b = max(b, k) } }
+  for i in 0..n { if i > 0 { let k = tenth(i * 9); c = max(c, k & 10) } }
+  for i in 0..n { if i < 4 { let k = prime(i); d = max(d, k) } }
+  print("{a} {b} {c} {d}")
+}
+
+// ---- what is done before it stops ----
+// C runs until_it_stops in a child, and shows what that has left in `to`: plain.c
+extern fn seen_until_it_stops(k: int)
+  export fn until_it_stops(var to: [int; 9], k: int) {
+    let from = [1, 2, 3, 4, 5]; let n = given_back(9)
+    if k == 0 { doubled(&to, from, n) } else { turned(&to, n) }
+  }
+fn doubled(var to: [int; 9], from: [int], n: int) { for i in 0..n { to[i] += 2 * from[i] } }
+fn turned(var to: [int; 9], n: int) { for i in 0..n { to[n - 1 - i] = i == 6 ? to[i + 100] : i } }
+// = 2 4 6 8 10 0 0 0 0
+// stop in doubled: there is no [5]: the list has 5, counted from 0
+export fn five_rounds_are_done() { seen_until_it_stops(0) }
+// = 0 0 0 5 4 3 2 1 0
+// stop in turned: there is no [106]: the list has 9, counted from 0
+export fn six_rounds_are_done() { seen_until_it_stops(1) }
+// = 0
+// = 1
+// = 2
+// stop +2: there is no [3]: the list has 3, counted from 0
+export fn three_are_printed() {
+  let xs = [0, 1, 2]; let n = given_back(9)
+  for i in 0..n { print("{xs[i]}") }
+}

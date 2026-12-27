@@ -1,0 +1,219 @@
+// texts.onda: "a {value:.2} b" becomes letters, hole, the tokens of the value, hole_end, letters.
+// Behind a \ at the end of a line the text goes on in the next one; all else takes that for one line still.
+use system
+
+var holes = 0                                     // so many texts are open, one in the hole of the other
+var ends_brackets = false                         // a text without an end has swallowed the ) of this line
+var went_on = 0                                   // the byte at which a text last went on, below a \
+
+let no_quote = "this text has no closing \""
+fn scan_text() {
+  let begin = here
+  here += 1
+  if ends_nothing(begin) {
+    if trouble == 0 || tokens[trouble].start >= line_from {
+      take_back_from(reading, line_from)
+      told(begin, "this \" ends a text that has no beginning")
+    }
+    var first = tokens.count
+    while tokens[first - 1].file == reading && tokens[first - 1].start >= line_from { first -= 1 }
+    be_unclear(first)
+    return
+  }
+  while true {
+    let start = here
+    let letters = scan_letters()
+    add_token(.letters, start, word_number(letters))
+    if byte_at(here) == "\"" { here += 1; return }
+    if here >= size() || is_line_end(byte_at(here)) {
+      if !ends_below(max(begin, went_on), no_end_of_line) { lose_line(begin, no_quote) }
+      return
+    }
+    if !scan_hole(begin) { return }
+  }
+}
+let no_end_of_line = "a text goes on in the next line if a \\ is the last sign of this one"
+fn ends_below(place: int, what: text) -> bool {   // a text over several lines: told once, read as a whole
+  let end = holes == 0 ? end_below(end_of_line(reading, here)) : -1
+  if end < 0 { return false }
+  told(place, what)
+  here = end + 1
+  return true
+}
+fn end_below(from: int) -> int {                  // the " that ends it, up to three lines below; -1: none
+  var i = from
+  for k in 0..3 {
+    while i < size() && is_line_end(byte_at(i)) { i += 1 }
+    let many = quotes_from(i); let at_ = many > 0 ? next_quote(i) : -1; let next_ = byte_at(at_ + 1)
+    if many > 0 { return many % 2 == 0 || is_letter(next_) || is_digit(next_) ? -1 : at_ }
+    while i < size() && !is_line_end(byte_at(i)) { i += 1 }
+  }
+  return -1
+}
+fn next_quote(from: int) -> int {
+  var i = from
+  while byte_at(i) != "\"" { i += byte_at(i) == "\\" ? 2 : 1 }
+  return i
+}
+fn ends_nothing(place: int) -> bool {              // shot Night" 8s: right behind a letter, and the last one
+  let c: byte = place > 0 ? byte_at(place - 1) : 0
+  let ends = is_letter(c) || is_digit(c) || c in ["!", ")", ".", "}"]
+  return holes == 0 && ends && quotes_from(place) % 2 == 1
+}
+fn quotes_from(from: int) -> int {                // up to the end of the line
+  var count = 0; var i = from
+  while i < size() && !is_line_end(byte_at(i)) {
+    if byte_at(i) == "\"" { count += 1 }
+    i += skips_next(i) ? 2 : 1
+  }
+  return count
+}
+fn skips_next(i: int) -> bool = byte_at(i) == "\\" && !is_line_end(byte_at(i + 1))          // \" and its kin
+fn scan_letters() -> text {                       // up to the closing " or a \{
+  var out = ""; var from = here
+  while here < size() && !(byte_at(here) in ["\"", "\{"]) && !is_line_end(byte_at(here)) {
+    if byte_at(here) != "\\" { here += 1; continue }
+    out += part_of_file(from, here)
+    here += 1
+    if !goes_on_below() { out += escaped() }
+    from = here
+  }
+  out += part_of_file(from, here)
+  return out
+}
+fn goes_on_below() -> bool {                      // after a \: is that all in this line? Then to the next one
+  let start = here; let end = after_spaces(here); let is_comment = stands_at(end, "//")
+  if end < size() && !is_line_end(byte_at(end)) && !is_comment { return false }
+  here = is_comment ? end_of_line(reading, end) : end
+  if is_comment { told(start, "nothing stands behind the \\ at the end of a line, no comment either") }
+  else if end > start { told(start, "a space stands behind the \\, and nobody sees it: take it away") }
+  if here < size() { here = after_spaces(after_line_end(here)) }
+  went_on = here
+  return true
+}
+fn escaped() -> text {                            // what stands after a backslash
+  let c = byte_at(here); let start = here - 1
+  if here < size() && !is_line_end(c) { here = end_of_letter(here) }
+  if c == "n" { return "\n" }
+  if c == "t" { return "\t" }
+  let sign = part_of_file(start + 1, here)
+  if sign in ["\"", "\\", "\{", "}"] { return sign }
+  told(start, "after \\ in a text come n t \" \\ \{ or }, or the end of the line")
+  return sign
+}
+// The rest of the line cannot be read, but the brackets at its end most likely stand outside of the text.
+fn lose_line(start: int, what: text) {            // the text or hole begins at start
+  var from = tokens.count; var k = depth; var i = end_of_code(max(start, went_on))
+  while tokens[from - 1].file == reading && tokens[from - 1].start >= start { from -= 1 }
+  if trouble == 0 { told(start, what) }
+  while k > 0 && bracket(k - 1) != .open_curly { k -= 1; from = open[k].token }
+  be_unclear(from)
+  if k == depth && i > start + 1 && byte_at(i - 1) == "\{" { here = i - 1; return } // shot "Night 8s \{
+  while i > start + 1 && (is_space(byte_at(i - 1)) || byte_at(i - 1) in [")", "]", "}"]) { i -= 1 }
+  ends_brackets = byte_at(i - 1) != ","           // after a comma its ( ) may go on in the next line
+  here = i
+}
+
+fn end_of_code(from: int) -> int {                // of its line, without a comment and the spaces before it
+  let end = end_of_line(reading, from); var i = from
+  while i < end && !(is_space(byte_at(i)) && stands_at(i + 1, "//")) { i += 1 }
+  while i > from + 1 && is_space(byte_at(i - 1)) { i -= 1 }
+  return i
+}
+
+// ---- holes ----
+let deepest_hole = 20
+fn scan_hole(begin: int) -> bool {                // in the text that begins there; false: it never ends
+  let start = here; let outer = base; let first = tokens.count
+  here += 1
+  if holes == deepest_hole { lose_line(start, "these texts stand too deep in one another"); return false }
+  if holes == 0 && end_of_hole(start) < 0 {
+    if byte_at(end_of_code(start) - 1) == "\\" {
+      if ends_below(start, no_break) { return false }
+      lose_line(start, no_break)
+      while byte_at(here - 1) == "\\" && here < size() {                  // what belongs to this text, too
+        here = end_of_line(reading, after_line_end(here))
+      }
+    }
+    else if quotes_from(start) > 0 { lose_line(start, no_end) }
+    else if !ends_below(max(begin, went_on), no_end_of_line) { lose_line(begin, no_quote) }
+    return false
+  }
+  add_token(.hole, start)
+  base = depth; holes += 1
+  while here < size() && !is_line_end(byte_at(here)) {
+    let form = depth == base && byte_at(here) == ":" && !has_ask(first) ? form_here() : ""
+    if form == "" && (byte_at(here) != "}" || is_curly_open()) { scan_token(); continue }
+    let from = here
+    close_missing(base)
+    here += form.count + 1
+    add_token(.hole_end, from, form == "" ? 0 : word_number(form[1..form.count]))
+    base = outer; holes -= 1
+    return true
+  }
+  close_silently(base)                            // a comment has swallowed the end
+  base = outer; holes -= 1
+  lose_line(start, no_end)
+  return false
+}
+let no_end = "a \{ in a text has no }. For the sign itself write \\\{"
+let no_break = "what stands in \{ } stands in one line: end the line before it, with a \\"
+fn has_ask(from: int) -> bool {                   // then a : belongs to c ? a : b
+  var deep = 0                                    // in brackets it has a : of its own
+  for i in from..tokens.count {
+    if tokens[i].shape != .sign { continue }
+    let w = as_word(tokens[i].word)
+    if w in [.open_round, .open_square, .open_curly] { deep += 1 }
+    if w in [.close_round, .close_square, .close_curly] { deep -= 1 }
+    if w == .ask && deep == 0 { return true }
+  }
+  return false
+}
+fn form_here() -> text {                          // :03 or :.2 before the }. What cannot be one is passed
+  let from = here + 1
+  let to = end_of_digits(byte_at(from) == "." ? from + 1 : from)
+  if byte_at(to) == "}" && to > from + (byte_at(from) == "." ? 1 : 0) { return part_of_file(here, to) }
+  let start = here
+  while here < size() && !is_line_end(byte_at(here)) && !(byte_at(here) in ["}", "\""]) { here += 1 }
+  told(start, "after the : stands how to write a number: \
+    \{x:.2} with two digits after the point, \{n:03} with three places")
+  return ""
+}
+// The } that ends the hole which begins at `from`; -1: it does not end in this line. Texts in it have holes
+// of their own.
+fn end_of_hole(from: int) -> int {
+  var i = from; var levels: [int] = []
+  var count = 0; var is_text = true
+  while i < size() && !is_line_end(byte_at(i)) {
+    let c = byte_at(i)
+    if skips_next(i) { i += 1 }
+    else if c == "\"" { is_text = !is_text }
+    else if c == "\{" {
+      if is_text {
+        if count < levels.count { levels[count] = 1 } else { levels += [1] }
+        count += 1; is_text = false
+      } else {
+        levels[count - 1] += 1
+      }
+    } else if c == "}" && !is_text {
+      levels[count - 1] -= 1
+      if levels[count - 1] == 0 { count -= 1; is_text = true; if count == 0 { return i } }
+    }
+    i += 1
+  }
+  return -1
+}
+
+// ---- texts of other languages ----
+fn scan_quoted_wrong(sign: byte) {                 // 'a' or `a`: as if it were "a"
+  let start = here; let what = "texts stand in \"double quotes\""
+  here += 1
+  while here < size() && byte_at(here) != sign && !is_line_end(byte_at(here)) { here += 1 }
+  if byte_at(here) != sign { add_token(.letters, start); lose_line(start, what); return }
+  let letters = word_number(part_of_file(start + 1, here))
+  here += 1
+  told(start, what)
+  add_token(.letters, start, letters)
+}
+fn is_sign_before_text(start: int) -> bool =      // f"...", r"..."
+  byte_at(here) == "\"" && part_of_file(start, here) in ["f", "F", "r", "R", "b", "u", "L", "rf", "fr"]

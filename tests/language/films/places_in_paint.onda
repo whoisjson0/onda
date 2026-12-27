@@ -1,0 +1,78 @@
+// How a thing is turned in its place, [x; n], pick, reversed and mix of a list, all in a paint. Each stripe
+// of the board is one question: green, it is right; red, it is not.
+film "Places in a paint" { }
+ink grass
+look day {
+  grass .5 .7 .3 | .3 .5 .3 | .1 .2 .4
+  sky .4 .6 .9 | .4 .6 .9 | .4 .6 .9 | .4 .6 .9 | .4 .6 .9 | .4 .6 .9 | .4 .6 .9
+  sun 1 1 1; haze .4 .6 .9; under 0 .4 0
+}
+dial zero: float = max(0, t - 1000)               // 0, which no compiler can know
+let stripes = 14
+let tens = [10, 20, 30]
+let ways = [(0, 0, 0), (2, 4, 6), (4, 0, 0)]
+let tints = [rgb(1, 0, 0), rgb(0, 1, 0)]
+fn is_right(k, none: int) -> bool {               // none is 0
+  if k == 0 {
+    var a: [float; 4] = [0; 4]; a[none + 1] = 2
+    return a[1] == 2 && a[none] == 0 && a[3 - none] == 0
+  }
+  if k == 1 {
+    let b = [1.5 + none; 3]; let c = [(0, 1 + none, 0); 2]
+    return b[none + 2] == 1.5 && c[1 - none].y == 1
+  }
+  if k == 2 { return pick(zero, tens) == 10 && pick(.34 + zero, tens) == 20 && pick(.99 + zero, tens) == 30 }
+  if k == 3 { return pick(1 + zero, tens) == 30 && pick(9 + zero, tens) == 30 && pick(-1 + zero, tens) == 10 }
+  if k == 4 { let x = pick(sqrt(-1 + zero), tens); return x == 10 || x == 20 || x == 30 }
+  if k == 5 {
+    return near(mix(tens, .5 + zero), 15) && near(mix(tens, 1.25 + zero), 22.5) &&
+      near(mix(tens, 1 + zero), 20)
+  }
+  if k == 6 {
+    return near(mix(tens, -3 + zero), 10) && near(mix(tens, 99 + zero), 30) && near(mix(tens, 2 + zero), 30)
+  }
+  if k == 7 { let p = mix(ways, 1.5 + zero); return near(p.x, 3) && near(p.y, 2) && near(p.z, 3) }
+  if k == 8 {
+    let back = reversed(tens); var s = 0
+    for x, i in back { s = s * 100 + x + i }
+    return s == 302112 && back[none] == 30
+  }
+  if k == 9 { return is_near(turned((1, 0, 0)), (-1, 0, 0)) && is_near(turned((0, 1, 0)), (0, 1, 0)) }
+  if k == 10 {
+    return is_near(turned((0, 0, 2)), (0, 0, -2)) && is_near(turned((3 + none, 0, 1)), (-3, 0, -1))
+  }
+  if k == 11 { return is_near(placed((1, 2, 3 + none)), (1, 2, 3)) }
+  if k == 12 {
+    return near(mix([5.0], 3 + zero), 5) && pick(.5 + zero, [7]) == 7 && reversed([1, 2 + none])[none] == 2
+  }
+  return near(mix([1, 2 + none, 4], 1.5 + zero), 3) && pick(.5 + zero, reversed([1, 2 + none, 9])) == 2
+}
+fn near(a, b: float) -> bool = abs(a - b) < 1e-4
+fn is_near(a, b: vec3) -> bool = len(a - b) < 1e-4
+material Board 3 {
+  let k = int(spot.p.y) % stripes; let good = is_right(k, int(zero))
+  ink = grass; gap = -1; outline = 1
+  glow = good && k < 0
+  paint = tints[good ? 1 : 0]
+}
+scenery {
+  place ((0, stripes / 2.0, 0), turn: 90°) {
+    place (turn: 90°) { box((0, 0, 0), (20, stripes / 2.0, .5), Board()) }
+  }
+}
+// What the film works out once a picture, it says of the world: at another moment, too, and while a place is
+// open. Only what stands before `at` itself is said of the place. A wrong answer ends the film.
+let from_camera = to_camera((0, 2, 0))
+let is_seen = seen((0, 2, 0), .5)
+world {
+  place ((30, 0, 5), turn: 40°) {
+    let then = from_camera at t + .1; let seen_then = is_seen at t + .1
+    let here = placed((1, 2, 3)); let here_then = placed((1, 2, 3)) at t + .1
+    if !is_near(then, from_camera) || seen_then != is_seen || !is_near(here_then, here) {
+      stop("in a place, a moment later: {then} {seen_then} {here_then}, not {from_camera} {is_seen} {here}")
+    }
+  }
+}
+shot "The questions" 1s {
+  camera = Camera(from: (0, stripes / 2.0, -20), to: (0, stripes / 2.0, 0)); sun = (0, .3, -1)
+}

@@ -1,0 +1,317 @@
+// write_known.onda: what is known beforehand about whole numbers: between which numbers one lies, and that it
+// does not go beyond the count of a list. So a check can be left out where a place is surely there. For the
+// names of loops and for lets it is learned once, before anything is written (c_learn).
+use system
+
+struct CBounds { low, high: long }                     // of a whole number, both included
+let c_any_int = CBounds(-2147483648, 2147483647)
+struct CCount { list: int; by: long }                  // as many as the list has things (a node), and by more
+struct CKnown {
+  bounds: CBounds = CBounds(-2147483648, 2147483647)
+  under: [CCount] = []            // at most these
+  over: [CCount] = []             // at least these
+}
+var c_known: [CKnown] = []        // by local
+var c_before_place: [int] = []    // by node, for the i of xs[i] = f(): f(). Then the place is looked for
+var c_is_film = false             // then a mistake in a stroke does not stop: the nearest place is taken
+
+fn c_know_nothing() {
+  c_known = [CKnown() for l in locals]
+  c_before_place = [0 for n in nodes]
+  for n in nodes {
+    var p = n.kind == .set ? n.a : 0
+    while nodes[p].kind in [.field, .place] {
+      if nodes[p].kind == .place { c_before_place[nodes[p].b] = n.b }
+      p = nodes[p].a
+    }
+  }
+}
+fn c_learn() {
+  var is_block = [false for n in nodes]                // of statements that run one after the other
+  var loop = [0 for l in locals]                       // that brings the name, .for_ or .each
+  var block = loop; var turn = loop                    // where a let stands: in this body, as this kid
+  var last = [0 for n in nodes]                        // of a body: its last kid that may change a count
+  let with_block = [Kind.function, .for_, .if_, .while_, .else_, .light, .draws, .group, .stands, .layer]
+  for n in nodes {
+    if n.kind in with_block && n.b > 0 { is_block[n.b] = true }
+    if n.kind == .if_ && n.c > 0 { is_block[n.c] = true }
+  }
+  for n, k in nodes {
+    if n.kind in [.for_, .each] { for i in 0..n.count { loop[nodes[kid(k, i)].decl] = k } }
+    if n.kind != .body || !is_block[k] { continue }
+    for i in 0..n.count {
+      let s = nodes[kid(k, i)]
+      if s.kind == .let_ { block[s.decl] = k; turn[s.decl] = i }
+      if (c_signs(kid(k, i)) & c_sizes) > 0 { last[k] = i }
+    }
+  }
+  for l in 0..locals.count {      // each comes after those that it can lean on
+    if loop[l] > 0 { c_learn_loop(loop[l], l) }
+    let n = nodes[locals[l].node]
+    if n.kind != .let_ || n.c > 0 || locals[l].type != int_type { continue }
+    c_known[l].bounds = c_bounds(n.b)
+    if block[l] == 0 { continue }
+    let after = [n.b] + [kid(block[l], i) for i in turn[l] + 1..=last[block[l]]]
+    for u in c_under(n.b) { if !c_may_resize(after, u.list) { c_known[l].under += [u] } }
+    for u in c_over(n.b) { if !c_may_resize(after, u.list) { c_known[l].over += [u] } }
+  }
+}
+fn c_learn_loop(n, l: int) {      // l: a name that the loop n brings
+  let over = nodes[n].a; let first = nodes[kid(n, 0)].decl
+  if nodes[over].kind == .range {
+    if l != first { c_learn_rounds(over, l) } else if locals[l].type == int_type { c_learn_range(n, l) }
+    return
+  }
+  if l == first || !(types[nodes[over].type].form in [.list, .fixed, .text]) { return }
+  let count = c_length(over)
+  c_known[l].bounds = CBounds(0, count >= 0 ? count - 1 : 2147483646)
+  if c_has_place(over) && !c_may_resize([nodes[n].b], over) { c_known[l].under = [CCount(over, -1)] }
+}
+
+fn c_learn_rounds(range, l: int) {                     // l counts the rounds, from 0
+  let a = c_bounds(nodes[range].a); let b = c_bounds(nodes[range].b); let by = nodes[range].c
+  let count = c_is_tabled(nodes[range].b) ? -1 : range_count(range)
+  let step = by > 0 ? known(by) : Known(true, 1)
+  let far = max(b.high - a.low, a.high - b.low)        // up or down
+  let most = count >= 0 ? count - 1 : step.known ? div(far, max(abs(step.whole), 1)) : far
+  let is_int = by == 0 || nodes[by].type == int_type
+  if (is_int || count >= 0) && most < 2147483647 { c_known[l].bounds = CBounds(0, max(most, 0)) }
+}
+fn c_learn_range(n, l: int) {     // l goes from a to b, or down to b: for i in xs.count - 1..=0 by -1
+  let range = nodes[nodes[n].a]; let less = range.sign == .up_to ? 1 : 0
+  let by = range.c > 0 ? known(range.c) : Known(true, 1)
+  if !by.known { return }
+  let from = c_bounds(range.a); let to = c_bounds(range.b); let is_up = by.whole > 0
+  c_known[l].bounds = is_up ? CBounds(from.low, max(from.low, to.high - less))
+    : CBounds(min(from.high, to.low + less), from.high)
+  for u in c_under(is_up ? range.b : range.a) {
+    if c_may_resize([nodes[n].a, nodes[n].b], u.list) { continue }
+    c_known[l].under += [CCount(u.list, is_up ? u.by - less : u.by)]
+  }
+}
+
+// ---- lists that keep their length ----
+fn c_has_place(n: int) -> bool {  // is n a name, or a field or a place of one, and stays the same one?
+  if c_hangs_on_time(n) { return false }
+  var p = n
+  while nodes[p].kind in [.field, .place] {
+    if nodes[p].kind == .place && !c_is_fixed_place(p) { return false }
+    p = nodes[p].a
+  }
+  return nodes[p].kind == .name && nodes[p].means in [.local, .top]
+}
+fn c_hangs_on_time(n: int) -> bool {  // a dial, a let of a film: with `at` it is the list of another moment
+  let k = nodes[c_root_name(n)]; let d = k.decl
+  if k.kind == .name && k.means == .local { return belongs_to_settings(d) }
+  if k.kind != .name || k.means != .top || !c_is_film { return false }
+  return decls[d].kind == .dial || decls[d].kind == .top_let && decls[d].value == 0
+}
+fn c_is_fixed_place(n: int) -> bool {                  // a[3], or a[i] with an i that never changes
+  let index = nodes[nodes[n].b]
+  let is_let = index.kind == .name && index.means == .local && !locals[index.decl].changes
+  return types[nodes[nodes[n].a].type].form in [.list, .fixed] && (index.kind == .number || is_let)
+}
+fn c_same_place(a, b: int, any_index: bool = false) -> bool {              // two ways to write the same list
+  let x = nodes[a]; let y = nodes[b]
+  if x.kind != y.kind { return false }
+  if x.kind == .name { return x.means == y.means && x.decl == y.decl }
+  if x.kind == .field { return x.word == y.word && c_same_place(x.a, y.a, any_index) }
+  if x.kind != .place || !c_same_place(x.a, y.a, any_index) { return false }
+  if any_index { return true }
+  let i = nodes[x.b]; let k = nodes[y.b]
+  return i.kind == .number && k.kind == .number && i.word == k.word
+    || i.kind == .name && k.kind == .name && i.means == .local && k.means == .local && i.decl == k.decl
+}
+// Can writing to a place change how many things a list has? xs[i] = 3 cannot, for xs has as many as before,
+// nor can a number. It can if the place is the list itself, or holds it: rows[k] = [] for rows[i], too.
+fn c_may_resize(parts: [int], list: int) -> bool {     // may it have another count after them?
+  let root = c_root(list)
+  if root.top == 0 && root.local == 0 { return false }                 // a let: nobody changes it
+  let is_deep = c_has_index(list)
+  for part in parts {
+    if (c_signs(part) & c_sizes) == 0 { continue }
+    for k in c_all_below(part) {
+      let f = c_called_function(k); let node = nodes[k]
+      if f >= 0 && root.top > 0 {
+        let is_any = is_deep || c_is_open_to_c(root.top); let does = c_functions[f]
+        if is_any && c_changes_var(does, root.top) || c_has_var(does.resizes, root.top) { return true }
+      }
+      let is_deed = node.kind in [.set, .lend] && !is_simple(nodes[node.a].type)
+      if is_deed && c_leads_to(node.a, list) { return true }
+    }
+  }
+  return false
+}
+fn c_leads_to(place, list: int) -> bool {              // is the list this place, or somewhere in it?
+  var p = list
+  while true {
+    if c_same_place(p, place, any_index: true) { return true }
+    if !(nodes[p].kind in [.field, .place]) { return false }
+    p = nodes[p].a
+  }
+  return false
+}
+fn c_has_index(n: int) -> bool {
+  var p = n
+  while nodes[p].kind in [.field, .place] {
+    if nodes[p].kind == .place { return true }
+    p = nodes[p].a
+  }
+  return false
+}
+fn c_resizes(place: int) -> bool = !is_simple(nodes[place].type) && !c_has_index(place)
+
+// ---- between which numbers does a whole number lie? ----
+fn c_bounds(n: int) -> CBounds {
+  let node = nodes[n]; let form = types[node.type].form
+  if form == .byte { return CBounds(0, 255) }
+  if form == .short { return CBounds(0, 65535) }
+  if form == .enum_ { return CBounds(0, nodes[decls[types[node.type].decl].node].count - 1) }
+  if form != .whole { return c_any_int }
+  if c_is_tabled(n) { return CBounds(c_least[n], 2147483646) }
+  if node.kind == .number && node.sign == .no_word {
+    let x = long(c_low_bits(whole_from(words[node.word]))); return CBounds(x, x)
+  }
+  if node.kind == .name { return c_name_bounds(n) }
+  if node.kind == .field && node.sign == .count {
+    let count = c_length(node.a)
+    return count >= 0 ? CBounds(count, count) : CBounds(0, 2147483647)
+  }
+  if node.kind == .minus { let x = c_bounds(node.a); return c_clip(CBounds(0 - x.high, 0 - x.low)) }
+  if node.kind == .choice {
+    let one = c_only_side(n)
+    return one > 0 ? c_bounds(one) : c_either_of(c_bounds(node.b), c_bounds(node.c))
+  }
+  if node.kind == .two { return c_two_bounds(n) }
+  if node.kind == .call && node.means == .always { return c_always_bounds(n) }
+  return c_any_int
+}
+fn c_only_side(n: int) -> int {   // of a choice whose other side never comes back; 0: both give a value
+  let b = nodes[n].b; let c = nodes[n].c
+  return nodes[b].type == never_type ? c : nodes[c].type == never_type ? b : 0
+}
+// beyond: it wraps
+fn c_clip(x: CBounds) -> CBounds = x.low < -2147483648 || x.high > 2147483647 ? c_any_int : x
+fn c_either_of(x, y: CBounds) -> CBounds = CBounds(min(x.low, y.low), max(x.high, y.high))
+fn c_name_bounds(n: int) -> CBounds {
+  let node = nodes[n]
+  if node.means == .local { return c_known[node.decl].bounds }
+  if node.means == .top && decls[node.decl].kind == .top_let && decls[node.decl].value > 0 {
+    let x = values[decls[node.decl].value].whole
+    return CBounds(x, x)
+  }
+  return c_any_int
+}
+fn c_two_bounds(n: int) -> CBounds {
+  let x = c_bounds(nodes[n].a); let y = c_bounds(nodes[n].b); let sign = nodes[n].sign
+  if sign == .plus { return c_clip(CBounds(x.low + y.low, x.high + y.high)) }
+  if sign == .minus {
+    return c_clip(CBounds(max(x.low - y.high, c_least_between(nodes[n].a, nodes[n].b)), x.high - y.low))
+  }
+  if sign == .times {
+    let all = [x.low * y.low, x.low * y.high, x.high * y.low, x.high * y.high]
+    return c_clip(CBounds(min(all), max(all)))
+  }
+  if sign == .modulo && y.low >= (c_is_film ? 1 : 0) {                    // for 0 stops
+    return CBounds(0, x.low >= 0 ? min(x.high, y.high - 1) : y.high - 1)
+  }
+  if sign == .bits_and && x.low >= 0 && y.low >= 0 { return CBounds(0, min(x.high, y.high)) }
+  if sign == .bits_and && (x.low >= 0 || y.low >= 0) { return CBounds(0, x.low >= 0 ? x.high : y.high) }
+  if sign == .shift_right && x.low >= 0 && y.low == y.high && y.low >= 0 && y.low < 32 {
+    return CBounds(x.low >> y.low, x.high >> y.low)
+  }
+  return c_any_int
+}
+fn c_always_bounds(n: int) -> CBounds {
+  let all = [nodes[k].b for k in kids_of(n)]; let sign = nodes[n].sign
+  if sign in [.min, .max] && all.count > 1 {
+    var x = c_bounds(all[0])
+    for i in 1..all.count {
+      let y = c_bounds(all[i])
+      x = sign == .min ? CBounds(min(x.low, y.low), min(x.high, y.high))
+        : CBounds(max(x.low, y.low), max(x.high, y.high))
+    }
+    return x
+  }
+  if sign == .clamp {             // as it is worked out: min(max(x, low), high)
+    let x = c_bounds(all[0]); let low = c_bounds(all[1]); let high = c_bounds(all[2])
+    return CBounds(min(max(x.low, low.low), high.low), min(max(x.high, low.high), high.high))
+  }
+  if sign == .abs {
+    let x = c_bounds(all[0]); return c_clip(CBounds(x.low >= 0 ? x.low : 0, max(x.high, 0 - x.low)))
+  }
+  if sign == .int && types[nodes[all[0]].type].form in [.whole, .byte, .short, .enum_] {
+    return c_bounds(all[0])
+  }
+  if sign == .div {
+    let x = c_bounds(all[0]); let y = c_bounds(all[1])
+    if x.low >= 0 && y.low > 0 { return CBounds(0, div(x.high, y.low)) }
+  }
+  return c_any_int
+}
+
+// ---- which lists have at least as many things? ----
+fn c_under(n: int) -> [CCount] {
+  let node = nodes[n]; let sign = node.sign
+  if types[node.type].form != .whole { return [] }
+  if node.kind == .name && node.means == .local { return c_known[node.decl].under }
+  if node.kind == .field && sign == .count {
+    let is_list = types[nodes[node.a].type].form in [.list, .text]
+    return is_list && c_has_place(node.a) ? [CCount(node.a, 0)] : []
+  }
+  if node.kind == .choice {
+    let one = c_only_side(n)
+    return one > 0 ? c_under(one) : c_under_either(node.b, node.c)
+  }
+  if node.kind == .two { return c_under_two(n) }
+  if node.kind != .call || node.means != .always { return [] }
+  let all = [nodes[k].b for k in kids_of(n)]
+  if sign == .int { return c_under(all[0]) }
+  if sign == .clamp { return c_under(all[2]) }
+  if sign == .max && all.count == 2 { return c_under_either(all[0], all[1]) }
+  if sign != .min || all.count < 2 { return [] }
+  var under: [CCount] = []
+  for k in all { under += c_under(k) }
+  return under
+}
+fn c_under_either(a, b: int) -> [CCount] = c_under_both(a, b) + c_under_both(b, a)
+fn c_under_both(a, b: int) -> [CCount] {               // those of a that hold for b, too
+  let others = c_under(b); var under: [CCount] = []
+  for u in c_under(a) {
+    var by = c_bounds(b).high                          // for a count is never below 0
+    for x in others { if c_same_place(x.list, u.list) { by = min(by, x.by) } }
+    under += [CCount(u.list, max(u.by, by))]
+  }
+  return under
+}
+fn c_under_two(n: int) -> [CCount] {
+  let a = nodes[n].a; let b = nodes[n].b; let sign = nodes[n].sign; let x = c_bounds(a); let y = c_bounds(b)
+  let least = sign == .plus ? x.low + y.low : sign == .minus ? x.low - y.high : 0
+  let wraps = least < c_any_int.low
+  if wraps { return [] }          // then it may be a large number; beyond the upper end it is one below 0
+  if sign == .plus { return c_under_by(a, y.high) + c_under_by(b, x.high) }
+  if sign == .minus { return c_under_by(a, -y.low) }
+  if sign == .modulo && y.low >= (c_is_film ? 1 : 0) { return c_under_by(b, -1) }
+  return []
+}
+fn c_under_by(n: int, more: long) -> [CCount] = [CCount(u.list, u.by + more) for u in c_under(n)]
+fn c_over(n: int) -> [CCount] {   // which lists have at most as many things?
+  let node = nodes[n]
+  if types[node.type].form != .whole { return [] }
+  if node.kind == .name && node.means == .local { return c_known[node.decl].over }
+  if node.kind == .field && node.sign == .count { return c_under(n) }
+  if node.kind != .two || !(node.sign in [.plus, .minus]) { return [] }
+  let x = c_bounds(node.a); let y = c_bounds(node.b); let is_plus = node.sign == .plus
+  if (is_plus ? x.high + y.high : x.high - y.low) > c_any_int.high { return [] }  // it may wrap
+  return [CCount(u.list, is_plus ? u.by + y.low : u.by - y.high) for u in c_over(node.a)]
+}
+fn c_least_between(a, b: int) -> long {                // a - b is at least this: xs.count - i for a place i
+  var least = c_any_int.low * 4
+  let most = c_under(b)
+  if most.count == 0 { return least }
+  for x in c_over(a) {
+    if c_may_resize([a, b], x.list) { continue }
+    for y in most { if c_same_place(x.list, y.list) { least = max(least, x.by - y.by) } }
+  }
+  return least
+}

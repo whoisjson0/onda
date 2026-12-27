@@ -1,0 +1,25 @@
+// pixels.onda: which place of the picture a pixel takes its colour from, and pass 1.
+use system
+
+fn within(v, size: int) -> int = clamp(v, 0, size - 1)
+
+// Edges wobble like a hand's: each pixel looks a little to the side.
+export fn look_aside(f: Frame, x, y: int, var px, py: int) {
+  let unit = canvas.unit; let scale = cut(4 / unit * 4096); let boil = f.scene.boil * 692
+  let u = x * scale >> 12; let v = y * scale >> 12 // wraps, harmlessly, if W is more than 121 times H
+  let a = wide_grain(u * 3 + boil, v * 3 + 37) * .85 + mid_grain(u + boil, v + 91) * .4
+  let b = wide_grain(u * 3 + 211, v * 3 + boil) * .85 + mid_grain(u + 77, v + boil) * .4
+  px = within(x + cut(a * unit * .55), canvas.w)
+  py = within(y + cut(b * unit * .55), canvas.h)
+}
+// From the camera through the corner of a pixel, one metre ahead.
+export fn ray_to(cam: Cam, x, y: int) -> vec3 =
+  cam.F + (cam.R * ((x - cam.cx) / cam.f) + cam.U * (-(y - cam.cy) / cam.f))
+
+export fn model_pixel(f: Frame, x, y: int) -> vec3 { // pass 1: line art of the bare shapes
+  let one = int(max(1, canvas.unit)); let here = seen_at(x, y)
+  let right = seen_at(x + one < canvas.w ? x + one : x, y)
+  let below = seen_at(x, y + one < canvas.h ? y + one : y)
+  if here.number != right.number || here.number != below.number { return materials[here.mat & 255].model }
+  return here.number != 0 && dot(flat_normal(f, here.number), f.sun) < .2 ? (.90, .87, .98) : (.975, .972, .962)
+}

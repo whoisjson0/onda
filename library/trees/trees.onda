@@ -1,0 +1,448 @@
+// trees: oak, birch, poplar and dead trees that live in the wind, alone, as a wood, or falling.
+//   world { oak((0, height(0, 20), 20), height: 12) }
+//
+// A skeleton whose limbs end on an outline of its kind: the shape alone tells which tree it is. Every limb asks for
+// the wind at its own place, so a gust goes through the crown from one side to the other. How fine a tree is drawn
+// is chosen once a shot, by how near the camera ever comes.
+
+use wind
+use walls
+
+// The kinds of a wood: wood(c, sorts: [.birch, .birch, .oak])
+export enum TreesSort { oak, birch, poplar, dead }
+
+// What makes a kind. Lengths are in heights of the tree
+struct Kind {
+  bole, thick: float                                  // how far up the trunk goes; its radius at the foot
+  middle, wide, high: float                           // of the crown: height of its middle, half its width and height
+  limbs, twigs: int                                   // limbs on the trunk, twigs on a limb
+  first, last: float                                  // where on the trunk the limbs begin
+  leaf, long, droop: float                            // a tuft of leaves: radius, length in widths, how it hangs
+  stiff: float                                        // the limbs
+  bow, lay: float                                     // how far the trunk bends in the wind, and the tufts lie down
+  slow, damp: float                                   // seconds of a swing for a metre of height; how soon it calms
+  whip: float                                         // how wild the twigs are
+}
+fn kind(sort: TreesSort) -> Kind {
+  if sort == .birch {
+    return Kind(.96, .017, .62, .17, .36, 13, 3, .26, .88, .055, 1.5, .9, .75, .40, .75, .16, .16, 1.7)
+  }
+  if sort == .poplar {
+    return Kind(.93, .024, .53, .085, .45, 15, 2, .10, .82, .060, 2.0, -.8, 1.7, .42, .42, .16, .11, .9)
+  }
+  if sort == .dead {
+    return Kind(.62, .036, .60, .40, .36, 9, 4, .30, .58, 0, 1, 0, 1.6, .12, 0, .15, .2, .6)
+  }
+  return Kind(.55, .036, .60, .53, .36, 12, 4, .24, .54, .098, .85, 0, 1.1, .16, 1, .17, .3, .7)
+}
+
+// One tree in this picture
+struct Tree {
+  k: Kind
+  sort: TreesSort
+  tint: int                                           // its leaf colour in 9 bits
+  foot: vec3
+  h: float
+  seed: int
+  own, axis: vec3                                     // its wind; what it tips over
+  turn, leaves: float
+  fine: int                                           // 3 near, 2, 1, 0, -1 at the horizon
+  bend: vec3                                          // how the wind leans the whole of it
+  lies: float                                         // 0 it stands, 1 it has fallen
+}
+
+// ---- in the wind
+
+fn turned(v, axis: vec3, a: float) -> vec3 = v * cos(a) + cross(axis, v) * sin(a) + axis * (dot(axis, v) * (1 - cos(a)))
+
+// How hard the wind presses at a place, 0 to 1, and where to. A tree is slow: it feels the mean of the last half second
+fn pressure(c: Tree, p: vec3) -> vec3 {
+  let v = len(c.own - wind) < 1e-6 ? (
+    wind_then(p, t) + wind_then(p, t - .16) + wind_then(p, t - .32) + wind_then(p, t - .5)) / 4 : wind_at(p, c.own)
+  let s = hypot(v.x, v.z)
+  return (v.x, 0, v.z) * (s / (s * s + 330))
+}
+// How the whole tree leans: a mast that swings in its own time, driven by the wind of the last seconds. So it goes
+//   past where the wind would hold it and comes back, and when a gust is over it swings out to the other side
+fn swung(c: Tree, p: vec3) -> vec3 {
+  let now = pressure(c, p)
+  if c.fine < 1 { return now }
+  let own = clamp(c.k.slow * c.h, 1.2, 5)             // seconds of one swing
+  let quick = 6.283 / own
+  let rate = quick * c.k.damp
+  let film = len(c.own - wind) < 1e-6
+  let steps = c.fine >= 2 ? 40 : 20
+  let d = own * 2.5 / steps
+  var lean = (0.0, 0.0, 0.0)
+  var all = 0.0
+  for i in 0..steps {
+    let ago = (i + .5) * d
+    let share = exp(-rate * ago) * sin(quick * ago)
+    all += share
+    let v = film ? wind_then(p, t - ago) : c.own
+    let s = hypot(v.x, v.z)
+    lean += (v.x, 0, v.z) * (share * s / (s * s + 330))
+  }
+  lean = lean / all
+  // and it never quite stands still in a wind
+  let a = quick * (t + shot.start) + 6.283 * rnd(c.seed, 3, 914)
+  let more = .16 * sin(a) * (.6 + .4 * wander(t / own * .5, c.seed))
+  let aside = .10 * sin(a * 1.13 + 1) * (.6 + .4 * wander(t / own * .5, c.seed + 31))
+  return lean + now * more + (-now.z, 0, now.x) * aside
+}
+// A length of wood that gives way: v turned towards the wind f, by `soft`, trembling in its own time.
+//   In still air it is at rest
+fn given(c: Tree, v, f: vec3, soft: float, i: int) -> vec3 {
+  let l = len(v)
+  let much = len(f)
+  if much < .002 || l < 1e-5 { return v }
+  let beat = (3.2 - 1.6 * soft) * (1 + .3 * rnd(i, c.seed, 911)) * (.8 + 6 / max(c.h, 4))
+  let phase = 6.28 * rnd(i, c.seed, 912)
+  let shake = much * soft * c.k.whip * (.30 * sin(t * beat * 1.5 + phase) + .16 * sin(t * beat * 2.6 + 2 * phase))
+  let to = f / much
+  let side = (-to.z, 0, to.x)
+  return norm(v / l + to * (soft * much * 1.25 * (1 + shake)) + side * (shake * .8) + (
+    0, shake * .5 - .12 * soft * much, 0)) * l
+}
+// From the tree to the world: leaning in the wind, turned over its foot if it falls, out of what is in its way
+fn stand(c: Tree, q: vec3, walls: [Wall]) -> vec3 {
+  let y = q.y / c.h
+  let r = q + c.bend * (c.h * y * y) - (0, .5 * dot(c.bend, c.bend) * c.h * y * y, 0)
+  if abs(c.turn) < 1e-5 { return c.foot + r }
+  let p = c.foot + turned(r, c.axis, c.turn)
+  let low = height(p.x, p.z) + .06 * c.h * min(y * 3, 1)
+  return out_of_walls((p.x, max(p.y, low), p.z), walls, .03 * c.h)
+}
+
+// ---- the tree
+
+// A tuft of leaves: where, which way the wind lays it, its radius, its number
+struct Tuft { p, hair: vec3; r: float; i: int }
+
+thing whole_tree(c: Tree, walls: [Wall], lit, half, shade, bark, pith: colour, white: bool, shed: bool) {
+  let k = c.k
+  let h = c.h
+  var tufts: [Tuft] = []
+  let n = c.fine >= 2 ? k.limbs : c.fine == 1 ? min(k.limbs, 9) : c.fine == 0 ? 6 : 3
+  let whole = pressure(c, c.foot + (0, .7 * h, 0)) * (1 - c.lies)
+  let crook = k.wide > .3 ? .035 : .010
+  let trunk = [stand(c, bole_at(c, crook, j / 6.0), walls) for j in 0..7]
+  // few tufts have to be larger
+  let fewer = c.fine >= 2 ? 1 : c.fine == 1 ? 1.5 : c.fine == 0 ? (k.wide > .3 ? 2.0 : 1.75) : (k.wide > .3 ? 2.6 : 2.1)
+  if c.fine > 0 {
+    tube(trunk, k.thick * h * (1 - .10 * (c.fine == 1 ? 0 : 1)), k.thick * h * .42,
+      c.fine == 3 ? 10 : c.fine == 2 ? 7 : 4, true, bark, pith, white, c.sort, c.seed * 40)
+  } else {
+    line(trunk[0], trunk[3], k.thick * h * 1.6, mix(bark, pith, .3), Pen(min: .8))
+  }
+
+  for i in 0..n {
+    // a limb: from the trunk over a knee to its tip on the outline of the crown
+    let u = (i + .5) / n
+    let a = 137.5° * i + 40° * (rnd(i, c.seed, 901) - .5) + 360° * rnd(0, c.seed, 902)
+    let dy = (k.wide > .3 ? -.34 : -.55) + (k.wide > .3 ? 1.29 : 1.5) * u + .16 * (rnd(i, c.seed, 903) - .5)
+    let out = sqrt(max(1 - dy * dy, .05)) * (.86 + .28 * rnd(i, c.seed, 904))
+    let from = bole_at(c, crook, mix(k.first, k.last, u) / k.bole)
+    let end = (cos(a) * out * k.wide * h * .72, (k.middle + dy * k.high * .74) * h, sin(a) * out * k.wide * h * .72) + (
+      from.x, 0, from.z) * .5
+    let f = c.fine >= 2 ? pressure(c, c.foot + end) * (1 - .8 * c.lies) : whole
+    let way = given(c, end - from, f, .55 / k.stiff, i)
+    let tip = from + way
+    let knee = from + given(c, (way.x * .55, way.y * (k.wide > .3 ? .30 : .62), way.z * .55), f, .2, i)
+    if c.fine >= 2 {
+      var arm: [vec3] = []
+      for j in 0..5 {
+        let x = j / 4.0
+        arm += [stand(c, from * ((1 - x) * (1 - x)) + knee * (2 * x * (1 - x)) + tip * (x * x), walls)]
+      }
+      let r = k.thick * h * (.52 - .16 * u)
+      tube(arm, r, r * .30, c.fine == 3 ? 7 : 5, false, bark, pith, white, c.sort, c.seed * 40 + 1 + i)
+    } else if c.fine == 1 {
+      line(stand(c, from, walls), stand(c, tip, walls), k.thick * h * .6, bark, Pen(min: .8))
+    }
+    let far = norm(way + (0, .15 * h, 0))
+    if k.leaf > 0 { tufts += [Tuft(tip, f, k.leaf * h * fewer * (.95 + .35 * rnd(i, c.seed, 905)), i * 8)] }
+    if c.fine < 1 { continue }
+
+    // its twigs, each with a tuft at the end
+    for m in 0..(c.fine == 1 ? 1 : k.twigs) {
+      let id = i * 8 + m + 1
+      let x = .45 + .5 * rnd(id, c.seed, 906)
+      let base = from * ((1 - x) * (1 - x)) + knee * (2 * x * (1 - x)) + tip * (x * x)
+      let luck = (rnd(id, c.seed, 907) - .5, rnd(id, c.seed, 908) - .42, rnd(id, c.seed, 909) - .5)
+      let long = h * (k.wide > .3 ? .15 : .085) * (.8 + .5 * rnd(id, c.seed, 910))
+      let twig = given(c, norm(far * .55 + luck * 1.9 - (0, .5 * k.droop, 0)) * long, f, 1 / k.stiff, id)
+      let top = base + twig
+      if c.fine >= 2 {
+        let mid = stand(c, base + twig * .5 + (0, .06 * long, 0), walls)
+        let b = stand(c, base, walls)
+        let e = stand(c, top, walls)
+        line(b, mid, k.thick * h * .22, mix(bark, pith, .4), Pen(min: 1.2))
+        line(mid, e, k.thick * h * .13, mix(bark, pith, .4), Pen(min: 1, taper: true))
+        if k.leaf <= 0 { bare(c, mid, e, long, id, mix(bark, pith, .4), walls) }
+      }
+      if k.leaf > 0 { tufts += [Tuft(top, f, k.leaf * h * fewer * (.62 + .45 * rnd(id, c.seed, 913)), id)] }
+    }
+  }
+
+  // the inside, so that one does not look right through
+  if k.leaf > 0 {
+    for i in 0..(c.fine >= 2 ? 6 : 2) {
+      let y = i / (c.fine >= 2 ? 5.0 : 1.0)
+      let q = bole_at(c, crook, 1) * ((k.middle + k.high * mix(-.45, k.wide > .3 ? .62 : 1.0, y)) / k.bole)
+      tufts += [Tuft(q, whole, k.leaf * h * fewer * (k.wide > .3 ? 1.15 : 1 - .35 * y), 200 + i)]
+    }
+  }
+  for q in tufts { tuft(c, q, lit, half, shade, walls) }
+  if shed && c.fine >= 2 && k.leaf > 0 { flying_leaves(c, lit, half) }
+}
+
+// The trunk, not quite straight. x: 0 at the foot, 1 at its top
+fn bole_at(c: Tree, crook, x: float) -> vec3 =
+  (c.h * crook * x * wander(x * 2.2 + .3, c.seed + 50), c.h * c.k.bole * x,
+    c.h * crook * x * wander(x * 2.2 + .3, c.seed + 90))
+
+// The last twigs of a dead tree
+thing bare(c: Tree, a, b: vec3, long: float, id: int, ink: colour, walls: [Wall]) {
+  let way = norm(b - a)
+  for j in 0..5 {
+    let d = norm(way + (rnd(id, j, 921) - .5, rnd(id, j, 922) - .35, rnd(id, j, 923) - .5) * 1.7) * (
+      long * (.35 + .3 * rnd(id, j, 924)))
+    let o = mix(a, b, .2 + .18 * j)
+    line(o, out_of_walls(o + d, walls, .02 * c.h), .004 * c.h, ink, Pen(min: .8, taper: true))
+  }
+}
+
+// A round piece of wood along five or seven places, wider where it begins. foot: it is a trunk and has a foot
+thing tube(way: [vec3], thick, thin: float, sides: int, foot: bool, bark, pith: colour, white: bool, sort: TreesSort,
+    id: int) {
+  let n = way.count
+  var ps: [vec3] = []
+  var marks: [vec3] = []
+  let whole = way[n - 1] - way[0]
+  let side = norm(cross(whole, abs(whole.y) > .8 * len(whole) ? (0, 0, 1) : (0, 1, 0)) + (1e-6, 0, 0))
+  var run = 0.0
+  for p, j in way {
+    let x = j / (n - 1.0)
+    let to = norm(way[min(j + 1, n - 1)] - way[max(j - 1, 0)])
+    let u = norm(side - to * dot(side, to))
+    let v = cross(to, u)
+    let r = mix(thick, thin, pow(x, .8)) * (foot ? 1 + .55 * exp(-x * 14) : 1 + .35 * exp(-x * 9))
+    if j > 0 { run += len(p - way[j - 1]) }
+    for i in 0..=sides {
+      let a = 360° * i / sides
+      let knob = foot && j == 0 ? 1 + .16 * sin(3 * a + id) : 1
+      ps += [p + (u * cos(a) + v * sin(a)) * (r * knob)]
+      marks += [(a * thick, run, 0)]
+    }
+  }
+  mesh(sides, ps, Bark(bark, pith, white ? 1 : 0, id: number(sort) * 4096 + (id & 4095)), marks)
+}
+
+thing tuft(c: Tree, q: Tuft, lit, half, shade: colour, walls: [Wall]) {
+  let much = min(len(q.hair), 1) * c.k.lay
+  let thinned = c.leaves * (1 - .55 * smooth(.45, .9, much) * rnd(q.i, c.seed, 931))
+  let r = q.r * pow(clamp(thinned, 0, 1), .5)
+  if r < .02 { return }
+  let free = plain(c, q.p)
+  let p = stand(c, q.p, walls)
+  let pressed = clamp(len(p - free) / q.r, 0, 1)      // against a wall
+
+  // in the wind it lies down and gets long, as hair does, and waves run through the crown downwind
+  let along = much > .002 ? dot(q.p, norm(q.hair)) : 0
+  let wave = t * 5.5 - along * 5 / max(c.h * c.k.wide, 1) + 2 * rnd(q.i, c.seed, 932)
+  let stream = (-q.hair.z * .5 * sin(wave * .8 + 1), .55 * much * sin(wave), q.hair.x * .5 * sin(wave * .8 + 1)) * (
+    .8 * c.k.whip)
+  let up = c.k.droop > .3 ? (0, -1, 0) : (0, 1, 0)
+  let hair = norm(
+    up * (1 - much) + (much > .002 ? norm(q.hair) : (1, 0, 0)) * (1.6 * much) + stream + (.0003, 0, .0002))
+  let axis = norm(cross((0, 1, 0), hair) + (.0001, 0, 0))
+  let long = c.k.long * (1 + .9 * much) * (1 - .55 * pressed)
+  place (p, turn: acos(clamp(hair.y, -1, 1)), axis: axis) {
+    lump((0, 0, 0), r * (1 - .25 * much) * (1 + .25 * pressed),
+      Leaves(lit, half, shade, eighth(much) / 7.0, id: (c.tint * 8 + eighth(much)) * 16 + ((c.seed * 7 + q.i) & 15)),
+      squash: long, rough: .5, seed: c.seed + q.i,
+      around: c.fine == 3 ? 9 : c.fine == 2 ? 7 : c.fine >= 0 ? 6 : 4,
+      down: c.fine == 3 ? 6 : c.fine == 2 ? 5 : c.fine >= 0 ? 4 : 3)
+  }
+  if c.fine < 3 { return }
+
+  // leaves that stick out of it: they break the round edge
+  for j in 0..14 {
+    let d = norm((rnd(q.i, j, 941) - .5, rnd(q.i, j, 942) - .45, rnd(q.i, j, 943) - .5))
+    let w = norm(d * (1 - .7 * much) + hair * (.4 + 1.2 * much))
+    let o = p + (d.x, d.y * (1 - .4 * pressed), d.z) * (r * .86)
+    let tone = d.y + .8 * (rnd(q.i, j, 944) - .5) + .4 * dot(d, sun)
+    line(o, out_of_walls(o + w * (r * (.30 + .30 * rnd(q.i, j, 945))), walls, .02 * c.h), .012 * c.h,
+      tone > .5 ? lit : tone > -.2 ? half : shade, Pen(min: 1.4, taper: true))
+  }
+}
+
+// Parts with the same id must carry the same values, so the id is made of them:
+//   3 bits for each part of the colour, 3 for the wind, 4 for luck
+fn eighth(x: float) -> int = int(clamp(x, 0, 1) * 7 + .5)
+fn tint_of(c: colour) -> int {
+  let r = eighth((c.r - .06) / .9)
+  let g = eighth((c.g - .06) / .9)
+  let b = eighth((c.b - .06) / .9)
+  return r * 64 + g * 8 + b
+}
+fn untint(k: int) -> colour = rgb(.06 + .9 * (k >> 6) / 7.0, .06 + .9 * ((k >> 3) & 7) / 7.0, .06 + .9 * (k & 7) / 7.0)
+fn number(sort: TreesSort) -> int = sort == .oak ? 0 : sort == .birch ? 1 : sort == .poplar ? 2 : 3
+// Where a place would be without walls
+fn plain(c: Tree, q: vec3) -> vec3 = stand(c, q, [])
+
+// Leaves that the storm tears off. Each begins inside the crown and goes with the air until it is in the ground
+thing flying_leaves(c: Tree, lit, half: colour) {
+  for i in 0..110 {
+    let life = 6.0
+    let clock = t / life + rnd(i, c.seed, 951)
+    let turn = floor(clock)
+    let age = (clock - turn) * life
+    let born = t - age
+    let id = i + 97 * int(turn)
+    let q = c.foot + ((rnd(id, c.seed, 952) - .5) * c.k.wide * 1.3, c.k.middle + (rnd(id, c.seed, 953) - .5) * c.k.high,
+      (rnd(id, c.seed, 954) - .5) * c.k.wide * 1.3) * c.h
+    let v = len(c.own - wind) < 1e-6 ? len(wind_then(q, born)) : len(wind_at(q, c.own))
+    if rnd(id, c.seed, 955) > smooth(12, 27, v) { continue }
+    let way = len(c.own - wind) < 1e-6 ? wind_run(q, born, t) : c.own * age
+    let p = q + way * .8 + (0, -1.7 * age - .25 * age * age + .5 * sin(age * 3 + i), 0)
+    if p.y < height(p.x, p.z) - .3 { continue }
+    let a = age * (5 + 4 * rnd(i, 2, 956)) + i
+    let d = (cos(a), sin(a * 1.3), sin(a)) * .17
+    line(p - d, p + d, .13, i % 3 == 0 ? lit : half, Pen(min: 1.2, most: 14, taper: true))
+  }
+}
+
+// ---- colours: from one green (or red, or gold), in the light of the film
+
+// The green of all trees that get no `leaf`
+export dial trees_green: colour = rgb(.42, .62, .22)
+// How fine all trees are drawn: 2 finer, .5 coarser
+export dial trees_fine: float = 1
+
+// A colour as it is by day, in the light of the hour: red in the evening, blue and darker at night
+fn by_hour(c: colour) -> colour {
+  let night = smooth(.45, .27, .3 * sky[2].r + .6 * sky[2].g + .1 * sky[2].b)
+  let grey = rgb(1, 1, 1) * (.3 * c.r + .6 * c.g + .1 * c.b)
+  let pale = mix(c, grey, .45)
+  let red = smooth(.15, .4, sky[2].r - sky[2].g)
+  let evening = mix(c, pale * mix(sky[5], sky[1], clamp(1.7 * grey.r - .35, 0, 1)) * 1.3, red)
+  return mix(evening, mix(pale * sky[0] * 1.3, sky[1], .25), night)
+}
+fn lit_of(c: colour) -> colour = by_hour(mix(c * 1.25 * mix(sun_colour, #FFFFFF, .3), haze, .06))
+fn half_of(c: colour) -> colour = by_hour(mix(c * rgb(.62, .86, .78), haze * .62, .20))
+fn shade_of(c: colour) -> colour = by_hour(mix(c * rgb(.26, .46, .80), haze * .50, .42))
+
+material Leaves (lit, half, shade: colour, much: float) {
+  traits = [.soft, .local, .casts, .nocrease, .noedge]
+  nib = 6
+  length = 4
+  gap = 0
+  paint = leafy(lit, half, shade, much)
+}
+fn leafy(lit, half, shade: colour, much: float) -> colour {
+  let l = .45 * spot.n.y + .60 * spot.light + .42 * spot.luck - (spot.shadow ? .35 : 0)
+  if much * (.8 + spot.luck) > .82 { return mix(half, lit, .6) }        // the undersides are pale: a gust turns them up
+  return l > .42 ? lit : l > -.12 ? half : shade
+}
+
+material Bark (bark, pith: colour, white: float) {
+  traits = [.soft, .local, .casts, .nocrease]
+  nib = 5
+  length = 5
+  gap = 0
+  paint = barky(bark, pith, white)
+}
+fn barky(bark, pith: colour, white: float) -> colour {
+  if white > .5 && noise(spot.local.x * 3 + 40, spot.local.y * 5 + 40, 77) > .68 { return pith }
+  let l = spot.light + .3 * spot.luck - (spot.shadow ? .4 : 0)
+  return l > .35 ? mix(bark, sun_colour, .35) : l > -.15 ? bark : mix(bark, pith, .65)
+}
+
+// ---- what one calls
+
+// Is it in the picture, or does its shadow fall there?
+fn matters(foot: vec3, tall: float) -> bool {
+  if seen(foot + (0, .5 * tall, 0), .8 * tall) { return true }
+  let s = norm(sun)
+  let far = (-s.x, 0, -s.z) * (tall * min(1 / max(s.y, .05), 4))
+  return seen(foot + far * .33, .7 * tall) || seen(foot + far * .67, .7 * tall) || seen(foot + far, .7 * tall)
+}
+thing any(sort: TreesSort, foot: vec3, tall: float, seed: int, wind: vec3, leaf: colour, leaves, turn: float,
+    axis: vec3, walls: [Wall], shed: bool, near: float = 1) {
+  if !shed && !matters(foot, tall) { return }
+  let px = trees_fine * near * tall / stroke_size(foot + (0, .5 * tall, 0))
+  let fine = px > 330 ? 3 : px > 170 ? 2 : px > 50 ? 1 : px > 14 ? 0 : -1
+  let tint = tint_of(leaf)
+  let own = untint(tint)
+  let bark = sort == .birch ? rgb(.88, .86, .84) : sort == .dead ? rgb(.62, .56, .54) : rgb(.50, .38, .33)
+  var c = Tree(kind(sort), sort, tint, foot, tall, seed, wind, norm(axis), turn, leaves, fine, (0, 0, 0),
+    smooth(20°, 70°, abs(turn)))
+  c.bend = swung(c, foot + (0, .7 * tall, 0)) * (c.k.bow * (1 - c.lies))
+  whole_tree(c, walls, lit_of(own), half_of(own), shade_of(own), by_hour(bark),
+    by_hour(rgb(.21, .17, .31)), sort == .birch, shed)
+}
+
+// A broad crown on spreading limbs.
+//   foot: where it stands
+//   height: metres
+//   wind: left out, that of the film
+//   leaf: its colour
+//   leaves: 1 full, 0 bare
+//   turn, axis: tipped over its foot, as bodies says it: oak(foot, turn: o.turn, axis: o.axis)
+//   walls: what its crown is pressed flat on when it falls
+//   shed: leaves fly off from about 12 m/s on
+export thing oak(foot: vec3, height: float = 12, seed: int = 0, wind: vec3 = wind, leaf: colour = trees_green,
+    leaves: float = 1, turn: float = 0, axis: vec3 = (0, 0, 1), walls: [Wall] = [], shed: bool = true) {
+  any(.oak, foot, height, seed, wind, leaf, leaves, turn, axis, walls, shed)
+}
+// Slim and light, with a white trunk; its twigs hang. The settings are those of oak
+export thing birch(foot: vec3, height: float = 14, seed: int = 0, wind: vec3 = wind,
+    leaf: colour = trees_green * rgb(1.25, 1.12, .8), leaves: float = 1, turn: float = 0, axis: vec3 = (0, 0, 1),
+    walls: [Wall] = [], shed: bool = true) {
+  any(.birch, foot, height, seed, wind, leaf, leaves, turn, axis, walls, shed)
+}
+// A tall narrow flame; it bends as a whole. The settings are those of oak
+export thing poplar(foot: vec3, height: float = 20, seed: int = 0, wind: vec3 = wind,
+    leaf: colour = trees_green * rgb(.85, .95, 1), leaves: float = 1, turn: float = 0, axis: vec3 = (0, 0, 1),
+    walls: [Wall] = [], shed: bool = true) {
+  any(.poplar, foot, height, seed, wind, leaf, leaves, turn, axis, walls, shed)
+}
+// Bare forked limbs. The settings are those of oak, but for the leaves
+export thing dead_tree(foot: vec3, height: float = 11, seed: int = 0, wind: vec3 = wind, turn: float = 0,
+    axis: vec3 = (0, 0, 1), walls: [Wall] = []) {
+  any(.dead, foot, height, seed, wind, trees_green, 1, turn, axis, walls, false)
+}
+
+fn anywhere(p: vec3) -> bool = true
+// Many of them, on the ground of the film; its edge is round and torn, not a field.
+//   centre: of the wood
+//   wide, deep: metres along x and z
+//   gap: from one tree to the next
+//   height: of a tree, more or less
+//   sorts: which, by luck; one that stands there twice comes twice as often
+//   free: false where none may stand, on a road, before the hut
+export thing wood(centre: vec3, wide: float = 200, deep: float = 100, gap: float = 9, height: float = 13, seed: int = 0,
+    sorts: [TreesSort] = [.oak, .oak, .birch, .oak, .poplar], wind: vec3 = wind, leaf: colour = trees_green,
+    leaves: float = 1, free: fn(vec3) -> bool = anywhere) {
+  let nx = max(int(wide / gap), 1)
+  let nz = max(int(deep / gap), 1)
+  for i in 0..nx { for j in 0..nz {
+    let id = i * 131 + j
+    let u = (i + .2 + .6 * rnd(id, seed, 961)) / nx * 2 - 1
+    let v = (j + .2 + .6 * rnd(id, seed, 962)) / nz * 2 - 1
+    if u * u + v * v > 1.05 + .5 * (rnd(id, seed, 963) - .5) { continue }
+    let q = (centre.x + .5 * wide * u, 0, centre.z + .5 * deep * v)
+    let foot = (q.x, land(q) - .1, q.z)
+    if !free(foot) { continue }
+    let one = height * (.7 + .55 * rnd(id, seed, 964))
+    let sort = sorts[int(rnd(id, seed, 965) * sorts.count)]
+    let tint = leaf * (.86 + .28 * rnd(id, seed, 966))
+    // near: they hide behind each other, so they may be coarser
+    any(sort, foot, sort == .poplar ? one * 1.35 : one, seed * 7 + id, wind,
+      sort == .birch ? tint * rgb(1.2, 1.1, .85) : tint, leaves, 0, (0, 0, 1), [], false, near: .45)
+  } }
+}
+// In wood `height` is how tall a tree is; this is the ground
+fn land(q: vec3) -> float = height(q.x, q.z)

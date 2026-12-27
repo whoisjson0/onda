@@ -1,0 +1,122 @@
+// outside.onda: what these files take from C: structs, constants and functions of onda.h and internal.h.
+// Only the fields that are asked for stand here. cc compares them with the headers.
+use system
+
+// ---- the film ----
+extern struct Path { bed: float }
+extern struct Film { path: Path; early, powder_ink: int }
+extern struct Material { ink, flags, seed: int; along, across: vec3
+  nib, length, gap, haze, ragged: float; model: vec3 }
+extern struct Haze { near, far, most: float }
+extern let materials: [Material; 256]
+extern let haze_range: Haze
+extern let SKY: int
+extern let GROUND: int
+extern let NEARSIZE: int
+extern let RIDES: int
+extern let ONDA_INKS: int
+extern let NO_INK: int
+extern let NO_LIE: int
+extern let HAZENOW: int
+extern let OWNLIGHT: int
+extern let STEADY: int
+extern let EVEN: int
+extern let ROUND: int
+extern let LIFTS: int
+extern let FADES: int
+extern let film: Film
+extern let GRAIN_X: int
+extern let GRAIN_Y: int
+extern let GRAIN_PATH: int
+extern let LOCAL: int
+extern let FACES: int
+extern let GLEAMS: int
+
+// ---- one frame ----
+extern struct FrameRing { size, amount: float; c: vec3 }
+extern struct Sky {
+  band: [vec3; 7]; disc: vec3; disc_size: float; ring: [FrameRing; 4]; cloud, opening: [vec3; 2]
+  clouds: int; stars, drift, turn: float
+}
+extern struct Scene { follows_path, see_all, boil, twelfth: int; way: vec3; shutter: float }
+extern struct Cam { o, F, R, U: vec3; f, cx, cy: float }
+extern struct Plan { cam: [Cam; 13]; mid: vec3; zoom: float }
+extern struct FrameFlare { core, warm: vec3; size, turn: float }
+extern struct FrameFlash { dark, mid, light: vec3 }
+extern struct FrameFocus { amount, x, y: float; c: vec3 }
+extern struct Frame {
+  ink: [[vec3; 3]; 32]; haze: vec3; flare: FrameFlare; flash: FrameFlash; focus: FrameFocus
+  scene: &Scene; plan: &Plan; cam: Cam; sky: Sky; sun, under, inside_light: vec3; inside, shadows: int
+  t, sunline, sunline_rough, lit_from, half_from: float
+}
+extern struct Canvas { w, h: int; unit: float }
+extern let canvas: Canvas
+extern struct Nearest { middle: vec3; reach: float; count: int; cam: [int; 13] }
+extern struct ShadowMap { size: int; half: float; sun, right, up, centre: vec3 }
+extern let still: ShadowMap                       // the big one, of the still things
+extern let moving: ShadowMap
+extern let still_ready: int
+
+// ---- one spot ----
+extern struct Mark { p, n: vec3; size, alpha, px: float; seed, kind: int }
+extern struct Lie { tuft: int; along: vec3; length: float; plain: int }
+extern struct Brush { x, y, dx, dy, length, width, alpha, near: float; colour: vec3; seed: int }
+extern struct Seen { number, mat: int }           // number: of the triangle, + 1; 0 where there is none
+extern struct Tri { p, n, local: [vec3; 3]; mat, bits: byte; id: short }
+extern struct Spot {
+  p, local, n: vec3; dist, nl, jn: float; tone, shadow, id, mat, glow, plain: int; s, t, haze, fade: float
+}
+extern let GRAIN_BITS: int
+extern let TURNED: int
+extern struct Plane { a, b: vec3; aa, ab, bb, d: float }
+extern struct Run { along, across: vec3; s, t, nib, length: float }
+extern struct Course { s, t, width, length, around: float; along, across: vec3; seed: int }
+extern struct Stroke { across, along, ink: float; gap: int }
+extern struct Kept { step: int; nib: float }
+extern struct Whole { row, n: int; t, mid, r, f, e, bend: float }
+extern let SKY_ROWS: int
+extern let SKY_STROKES: int
+extern let SKY_NIB: float                         // radians
+
+// ---- over the strokes ----
+extern struct PenMark {
+  x, y, dx, dy, l2, l, inv, near0, near1, w0, w1, least, solid, zoom: float; taper: int; colour: vec3
+}
+extern struct Move { x, y: float }
+extern struct Puff { centre: vec3; r, density, turn: float; seed: int; x, y: float; layer: int }
+extern struct Ball { x, y, r, cos, sin: float; gx, gy: int; z, metres, density: float; number: int }
+extern struct Bulge { u, v, h, h2, z, g, m: float; gx, gy, fx, fy: int }
+extern struct Cloud { weight: float; normal: vec3; thickness, z, best: float; puff: int }
+extern struct Tones { v: [vec3; 4] }
+
+// ---- functions ----
+extern fn path_x(z: float) -> float
+extern fn path_y(z: float) -> float
+extern fn is_planned(f: Frame) -> bool
+extern fn covered(m: ShadowMap, p: vec3, bias, step: float) -> int
+extern fn wide_grain(x, y: int) -> float          // about -3..3; wide_grain has the coarse grain
+extern fn mid_grain(x, y: int) -> float
+extern fn fine_grain(x, y: int) -> float
+extern fn puff_of(f: Frame, number: int, var p: Puff)
+extern fn roundf(x: float) -> float               // stays a float, too
+extern fn floorf(x: float) -> float               // stays a float, which is quicker on the chip
+extern fn ldexpf(x: float, n: int) -> float       // x * 2 ** n, to the last bit on the chip as well
+extern fn remainderf(x, y: float) -> float        // exact, however large x is
+extern fn surface_shadowed_early(f: Frame, middle, n: vec3, flags: int, slope: float, ground: int,
+                                 nib: float) -> int
+extern fn cut(x: float) -> int                    // int() without its tests, for what is surely small: quicker on the chip
+extern fn seen_at(x, y: int) -> Seen               // what the picture shows there
+extern fn near_at(x, y: int) -> float             // 1 / distance, 0 where there is nothing
+extern fn flat_normal(f: Frame, number: int) -> vec3
+
+// ---- what the film may have: its functions, checked by nobody ----
+extern fn has_paint(m: Material) -> bool
+extern fn film_paint(f: Frame, var s: Spot) -> vec3
+extern fn film_light(f: Frame, s: Spot, c: vec3) -> vec3 // c, if the film has no light of its own
+extern fn has_flow(m: Material) -> bool
+extern fn film_flow(f: Frame, s: Spot, var w: Course)
+extern fn has_kinds() -> bool
+extern fn film_kind(p, n: vec3) -> int
+extern fn has_lie(kind: int) -> bool              // true, too, if the film says nothing of how marks lie
+extern fn lie_of(kind: int) -> Lie
+extern fn wrong_kind(f: Frame, mistake: int) -> int // C stops here; the chip notes it and goes on with 0

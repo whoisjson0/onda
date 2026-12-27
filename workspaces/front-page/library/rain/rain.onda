@@ -1,0 +1,557 @@
+// rain: rain and snow. In a shot: use rainy(.8), or use snowy(.5)
+// Three depths: long drops near the lens, a dense middle, and veils: upright curtains full of holes that stand in
+// the land, one behind the other to the horizon, and go with the wind. They take away the distance; that is what
+// one feels. Every drop has its place in the world. It lives in a box that goes with the camera, and is pale at
+// the walls of the box.
+
+use wind
+use overcast
+
+// Colours of your own. Else they follow haze, sky and sun of the shot, also when a mood has clouded them.
+
+// Of a drop before dark things
+export dial rain_lit: colour = rgb(-1, -1, -1)
+// Of a drop before the sky
+export dial rain_dark: colour = rgb(-1, -1, -1)
+// Of the veils
+export dial rain_veil: colour = rgb(-1, -1, -1)
+// What a flash makes of them
+export dial rain_bolt: colour = rgb(.90, .92, 1)
+
+fn nowhere(p: vec3) -> bool = false               // it rains everywhere
+
+// Rain in sheets, over the whole land. force: 0 drizzle to 1 downpour. grown, gone: 0 to 1, begins and ends
+export thing rain(wind: vec3 = wind, force: float = .6, grown: float = 1, gone: float = 0, flash: float = 0,
+  dry: fn(vec3) -> bool = nowhere, base: float = 500, seed: int = 0, pace: float = 1) {
+  // force: 0 drizzle to 1 downpour; grown, gone: 0 to 1, it begins with single drops and ends with them; dry: true
+  // where a roof keeps it off; base: how high the clouds hang; wind: metres a second, the same for the whole shot;
+  // without it the film's, which may change
+  let much = clamp(grown, 0, 1) * (1 - clamp(gone, 0, 1))
+  if much <= 0 { return }
+  let f = clamp(force, 0, 1)
+  let c = kind_of(wind, mix(5, 9.5, f), flash, pace, seed, mix(.05, .085, f), much)
+  veils(c, [pow(f, 2.4), pow(f, 2), pow(f, 1.7), pow(f, 1.4)], base, 0)
+  drops(c, int(mix(1000, 6000, f)), 34, 6, .010, mix(1.1, 1.6, f), 5, mix(.45, .15, f), dry)
+  drops(c, int(mix(260, 1100, f)), 12, 2.2, .009, mix(1.4, 2.1, f), 6, mix(.35, .05, f), dry)
+  splashes(c, int(mix(160, 560, f)), f, dry)
+}
+// one wind for all drops, else they drift apart
+let camera_place = (plan.mid.x, height(plan.mid.x, plan.mid.z) + 3, plan.mid.z)
+
+// ---- how quickly far rain falls: as the eye wants it. A long streak that creeps is a scratch on the glass, though
+// its metres a second be right. So it goes a part of its own length from picture to picture; far ones are shorter.
+// The pace of a curtain is the same all through a shot: that of its distance in the middle of it
+let half_way = shot.length / 2
+let film_half = (wind_blown(camera_place, -shot.start) at half_way)
+fn pace_of(x, z, long, share: float) -> float {   // metres a second; long: of a stroke, in points of 1080
+  let d = max(hypot(x - plan.mid.x, z - plan.mid.z), 3)
+  return share * long * 24 * d * plan.cams[6].cy / (540 * plan.zoom)
+}
+// the sheets keep one direction for the whole shot
+fn kept_way(own: vec3) -> vec3 = len(own - wind) < 1e-6 ? wind_most : own
+fn blows(own: vec3) -> vec3 {
+  let v = wind_at(camera_place, own)
+  return (v.x, 0, v.z)
+}
+fn kind_of(own: vec3, fall, flash, pace: float, seed: int, open, much: float) -> Kind {
+  let clock = (shot.start + t) * pace
+  let v = blows(own)
+  let steady = kept_way(own)
+  let blow = hypot(steady.x, steady.z)
+  let way = blow > .1 ? (steady.x / blow, steady.z / blow) : (.95, .3)
+  let blown = wind_blown(camera_place, -shot.start, own) * pace
+  let gone = (blown.x, -fall * clock, blown.z)
+  let there = len(own - wind) < 1e-6 ? film_half : (wind_blown(camera_place, -shot.start, own) at half_way)
+  return Kind(v - (0, fall, 0), v, gone, clamp(flash, 0, 1), clock, seed, open, much, way,
+    7 * clock + 1.1 * (gone.x * way.x + gone.z * way.y), there * pace - blown, pace)
+}
+struct Kind {
+  v, wind, gone: vec3       // of a drop, metres a second; of the air; how far the drops have gone since the film began
+  flash, clock: float
+  seed: int
+  open, much: float         // seconds that the shutter is open: the length of a drop; how much has come, 0 to 1
+  way: vec2
+  runs: float               // where the sheets go, and how far they have gone
+  ahead: vec3               // how far the air goes from now to the middle of the shot
+  pace: float               // 1 as in nature
+}
+
+fn bright(c: colour) -> float = .3 * c.r + .6 * c.g + .1 * c.b
+fn own_or(own, other: colour) -> colour = own.r < 0 ? other : own
+let by_day = smooth(.25, .5, bright(sky[1]))      // is the sky lighter than the land?
+let drop_lit = own_or(rain_lit, mix(haze, mix(#FFFFFF, sun_colour, .4), mix(.42, .62, by_day)))
+let drop_dark = own_or(rain_dark, mix(drop_lit, haze * .56, by_day))
+let veil_tone = own_or(rain_veil, mix(mix(haze, sky[1], .4), haze * .84, by_day * .6))
+let ride = (cam.o - (cam.o at t - .04)) * 25      // how the camera goes, metres a second
+
+fn wrapped(x, size: float) -> float = x - size * floor(x / size + .5)
+// Rain comes in sheets: bands of more and less, across the wind, that move over the land; between them it is thin.
+// 0 to 1
+fn sheet_at(c: Kind, x, z, size: float) -> float {
+  let s = x * c.way.x + z * c.way.y - c.runs
+  let a = z * c.way.x - x * c.way.y
+  return smooth(.34, .66, noise(s / size + 900 + .5 * noise(a / size + 900, 7, 702), a / (2.6 * size) + 900,
+    701 + c.seed))
+}
+// It begins with single drops; then the rain comes out of the distance towards the camera. 0 to 1: has it come to a
+// place so far away?
+fn come(c: Kind, far: float) -> float {
+  let edge = 900 * pow(clamp(1 - (c.much - .3) / .55, 0, 1), 2.2)
+  return smooth(edge * .6 - 6, edge * 1.1 - 4, far) * smooth(.25, .4, c.much)
+}
+fn here(c: Kind, x, z, far: float) -> float = max(.05 * smooth(0, .25, c.much),
+  come(c, far) * mix(.75, 1.15, sheet_at(c, x, z, 34)))
+
+thing drops(c: Kind, count: int, wide, near, thick, least, most, pale: float, dry: fn(vec3) -> bool) {
+  let o = cam.o
+  let tall = wide * .8
+  let half = wide / 2
+  let go = c.gone
+  let way = (c.v - ride) * c.open
+  let long = len(way)
+  let layer = c.seed * 8 + int(wide)
+  for i in 0..count {
+    let x = o.x + wrapped(rnd(i, 1, layer) * wide + go.x - o.x, wide)
+    let z = o.z + wrapped(rnd(i, 2, layer) * wide + go.z - o.z, wide)
+    let y = o.y + wrapped(rnd(i, 3, layer) * tall + go.y * (.9 + .2 * rnd(i, 4, layer)) - o.y, tall)
+    let p = (x, y, z)
+    if !seen(p, long) { continue }
+    let d = p - o
+    let far = len(d)
+    let there = (here(c, x, z, far) - rnd(i, 5, layer)) * 6
+    if there <= 0 { continue }
+    let k = min(there, 1) * smooth(half, half * .75,
+      max(max(abs(d.x), abs(d.z)), abs(d.y) * 1.25)) * smooth(near * .35, near, far)
+    if k < .04 { continue }
+    let ground = height(x, z)
+    if y < ground || dry(p) { continue }
+    let tip = p + way * (.7 + .6 * rnd(i, 6, layer))
+    if dry(tip) { continue }
+    let col = d.y > .03 * far ? drop_dark : drop_lit
+    line(p, tip.y < ground ? mix(p, tip, (y - ground) / (y - tip.y)) : tip, thick, mix(col, rain_bolt, .85 * c.flash),
+      Pen(min: least, most: most, fade: 1 - k * (1 - pale), taper: true))
+  }
+}
+// where they strike: a crown of three hairs and a ring, a fifth of a second each, always at another place
+thing splashes(c: Kind, count: int, f: float, dry: fn(vec3) -> bool) {
+  let o = cam.o + (cam.ahead.x, 0, cam.ahead.z) * 7
+  let wide = 20.0
+  for i in 0..count {
+    let turn = c.clock * 4.5 + rnd(i, 1, 720)
+    let n = int(floor(turn))
+    let age = turn - n
+    let x = o.x + wrapped(rnd(i, n, 721 + c.seed) * wide - o.x, wide)
+    let z = o.z + wrapped(rnd(i, n, 722 + c.seed) * wide - o.z, wide)
+    let p = (x, height(x, z) + .02, z)
+    let off = len(p - cam.o)
+    if off < 1.5 || !seen(p, .3) || rnd(i, n, 725) > here(c, x, z, off) || dry(p + (0, .1, 0)) { continue }
+    let k = smooth(10, 7, max(abs(x - o.x), abs(z - o.z))) * (1 - age * age)
+    let r = (.02 + .06 * age) * (.6 + .8 * rnd(i, n, 723)) * mix(.8, 1.25, f)
+    let col = mix(drop_lit, rain_bolt, .85 * c.flash)
+    let pen = Pen(min: 1.1, most: 3, fade: 1 - .85 * k)
+    let high = r * 1.7 * (1 - age) + .02
+    let s = cam.right * r
+    // further off only the ring is left
+    if off < 6 {
+      line(p + s * .5, p + s + (0, high, 0), .006, col, pen)
+      line(p - s * .5, p - s + (0, high * (.5 + rnd(i, n, 724)), 0), .006, col, pen)
+    }
+    line(p - s * 1.6, p + s * 1.6, .006, col, pen)
+  }
+}
+
+// ---- a shower that stands in the landscape
+// It rains from one cloud, and one sees it from outside: sheets one behind the other in a round space below its base.
+// The strokes and the thick and thin places run down; from far away quicker than in nature, else one sees no falling.
+
+// A shower that hangs from a cloud. base: the middle of the cloud's base; wide: the width of the cloud. With the place,
+// size and wind of a cumulus it hangs from that one and goes with it. Who stands under it gets wet.
+//   grown: 0 to 1, it comes down from the base; gone: 0 to 1, it ends from above; dry_up: 0 it reaches the ground, .5
+//   it ends half way down; low: where the water stands, if it is over the sea
+export thing shower(base: vec3, wide: float = 1200, force: float = .7, wind: vec3 = wind, grown: float = 1,
+  gone: float = 0, flash: float = 0, dry_up: float = 0, low: float = 0, seed: int = 0) {
+  if grown <= 0 || gone >= 1 { return }
+  let f = clamp(force, 0, 1)
+  let c = kind_of(wind, mix(5, 9.5, f), flash, 1, seed, mix(.05, .085, f), 1)
+  let run = wind_blown(base, 0, wind)
+  let top = base + (run.x, 0, run.z)
+  let r = .45 * wide
+  let foot = max(height(top.x, top.z), low)
+  let tall = top.y - foot
+  if tall < 5 { return }
+  let blow = hypot(c.wind.x, c.wind.z)
+  let lean = c.wind * (.62 * blow / (blow + 9) / max(blow, .1))
+  let there = (top.x, foot, top.z) + lean * tall
+  let sunk = .10 * (base.y - low) * c.clock
+  let behind = hypot(top.x - cam.o.x, top.z - cam.o.z)
+  if seen((top + there) / 2, .6 * tall + wide) {
+    for n in 0..20 {                              // spread evenly over the round
+      let q = sqrt((n + .5) / 20)
+      let a = 137.5° * n + 40 * rnd(seed, 1, 761)
+      let off = (cos(a) * q * .62 * r, 0, sin(a) * q * .62 * r)
+      hung(Shed(top + off, lean, .38 * r, .38 * r, low, (1 - .55 * q * q) * mix(.16, .56, f), sunk, clamp(grown, 0, 1),
+        clamp(gone, 0, 1), clamp(dry_up, 0, .95), n, seed, 16384), c, top, behind, r)
+    }
+  }
+  let inside = smooth(1.05, .6, hypot(cam.o.x - there.x, cam.o.z - there.z) / r) * smooth(.9, 1, grown) * (1 - gone)
+  if inside > 0 && dry_up <= 0 && cam.o.y < top.y {
+    let near = kind_of(wind, mix(5, 9.5, f), flash, 1, seed, mix(.05, .085, f), inside)
+    drops(near, int(mix(900, 3000, f)), 34, 6, .010, mix(1.1, 1.6, f), 5, mix(.45, .15, f), nowhere)
+    drops(near, int(mix(260, 700, f)), 12, 2.2, .009, mix(1.4, 2.1, f), 6, mix(.35, .05, f), nowhere)
+    splashes(near, int(mix(160, 560, f)), f, nowhere)
+  }
+}
+// One sheet of a shower, for a cloud that hangs them itself, one under each of its heads; anew for every picture.
+// top: where it hangs now, the wind counted in; half: half its width; thick: 0 to 1; middle: of the cloud's base now;
+// around: half the cloud's width, the same all through the shot. seed: 0 to 16383, one for as long as the head lives
+export thing rain_shaft(top: vec3, half, thick: float, middle: vec3, around: float, wind: vec3 = wind,
+  grown: float = 1, gone: float = 0, flash: float = 0, dry_up: float = 0, low: float = 0, seed: int = 0) {
+  if grown <= 0 || gone >= 1 || half <= 0 || thick <= 0 { return }
+  let c = kind_of(wind, 8, flash, 1, seed & 15, .07, 1)
+  let blow = hypot(c.wind.x, c.wind.z)
+  let lean = c.wind * (.62 * blow / (blow + 9) / max(blow, .1))
+  let tall = top.y - low
+  if !seen(top + lean * (.5 * tall) - (0, .5 * tall, 0), .6 * tall + half) { return }
+  hung(Shed(top, lean, half, .3 * around, low, clamp(thick, 0, 1) * smooth(0, .12 * around, half),
+    .10 * (middle.y - low) * c.clock, clamp(grown, 0, 1), clamp(gone, 0, 1), clamp(dry_up, 0, .95),
+    div(seed, 512) & 31, seed & 511, 32768), c, middle, hypot(middle.x - cam.o.x, middle.z - cam.o.z), .9 * around)
+}
+struct Shed {
+  head, lean: vec3
+  half, grain, low, thick, sunk, grown, gone, dry_up: float
+  n, seed: int
+  first: int  // of the ids: a shower and a cloud with rain never share one
+}
+thing hung(e: Shed, c: Kind, middle_: vec3, behind, r: float) {
+  let d = hypot(e.head.x - cam.o.x, e.head.z - cam.o.z)
+  let k = e.thick * smooth(.25 * e.half, 1.1 * e.half, d)
+  if k < .02 { return }
+  let to = (e.head.x - cam.o.x, 0, e.head.z - cam.o.z) / max(d, .1)
+  let side = (to.z, 0, -to.x)
+  let high = e.head.y - e.low
+  let guess = e.head + e.lean * high
+  let tall = e.head.y - max(height(guess.x, guess.z), e.low)
+  // Seen from below, a sheet on our side hangs before the far half of the underside, and the eye takes that for rain in
+  // front of the cloud. So its upper part is moved away from the camera, along the look, to where the cloud ends: in
+  // the picture it stays at its place, but the cloud covers it down to its own lower edge.
+  let up = e.head.y - cam.o.y
+  let from_out = smooth(1.2 * r, 2 * r, behind)
+  let rim = behind + 1.5 * r
+  let hides = up <= 0 ? 0 : from_out
+  let edge_y = cam.o.y + up * d / rim             // there the far rim is seen
+  let line_ = cam.o.y + up * min(d / max(behind - .3 * r, 1), 1)
+  let cut = up <= 0 ? 1 : mix(1, clamp((line_ - e.head.y + tall) / tall, .2, 1), from_out)
+  let quick = pace_of(middle_.x + c.ahead.x, middle_.z + c.ahead.z, 33, .30 + .12 * rnd(e.n, e.seed, 769))
+  var ps: [vec3] = []
+  var ms: [vec3] = []
+  for row in 0..=12 {
+    for col in 0..=8 {
+      let u = col / 4.0 - 1
+      let h = row / 12.0
+      let o = e.head + side * (u * e.half * mix(1.15, .95, h))
+      let down = 1 - h
+      let sway = side * (.05 * e.half * down * sin(.7 * c.clock + 2.4 * e.n + 2 * down))
+      let far = o + e.lean * high
+      let ground = max(height(far.x, far.z), e.low)
+      let y = (e.head.y - ground) * h
+      // first steep, then the wind has it
+      let p = (o.x, ground + y, o.z) + e.lean * (high * down * mix(.75, 1, down)) + sway
+      let low_ = edge_y - .35 * (edge_y - ground)
+      let k_ = hides * smooth(low_, edge_y - .03 * up, p.y)
+      ps += [cam.o + (p - cam.o) * mix(1, max(rim / max(hypot(p.x - cam.o.x, p.z - cam.o.z), 1), 1), k_)]
+      ms += [(u * e.half, h * tall, k * (1 - pow(abs(u), 2.2)))]
+    }
+  }
+  mesh(8, ps, ShowerRain(e.grain, tall, clamp(c.flash, 0, 1), quick * t, e.sunk, rnd(e.n, 3, 763), e.grown, e.gone,
+    e.dry_up, cut, dot(e.head - middle_, side) / e.grain, id: e.first + ((e.seed * 32 + e.n) & 16383)), ms)
+}
+// What a shower is made of: a film's `light` that darkens clouds by their height asks spot.mat == ShowerRain
+export material ShowerRain (unit, tall, bolt, fallen, sunk, own, grown, gone, dry, cut, place: float) {
+  traits = [.through, .noedge, .nocrease, .even]
+  nib = 3
+  length = 11
+  gap = 0
+  haze = .5
+  flow = Course(s: spot.local.y + fallen, t: spot.local.x, seed: spot.id)
+  paint = shaft_paint(tall, bolt, own)
+  fade = shaft_fade(unit, tall, fallen, sunk, grown, gone, dry, cut, place)
+}
+// as dark as the cloud where it comes out of it, paler where it comes down
+let shaft_top = mix(mix(sky[4], sky[2], .3), rgb(.42, .34, .80) * clamp(.10 + 1.15 * bright(sky[2]), .22, 1), .5)
+fn shaft_paint(tall, bolt, own: float) -> colour {
+  let h = clamp(spot.local.y / tall, 0, 1)
+  let low_ = mix(veil_tone, shaft_top, .22)
+  let c = mix(low_, shaft_top, clamp(smooth(.1, .95, h) + .35 * (own - .5), 0, 1))
+  let tone = spot.luck > .22 ? mix(c, drop_lit, .38) : spot.luck < -.2 ? mix(c, shaft_top, .55) : c
+  return mix(tone, rain_bolt, .45 * bolt)
+}
+fn shaft_fade(unit, tall, fallen, sunk, grown, gone, dry, cut, place: float) -> float {
+  let x = spot.local.x / unit
+  let y = (spot.local.y + sunk) / tall
+  let quick = (spot.local.y + fallen) / tall
+  let h = spot.local.y / tall
+  let key = spot.id % 16
+  // gusts of it, the same in all sheets, else they would hide each other's: tongues that run down, one after the other
+  let w = x + place
+  let edge = y + .9 * noise(w * 4.3 + 60, 5, 768)
+  let bands = smooth(.36, .64, noise(w * 3.2 + 60, edge * 3 + 60, 767))
+  let shafts = noise(w * 3.4 + 60, y * .8 + 60, 766)
+  let torn = smooth(.25, .75, noise(x * 11 + 60, quick * 3.5 + 60, 764 + key))
+  let ragged = noise(x * 9 + 60, 3, 765 + key) - .5
+  let begins = cut >= 1 ? 1 : smooth(cut + .02, cut - .07, h + .10 * ragged)
+  let front = 1.15 - 1.3 * grown
+  let begun = grown >= 1 ? 1 : smooth(front - .02, front + .16, h + .25 * ragged)
+  let ended = gone <= 0 ? 1 : smooth(1.15 - 1.3 * gone, 1 - 1.3 * gone, h + .25 * ragged)
+  let foot = dry > 0 ? smooth(dry * .8, dry * 1.2 + .1, h + .35 * ragged) : smooth(-.01, .03, h + .05 * ragged)
+  return clamp(1 - spot.local.z * (.35 + 1.2 * shafts) * mix(.20, 1.6,
+    bands) * (.25 + 1.5 * torn) * begun * ended * foot * begins, 0, 1)
+}
+
+// ---- the veils: cells of a net that the wind carries; in each stands a curtain that looks at the camera. Each net
+// is five times wider than the last
+thing veils(c: Kind, much: [float; 4], base: float, snow: int) {
+  if c.much < .25 { return }
+  var cell = 10.0
+  for net in 0..4 {
+    let near = cell * 1.1
+    let far = cell * 6.5
+    let o = cam.o - c.gone
+    let ci = int(floor(o.x / cell))
+    let cj = int(floor(o.z / cell))
+    for i in ci - 6..=ci + 6 {
+      for j in cj - 6..=cj + 6 {
+        let key = hash(i, j, 730 + net + 8 * c.seed) & 65535
+        if rnd(key, 1, 731) > (net == 0 ? .95 : .72) { continue }
+        let x = (i + rnd(key, 2, 731)) * cell + c.gone.x
+        let z = (j + rnd(key, 3, 731)) * cell + c.gone.z
+        let d = hypot(x - cam.o.x, z - cam.o.z)
+        let there = much[net] * (net == 0 ? .30 : 1) * smooth(near, near * 1.9, d) * smooth(far * .92, far * .6,
+          d) * (.6 + .6 * rnd(key, 4, 731))
+        if there < .015 { continue }
+        curtain(c, x, z, d, cell, there, base, key, (i & 15) + (j & 15) * 16 + net * 256 + (c.seed & 15) * 1024, snow)
+      }
+    }
+    cell *= 5
+  }
+}
+thing curtain(c: Kind, x, z, d, cell, there, base: float, key, id, snow: int) {
+  let wide = cell * (.9 + .9 * rnd(key, 5, 731))
+  let foot = height(x, z)
+  let top = min(base, 5.5 * cell)
+  let r = max(wide, top * .6)
+  if !seen((x, foot + top / 2, z), r) { return }
+  let to = (x - cam.o.x, 0, z - cam.o.z) / d
+  let side = (to.z, 0, -to.x)
+  let lean = -c.wind / max(abs(c.v.y), 1)
+  let bent = 1 / (1 + (snow > 0 ? .25 : .5) * len(lean))
+  var ps: [vec3] = []
+  var ms: [vec3] = []
+  var most = 0.0
+  // between two gusts it still rains before the next hill; far off one looks through
+  let least = snow > 0 || cell > 20 ? .12 : .62
+  for row in 0..=5 {
+    for col in 0..=6 {
+      let u = col / 3.0 - 1
+      let h = row * row / 25.0
+      let q = (x, 0, z) + side * (u * wide)
+      let y = h * top
+      let p = (q.x, height(q.x, q.z) - .02 * cell, q.z) + (0, y, 0) + lean * (bent * y)
+      let k = there * (1 - u * u) * smooth(1, top < base ? .45 : .6, h) * (row == 0 ? .3 : 1) * come(c, d) *
+        mix(least, 1.25, sheet_at(c, p.x, p.z, max(34, 1.6 * cell)))
+      ps += [p]
+      ms += [(u * wide, y, k)]
+      most = max(most, k)
+    }
+  }
+  if most <= .015 { return }
+  if snow == 2 { mesh(6, ps, SnowVeil(cell, c.flash, -c.gone.y, id: id), ms) }
+  else {
+    let net = cell < 20 ? 0 : cell < 100 ? 1 : cell < 500 ? 2 : 3
+    let long = [24.0, 18, 13, 10][net]
+    let quick = pace_of(x + c.ahead.x, z + c.ahead.z, 3 * long, [.42, .34, .28, .23][net]) * c.pace
+    mesh(6, ps, Veil(cell, c.flash, snow > 0 ? 1.0 : 0.0, quick * t, rnd(key, 6, 731), long, id: id), ms)
+  }
+}
+material Veil (cell, bolt, snow, fallen, own, long: float) {
+  traits = [.through, .noedge, .nocrease, .even]
+  nib = 3
+  length = 24
+  gap = 0
+  haze = .25
+  flow = Course(s: spot.local.y + fallen, t: spot.local.x, seed: spot.id, length: long)
+  paint = veil_paint(bolt, snow, own)
+  fade = veil_fade(cell, fallen)
+}
+// far flakes: dabs
+material SnowVeil (cell, bolt, fallen: float) {
+  traits = [.through, .noedge, .nocrease, .even]
+  nib = 4
+  length = 1.3
+  gap = 0
+  haze = .25
+  flow = Course(s: spot.local.y + fallen, t: spot.local.x + .02 * cell * sin((spot.local.y + fallen) / cell * 9),
+    seed: spot.id)
+  paint = veil_paint(bolt, 1, 0)
+  fade = veil_fade(cell, fallen)
+}
+fn veil_paint(bolt, snow, own: float) -> colour {
+  let c = mix(mix(veil_tone, drop_lit, snow * .6), drop_dark, .16 * own * (1 - snow))
+  let l = spot.luck
+  return mix(l > .2 ? mix(c, drop_lit, .14) : l > -.2 ? c : mix(c, under, .06), rain_bolt, .4 * bolt)
+}
+fn veil_fade(cell, fallen: float) -> float {      // long holes that come down with the rain
+  let torn = noise(spot.local.x / cell * 3 + 60, (spot.local.y + fallen) / cell * .8 + 60, 741 + spot.id % 16)
+  // above the ground, some further up: else they stand in it like grass
+  let ends = min(.16 * cell, 14) * (.3 + 1.5 * noise(spot.local.x / cell * 14 + 60, 3, 742 + spot.id % 16))
+  return clamp(1 - spot.local.z * (.35 + 1.3 * torn) * smooth(.35 * ends, 1.3 * ends, spot.local.y), 0, 1)
+}
+
+// ---- moods: light, distance, sky and rain belong together. The sun is behind clouds: no cast shadows, nothing in full
+// light. What the shot sets itself wins
+
+// It rains and snows from a closed sky: it draws together before the first drops and opens after the last ones.
+// high: metres above the land where the camera stands in the middle of the shot
+thing ceiling(high, gloom, grown, gone, flash: float) {
+  overcast(base: camera_place.y + high, gloom: gloom, grown: smooth(0, .28, grown), gone: smooth(.72, 1, gone),
+    flash: flash, seed: 194)
+}
+
+// Rainy weather, all of it: use rainy(.8) in a shot
+export mood rainy(force: float = .6, grown: float = 1, gone: float = 0, flash: float = 0) {
+  let k = clamp(grown, 0, 1) * (1 - clamp(gone, 0, 1))
+  fog = rain_fog(force * k)
+  shadows = false
+  lit_from = 1.1
+  half_from = .1
+  sun_size = 0
+  stars = 0
+  sky = [clouded(mix(look.sky[i], look.sky[2], .75 * k), k * mix(.65, .92, force), .92) for i in 0..7]
+  haze = clouded(look.haze, k * .75, .95)
+  clouds = true
+  cloud_light = clouded(look.sky[2], .85, .95)
+  cloud_dark = clouded(look.sky[2], .85, .84)
+  world {
+    ceiling(500, mix(.15, .5, clamp(force, 0, 1)), grown, gone, flash)
+    rain(force: force, grown: grown, gone: gone, flash: flash)
+  }
+}
+// Snowy weather, all of it: use snowy(.5) in a shot
+export mood snowy(force: float = .5, grown: float = 1, gone: float = 0) {
+  let k = clamp(grown, 0, 1) * (1 - clamp(gone, 0, 1))
+  fog = rain_fog(.8 * force * k)
+  shadows = false
+  lit_from = 1.1
+  half_from = .1
+  sun_size = 0
+  stars = 0
+  sky = [clouded(look.sky[i], k * .8, 1.04) for i in 0..7]
+  haze = clouded(look.haze, k * .8, 1.08)
+  clouds = true
+  cloud_light = clouded(look.sky[2], .85, 1.08)
+  cloud_dark = clouded(look.sky[3], .85, .92)
+  world {
+    ceiling(400, 0, grown, gone, 0)
+    snow(force: force, grown: grown, gone: gone)
+  }
+}
+// a colour of the sky with clouds before it: as bright as it was, times `light`, a cool grey
+fn clouded(c: colour, much, light: float) -> colour {
+  let b = bright(c) * light
+  let day = smooth(.25, .5, bright(look.sky[1]))
+  return mix(c * mix(.80, 1, day), rgb(min(.93 * b, 1), min(1.0 * b, 1), min(1.12 * b + .02, 1)),
+    much * mix(.30, 1, day))
+}
+
+// ---- what the film may ask for in its own blocks
+
+// How far one sees in it, for fog of a shot; at 1 the third house is a guess, at .3 one sees the hills
+export fn rain_fog(force: float) -> Haze {
+  let f = clamp(force, 0, 1)
+  return Haze(near: 40 * pow(.12, f), far: 9000 * pow(.009, f), most: .62 + .32 * f)
+}
+// How wet a place of the ground is: 0 dry, .5 wet, 1 standing water. wet: 0 to 1; it begins with single dark spots
+export fn rain_wet(p: vec3, wet: float = .8) -> float {
+  if wet <= 0 { return 0 }
+  let i = int(floor(p.x / .45))
+  let j = int(floor(p.z / .45))
+  let from_middle = hypot(p.x / .45 - i - .5, p.z / .45 - j - .5)
+  // each grows from its middle
+  let spots = from_middle < .75 * clamp((1.4 * pow(wet / .45, 2) - rnd(i, j, 753)) * 2.5, 0, 1) ? .5 : 0
+  let pool = noise(p.x / 2.3 + 900, p.z / 1.6 + 900, 751) * .7 + noise(p.x / 9 + 900, p.z / 7 + 900, 752) * .5
+  return wet > .45 && pool > 1.13 - .43 * wet ? 1 : spots
+}
+// A colour of the ground, wet: darker, and the sky in the puddles
+export fn rain_ground(c: colour, wet: float = .8) -> colour {
+  let w = rain_wet(spot.p, wet)
+  let dark = mix(c, c * .58, min(2 * w, 1))
+  return w > .9 && spot.n.y > .97 ? mix(dark, sky[2], .45) : dark
+}
+
+// ---- snow
+
+// A colour with snow on it, where the thing faces up: first in patches on the flat, at last on slopes, too; steep faces
+// stay as they are. much: 0 to 1, and it may grow in the shot. For the `light` of a film
+export fn snow_on(c: colour, much: float = .7) -> colour {
+  let m = clamp(much, 0, 1)
+  let patch = .65 * noise(spot.p.x / 7 + 900, spot.p.z / 7 + 900, 771) + .35 * noise(spot.p.x / 1.6 + 900,
+    spot.p.z / 1.6 + 900, 772)
+  let holds = smooth(.42, .92, spot.n.y) - .9 * patch + .30 * spot.luck
+  if m <= 0 || spot.n.y < .3 || holds < mix(1.15, -.15, m) { return c }
+  if spot.tone == .lit { return mix(haze, #FFFFFF, mix(.22, .80, by_day)) }
+  let pale = mix(haze, #FFFFFF, mix(.10, .45, by_day))
+  return spot.tone == .half ? mix(pale, sky[3], .06 + .14 * (spot.luck + .5)) : mix(pale, sky[4], .45)
+}
+
+// Snow, from a few flakes to a blizzard: that comes with the wind. Settings as in rain
+export thing snow(wind: vec3 = wind, force: float = .5, grown: float = 1, gone: float = 0, flash: float = 0,
+  dry: fn(vec3) -> bool = nowhere, base: float = 400, seed: int = 0, pace: float = 1) {
+  let much = clamp(grown, 0, 1) * (1 - clamp(gone, 0, 1))
+  if much <= 0 { return }
+  let f = clamp(force, 0, 1)
+  let steady = kept_way(wind)
+  let v = blows(wind)
+  let wild = smooth(4, 12, hypot(v.x, v.z))
+  let storm = smooth(4, 12, hypot(steady.x, steady.z))
+  let c = kind_of(wind, 1 + .07 * hypot(steady.x, steady.z), flash, pace, seed + 3, mix(.002, .022, wild), much)
+  let k = f * mix(.5, 1, wild)
+  veils(c, [pow(k, 2), pow(k, 1.7), pow(k, 1.5), pow(k, 1.3)], base, storm > .5 ? 1 : 2)
+  // in calm air large flakes come down between the camera and the land; a storm tears them small
+  let calm_ = 1 - storm
+  let more = 1 + 5 * calm_
+  let large = 1 + .8 * calm_
+  flakes(c, int(mix(700, 4200, f) * more), 56, 14, .055 * large, 1.8 + .5 * calm_, 4 + 2 * calm_, dry)
+  flakes(c, int(mix(700, 5200, f) * more), 24, 4, .036 * large, 2.4 + .8 * calm_, 6 + 3 * calm_, dry)
+  flakes(c, int(mix(140, 700, f) * more), 9, 1.8, .020 * large, 3 + calm_, 11 + 4 * calm_, dry)
+}
+thing flakes(c: Kind, count: int, wide, near, size, least, most: float, dry: fn(vec3) -> bool) {
+  let o = cam.o
+  let tall = wide * .8
+  let half = wide / 2
+  let go = c.gone
+  let layer = c.seed * 8 + int(wide)
+  let streak = (c.v - ride) * c.open
+  for i in 0..count {
+    // each sinks and sways in its own way
+    let own = .7 + .6 * rnd(i, 4, layer)
+    let a = c.clock * (.9 + 1.5 * rnd(i, 7, layer)) + 6.28 * rnd(i, 8, layer)
+    let sway = .10 + .30 * rnd(i, 9, layer)
+    let x = o.x + wrapped(rnd(i, 1, layer) * wide + go.x + sway * sin(a) - o.x, wide)
+    let z = o.z + wrapped(rnd(i, 2, layer) * wide + go.z + sway * cos(.8 * a) - o.z, wide)
+    let p = (x, o.y + wrapped(rnd(i, 3, layer) * tall + go.y * own + .06 * sin(2 * a) - o.y, tall), z)
+    if !seen(p, .5) { continue }
+    let d = p - o
+    let far = len(d)
+    let there = (max(.05 * smooth(0, .25, c.much), come(c, far) * mix(.4, 1.1, sheet_at(c, x, z, 34))) - rnd(i, 5,
+      layer)) * 6
+    if there <= 0 { continue }
+    let k = min(there, 1) * smooth(half, half * .75,
+      max(max(abs(d.x), abs(d.z)), abs(d.y) * 1.25)) * smooth(near * .35, near, far)
+    if k < .04 || p.y < height(x, z) || dry(p) { continue }
+    // a dab as long as it is wide; a hair in a storm
+    let r = size * (.6 + .8 * rnd(i, 6, layer))
+    let to = streak + (cam.right * cos(a) + cam.up * sin(a)) * (.7 * r)
+    let thin = 1 / (1 + .5 * len(streak) / r)
+    line(p, p + to, r * thin, mix(d.y > .03 * far ? mix(drop_lit, drop_dark, .35) : drop_lit, rain_bolt, .8 * c.flash),
+      Pen(min: least * max(thin, .6), most: most * thin + 1, fade: 1 - k))
+  }
+}

@@ -1,0 +1,165 @@
+// never.onda: functions that never come back, -> never: nothing has to stand behind them, and they may be one side
+// of a choice.
+use system
+
+struct Bird { name: text = ""; ages: [int] = [] }
+enum Side { left, right }
+fn fail(what: text) -> never { stop("no good: {what}") }
+fn fail_loudly(what: text) -> never { print("oh, {what}"); fail(what) }
+fn refuse(n: int) -> never {
+  if n < 1 { fail("{n} is too small") } else if n == 1 { stop("one is too small, too") }
+  var k = n
+  while true { k -= 1; if k == 0 { fail("{n} is counted down") } }
+}
+fn sink(n: int) -> never { if n < 0 { stop("below 0") } sink(n + 1) }
+given fn give_up(code: int) -> never { fail("given up with {code}") }      // C has its own, which calls this one (driver.c)
+extern fn quit(last: text) -> never            // these are in never.c
+extern fn comes_back(n: int) -> never
+extern fn words_of(n: int) -> text
+extern fn in_trouble(tell: fn(int) -> never, n: int)
+  export fn ended(n: int) -> never { fail("C has ended it with {n}") }
+fn half(n: int) -> int {
+  if n % 2 == 0 { return div(n, 2) }
+  fail("{n} is odd")
+}
+fn name_of(n: int) -> text = n == 1 ? "one" : n == 2 ? "two" : n == 3 ? "three {n}" : fail("no name for {n}")
+fn known(name: text) -> int? { if name == "one" { return 1 } return none("nobody knows {name}") }
+fn number_of(name: text) -> int { let n = known(name) else why { fail(why) } return n }
+fn checked(n: int, or_else: fn(text) -> never) -> int { if n > 0 { return n } or_else("{n}") }
+fn twice(n: int, does: fn(int)) { does(n); does(n + 1) }
+fn say(n: int) { print("{n}") }
+fn grown(var all: [int], n: int) -> int { all += [n]; return all.count }
+var top: [int] = [1, 2, 3]
+fn drop() -> int { top = []; return 1 }
+
+// = 4 -3
+// stop in fail: no good: 7 is odd
+export fn no_return_is_needed() { print("{half(8)} {half(-6)}"); print("{half(7)}") }
+// = one two three 3
+// stop in fail: no good: no name for 4
+export fn one_side_of_a_choice() { print("{name_of(1)} {name_of(2)} {name_of(3)}"); print(name_of(4)) }
+// = 1
+// stop in fail: no good: nobody knows two
+export fn behind_an_else() { print("{number_of("one")}"); print("{number_of("two")}") }
+// = 5
+// stop in fail: no good: 0
+export fn handed_over() { print("{checked(5, fail)}"); print("{checked(0, fail)}") }
+// = 7
+// stop in fail: no good: 7
+export fn where_nothing_is_wanted() { twice(7, say_or_fail) }
+fn say_or_fail(n: int) { if n > 6 { print("{n}"); fail("{n}") } }
+// stop in fail: no good: 1 is too small
+export fn itself_where_nothing_is_wanted() { twice(1, too_small) }
+fn too_small(n: int) -> never { fail("{n} is too small") }
+// = oh, dear
+// stop in fail: no good: dear
+export fn one_calls_the_other() { fail_loudly("dear") }
+// stop in fail: no good: 0 is too small
+export fn on_the_first_way() { refuse(0) }
+// stop in fail: no good: 9 is counted down
+export fn on_the_last_way() { refuse(9) }
+// stop in sink: this function calls itself without end
+export fn it_calls_itself() { sink(0) }
+// stop in fail: no good: given up with 3
+export fn given_to_c() { give_up(3) }
+
+// = 3 2.5 true (1, 2, 3) left 4000000000
+export fn numbers_and_their_kin() {
+  let ok = top.count == 3
+  let a = ok ? 3 : fail("a"); let b = ok ? 2.5 : fail("b"); let c = ok ? true : fail("c")
+  let d = ok ? (1, 2, 3) : fail("d"); let e: Side = ok ? .left : fail("e"); let f: long = ok ? 4000000000 : fail("f")
+  print("{a} {b} {c} {d} {e} {f}")
+}
+// = 3 2.5 true (1, 2, 3) right 7
+export fn on_the_left_side() {
+  let bad = top.count != 3
+  let a = bad ? fail("a") : 3; let b = bad ? stop("b") : 2.5; let c = bad ? fail("c") : true
+  let d = bad ? fail("d") : (1, 2, 3); let e: Side = bad ? fail("e") : .right; let f: long = bad ? stop("f") : 7
+  print("{a} {b} {c} {d} {e} {f}")
+}
+// = 3 | the name | wren 2 | 5 5 | 1 | 1
+export fn what_owns_memory() {
+  let ok = top.count == 3; let name = "the {(ok ? "name" : "word")}"; let bird = Bird("wren", [1, 2])
+  let all = ok ? top : fail("all"); let word = ok ? name : fail("word"); let one = ok ? bird : fail("one")
+  let fives: [int; 2] = ok ? [5, 5] : fail("fives"); var table: [text: int] = [:]; table["a"] = 1
+  let ages = ok ? table : fail("table"); let of = (ok ? Bird(name, [1]) : fail("of")).ages
+  print("{all.count} | {word} | {one.name} {one.ages.count} | {fives[0]} {fives[1]} | {ages.count} | {of.count}")
+}
+struct Nest { bird: Bird = Bird(); high: int = 0 }
+// The braces of a struct that is never there, inside of those of another one
+// = wren 5 | 3 0
+export fn a_struct_in_a_struct() {
+  let ok = top.count == 3; let a = Nest(ok ? Bird("wren", [1, 2]) : fail("a"), 5)
+  let all = [ok ? Nest(high: 3) : fail("b"), ok ? Nest() : fail("c")]
+  print("{a.bird.name} {a.high} | {all[0].high} {all[1].high}")
+}
+// = 2 1 2
+export fn kept_and_changed() {
+  let ok = top.count == 3; let bird = Bird("wren", [1])
+  var a = ok ? bird.ages : fail("a"); a += [2]
+  var b: [int] = []; b = ok ? bird.ages : fail("b")
+  let all = [ok ? bird.ages : fail("c"), ok ? [3] : fail("d")]
+  print("{a.count} {b.count} {all.count}")
+}
+// = 4
+// stop in fail: no good: a list of 0
+export fn a_new_list_or_none() {
+  let some = list_of(4); print("{some.count}"); let none_ = list_of(0); print("{none_.count}")
+}
+fn list_of(n: int) -> [int] { return n > 0 ? [n; n] : fail("a list of {n}") }
+// = 6
+// = before
+// stop in fail: no good: between
+export fn in_its_turn() {
+  var all = [1, 2]; let ok = top.count == 3
+  print("{grown(&all, 1) + (ok ? all.count : fail("never"))}")
+  print("{say_first()} {(ok ? fail("between") : 1)} {say_last()}")
+}
+fn say_first() -> int { print("before"); return 1 }
+fn say_last() -> int { print("after"); return 2 }
+// = 1
+// stop in fail: no good: a round of -2
+export fn in_a_loop() {
+  for x in [1, -2, 3] { if x < 0 { fail("a round of {x}") } print("{x}") }
+}
+// = 3
+// stop +3: the block ends
+export fn in_a_block_with_a_value() {
+  let x = { if top.count == 3 { return 3 } fail("x") }
+  print("{x}")
+  let y = { if top.count == 4 { return 3 } stop("the block ends") }
+  print("{y}")
+}
+// = 3
+// stop in fail: no good: 0 left
+export fn the_list_is_asked_again() {
+  let n = top.count > 2 ? top[2] : fail("short"); print("{n}")
+  let k = drop(); let m = top.count > 2 ? top[2] : fail("{top.count} left"); print("{m + k}")
+}
+fn a_place(all: [int], i: int) -> int { return i < 0 ? fail("below 0") : all[i] }
+// = 10
+// stop in a_place: there is no [3]: the list has 3, counted from 0
+export fn a_place_behind_it() {
+  let all = [10, 20, 30]; var i = 0
+  print("{a_place(all, i)}"); i = 3
+  print("{a_place(all, i)}")
+}
+
+// = the last word
+export fn c_ends_it() { quit("the last word") }
+// = 3
+// = no more: a word
+export fn c_ends_it_in_a_choice() { print("{of_c(3)}"); print("{of_c(0)}") }
+fn of_c(n: int) -> int = n > 0 ? n : quit("no more: {words_of(6)}")
+// = back from 4
+// stop +0: comes_back came back, though it says -> never
+export fn c_comes_back() { comes_back(4) }
+fn back_or(n: int) -> int = n > 0 ? n : comes_back(n)
+// = 3
+// = back from 0
+// stop in back_or: comes_back came back, though it says -> never
+export fn c_comes_back_in_a_choice() { print("{back_or(3)}"); print("{back_or(0)}") }
+// stop in fail: no good: 5 is too small
+export fn c_calls_one() { in_trouble(too_small, 5) }
+// stop in fail: no good: C has ended it with 6
+export fn c_calls_one_that_is_exported() { in_trouble(too_small, 6) }

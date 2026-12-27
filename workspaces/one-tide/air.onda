@@ -1,0 +1,59 @@
+// Birds, smoke, and the light of the tower that turns.
+// Wings beat by t, not by the hour, so after a day they are not back where they were. That does not open the
+// loop, for no bird flies at midnight
+
+thing birds() {
+  for i in 0..9 { gull(i) }
+  geese(9, 2.6, 6.4, (560, 56, 90), (-350, 96, -170))           // in the morning to the left
+  geese(13, 9.8, 14.4, (-900, 130, 230), (350, 178, -50))       // in the evening back
+}
+thing bird(p, ahead: vec3, wide, flap: float, c: colour, faint: float = 0) {    // four strokes and a body
+  let aside = norm(aside_of(ahead)); let up = (0, 1, 0)
+  for s in [-1, 1] {
+    let elbow = p + aside * (s * wide * .5) + up * (wide * (.10 + .28 * flap)) + ahead * (wide * .10)
+    let tip = p + aside * (s * wide) + up * (wide * (.02 + .52 * flap)) - ahead * (wide * .16)
+    line(p, elbow, wide * .17, c, Pen(min: 1.2, fade: faint))
+    line(elbow, tip, wide * .12, c, Pen(min: 1, fade: faint, taper: true))
+  }
+  line(p - ahead * (wide * .28), p + ahead * (wide * .3), wide * .16, c, Pen(min: 1.2, fade: faint))
+}
+thing gull(i: int) {                            // comes in from afar, circles round the tower by day, leaves
+  let here = smooth(5.6, 7.4, now) * smooth(12.2, 10.2, now)    // 1: at the tower
+  if here <= 0 { return }
+  let far = 46 + 9 * (i % 4) + 620 * (1 - here); let a = turn(i * 1.9, i % 2 == 0 ? 3 : 4)
+  let p = summit + (cos(a) * far, 34 + 7 * (i % 5) + 5 * sin(turn(i, 5)), sin(a) * far * .8)
+  let beats = mix(.2, 1, smooth(-.4, .4, sin(turn(i, 7))))      // at times they glide
+  let flap = .7 * sin(t * 11 + i * 2) * beats
+  bird(p, (-sin(a), 0, cos(a)), 3.4, flap, mix(smoke.lit, smoke.half, .2), faint: smooth(.3, 0, here))
+}
+thing geese(many: int, from, to: float, a, b: vec3) {           // a wedge flies from a to b
+  let k = (now - from) / (to - from); let way = norm(b - a); let aside = aside_of(way)
+  if k <= 0 || k >= 1 { return }
+  for i in 0..many {
+    let row = div(i + 1, 2); let side = i % 2 == 0 ? 1 : -1
+    let p = mix(a, b, k) - way * (8.5 * row) + aside * (6.5 * side * row) + (0, 1.5 * sin(t * 2 + i), 0)
+    bird(p, way, 4.6, sin(t * 13 - row * .8), wood.shade)
+  }
+}
+
+let fires = [houses[9], houses[31], houses[58], houses[77]]
+thing chimneys() {                              // they smoke in the evening, at night and in the morning
+  let much = keys(now, [(0, .5), (2.5, .8), (5.5, .5), (7, 0), (10.5, 0), (12.6, .9)], every: day_hours)
+  for h, i in fires { for j in 0..9 {
+    let k = (now / 3.2 + j / 9.0 + i * .23) % 1 // each puff rises for 3.2 hours, five times a day
+    let p = h.p + (10 * k * k + 1.5 * sin(turn(i, 4) + 5 * k), h.high + h.gable + 1 + 22 * k, 4 * k)
+    powder(p, .8 + 3.4 * k, .55 * much * (1 - k) * smooth(0, .15, k), i * 9 + j, k)
+  } }
+}
+
+// ---- two beams, opposite to each other, turn three times a day. land.onda lights the bay under them ----
+let beam_way = { let a = turn(0, 3) - 90°; return (cos(a), 0, sin(a)) }
+let beam = now > 12.9 ? smooth(12.9, 14.2, now) : smooth(3.3, 2.2, now)         // how bright, 0 by day
+thing beams() {                                 // each a fan of pale lines that ends on the sea far out
+  if beam <= 0 { return }
+  let aside = aside_of(beam_way)
+  for s in [-1, 1] { for j in -4..=4 {
+    let far = light_at + beam_way * (2400 * s) + aside * (24 * j) + (0, 6 * j - 140, 0)
+    line(light_at, far, 11, rgb(1, .92, .66), Pen(fade: 1 - .1 * beam))
+  } }
+}

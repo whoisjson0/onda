@@ -1,0 +1,193 @@
+// write_operators.onda: + - * / % and their kin, comparisons, && || in.
+use system
+
+fn c_two(n: int) -> CValue {
+  let node = nodes[n]; let sign = node.sign
+  if sign == .both || sign == .either { return c_logic(n) }
+  if sign == .in_ { return c_among(n) }
+  if sign in [.same, .other, .below, .above, .at_most, .at_least] { return c_compare(n) }
+  if types[node.type].form == .list { return c_join_lists(n) }
+  let row = c_seen_row([node.a, node.b])
+  return c_worked_out(sign, node.type, row[0], row[1], node.a, node.b, n)
+}
+// a sign b as a value of the type t; a and b are also nodes, for what is known about them
+fn c_worked_out(sign: Word, t: int, x, y: CValue, a, b, n: int) -> CValue {
+  let form = types[t].form
+  if form == .traits { return c_bits("|", c_bits_or, x, y) }
+  if form == .fraction && sign == .modulo { return CValue("mod_float_({x.text}, {y.text})") }
+  if form == .fraction { return c_plain(sign, x, y) }
+  if form == .long { return c_long_worked_out(sign, x, y, b, n) }
+  if form == .vector || form == .colour { return c_vector_worked_out(sign, t, x, y, a, b) }
+  return c_whole_worked_out(sign, x, y, a, b, n)
+}
+fn c_plain(sign: Word, x, y: CValue) -> CValue {       // as C writes it, too
+  if sign == .plus { return CValue("{c_in(x, c_plus)} + {c_in(y, c_times)}", c_plus) }
+  if sign == .minus { return CValue("{c_in(x, c_plus)} - {c_in(y, c_times)}", c_plus) }
+  if sign == .times { return CValue("{c_in(x, c_times)} * {c_in(y, c_unary)}", c_times) }
+  if sign == .over_sign { return CValue("{c_in(x, c_times)} / {c_in(y, c_unary)}", c_times) }
+  return CValue("{c_in(x, c_times)} % {c_in(y, c_unary)}", c_times)
+}
+fn c_xor(x, y: CValue) -> CValue {  // C compilers take 2 ^ 8 and 10 ^ 8 for powers, and warn; but not 0x2 ^ 8
+  let left = x.text == "2" ? "0x2" : x.text == "10" ? "0xa" : x.text
+  return c_bits("^", c_bits_xor, CValue(left, x.level), y)
+}
+fn c_bits(sign: text, level: int, x, y: CValue) -> CValue {            // a & b & c, but (a & b) | c
+  let left = x.level == level ? x.text : c_in(x, c_unary)
+  return CValue("{left} {sign} {c_in(y, c_unary)}", level)
+}
+
+fn c_whole_worked_out(sign: Word, x, y: CValue, a, b, n: int) -> CValue {
+  if sign == .bits_and { return c_bits("&", c_bits_and, x, y) }
+  if sign == .bits_or { return c_bits("|", c_bits_or, x, y) }
+  if sign == .bits_xor { return c_xor(x, y) }
+  let p = c_bounds(a); let q = c_bounds(b)
+  if sign == .shift_left {        // C has no answer for what is negative or goes out of range
+    if q.low == q.high && q.low >= 0 && q.low < 31 && p.low >= 0 && p.high << q.low <= 2147483647 {
+      return CValue("{c_in(x, c_unary)} << {c_in(y, c_unary)}", c_shift)
+    }
+    return CValue("shl_({x.text}, {y.text})")
+  }
+  if sign == .shift_right {
+    if q.low >= 0 && q.high < 32 { return CValue("{c_in(x, c_unary)} >> {c_in(y, c_unary)}", c_shift) }
+    return CValue("shr_({x.text}, {y.text})")
+  }
+  if sign == .modulo { return c_divided(sign, x, y, p, q, n) }
+  let all = [p.low * q.low, p.low * q.high, p.high * q.low, p.high * q.high]
+  let low = sign == .plus ? p.low + q.low : sign == .minus ? p.low - q.high : min(all)
+  let high = sign == .plus ? p.high + q.high : sign == .minus ? p.high - q.low : max(all)
+  if low >= -2147483648 && high <= 2147483647 { return c_plain(sign, x, y) }  // it cannot wrap round
+  return CValue("{(sign == .plus ? "add_" : sign == .minus ? "sub_" : "mul_")}({x.text}, {y.text})")
+}
+fn c_divided(sign: Word, x, y: CValue, p, q: CBounds, n: int) -> CValue {  // div and %, rounded down
+  if p.low >= 0 && q.low > 0 { return c_plain(sign == .modulo ? .modulo : .over_sign, x, y) }
+  let what = sign == .modulo ? "mod_by_" : "div_by_"
+  if c_on_chip && q.low <= 0 && q.high >= 0 {
+    return CValue("{(sign == .modulo ? "mod_near_" : "div_near_")}({x.text}, {y.text}, {c_where(n)})")
+  }
+  if q.low > 0 || q.high < 0 { return CValue("{what}({x.text}, {y.text})") }
+  return CValue("{what}({x.text}, not_0_({y.text}, {c_where(n)}))")
+}
+fn c_long_worked_out(sign: Word, x, y: CValue, b, n: int) -> CValue {
+  if sign == .bits_and { return c_bits("&", c_bits_and, x, y) }
+  if sign == .bits_or { return c_bits("|", c_bits_or, x, y) }
+  if sign == .bits_xor { return c_xor(x, y) }
+  if sign == .modulo || sign == .div {
+    let what = sign == .modulo ? "mod_by_long_" : "div_by_long_"
+    if c_is_not_0(b) { return CValue("{what}({x.text}, {y.text})") }
+    return CValue("{what}({x.text}, not_0_long_({y.text}, {c_where(n)}))")
+  }
+  let what = sign == .plus ? "add" : sign == .minus ? "sub" : sign == .times ? "mul"
+    : sign == .shift_left ? "shl" : "shr"
+  return CValue("{what}_long_({x.text}, {y.text})")
+}
+fn c_is_not_0(n: int) -> bool = nodes[n].kind == .number && whole_from(words[nodes[n].word]) != 0
+
+fn c_vector_worked_out(sign: Word, t: int, x, y: CValue, a, b: int) -> CValue {
+  let name = c_type(t); let a_form = types[nodes[a].type].form; let b_form = types[nodes[b].type].form
+  if sign == .plus { return CValue("add_{name}_({x.text}, {y.text})") }
+  if sign == .minus { return CValue("sub_{name}_({x.text}, {y.text})") }
+  if sign == .over_sign { return CValue("over_{name}_({x.text}, {y.text})") }
+  if a_form == .colour && b_form == .colour { return CValue("times_V_({x.text}, {y.text})") }
+  if a_form == .vector || a_form == .colour { return CValue("mul_{name}_({x.text}, {y.text})") }
+  return CValue("mul_{name}_({y.text}, {x.text})")     // 2 * v
+}
+fn c_minus(n: int) -> CValue {
+  let a = nodes[n].a; let t = nodes[n].type; let form = types[t].form
+  if form in [.whole, .long] && nodes[a].kind == .number && nodes[a].sign == .no_word {
+    return c_whole(0 - whole_from(words[nodes[a].word]), form == .long)
+  }
+  if c_is_minus_number(n) { return c_place_of_number(n, false) }
+  let v = c_seen(a)
+  if form == .vector || form == .colour { return CValue("mul_{c_type(t)}_({v.text}, -1)") }
+  if form == .long { return CValue("sub_long_(0, {v.text})") }
+  if form == .whole && c_bounds(a).low == -2147483648 { return CValue("sub_(0, {v.text})") }
+  return CValue("-{(v.level < c_unary || v.text[0] == "-" ? "({v.text})" : v.text)}", c_unary)
+}
+
+// ---- lists ----
+fn c_join_lists(n: int) -> CValue {                    // a + b, always new
+  let a = nodes[n].a; let b = nodes[n].b; let name = c_type(nodes[n].type)
+  let is_new = c_is_new(b)
+  let row = c_row([a, b], [.kept, (is_new ? CHow.kept : .seen)])
+  let plus = is_new ? "plus_new" : "plus"
+  return CValue("{plus}_{name}_({row[0].text}, {row[1].text}, {c_where(n)})", own: true)
+}
+
+// ---- && || ----
+fn c_logic(n: int) -> CValue {
+  let is_both = nodes[n].sign == .both; let level = is_both ? c_both : c_either
+  let x = c_value(nodes[n].a); let mark = c_here
+  c_deep += 1
+  let y = c_value(nodes[n].b)
+  c_deep -= 1
+  if c_here == mark {             // && inside || gets its brackets, though C would not need them
+    let left = !is_both && x.level == c_both ? "({x.text})" : c_in(x, level)
+    let right = y.level <= c_both ? "({y.text})" : y.text
+    return CValue("{left} {(is_both ? "&&" : "||")} {right}", level)
+  }
+  let name = c_made_up_name("so")                      // the second one needs lines of its own
+  write_behind(mark, "bool {name} = {x.text};")
+  write_behind(c_next(mark), is_both ? "if ({name}) \{" : "if (!{name}) \{")
+  c_deep += 1
+  write_line("{name} = {y.text};")
+  write_close()
+  return CValue(name, twice: true)
+}
+
+// ---- comparisons ----
+fn c_compare(n: int) -> CValue {
+  let node = nodes[n]; let row = c_seen_row([node.a, node.b])
+  if node.sign == .same || node.sign == .other {
+    return c_equal_to(nodes[node.a].wanted, row[0], row[1], node.sign == .other)
+  }
+  let sign = node.sign == .below ? "<" : node.sign == .above ? ">" : node.sign == .at_most ? "<=" : ">="
+  return CValue("{c_in(row[0], c_shift)} {sign} {c_in(row[1], c_shift)}", c_less)
+}
+fn c_equal_to(t: int, x, y: CValue, is_other: bool) -> CValue {
+  let form = types[t].form
+  if form == .text || form == .vector || form == .colour {
+    let same = "same_{c_type(t)}_({x.text}, {y.text})"
+    return is_other ? CValue("!{same}", c_unary) : CValue(same)
+  }
+  return CValue("{c_in(x, c_shift)} {(is_other ? "!=" : "==")} {c_in(y, c_shift)}", c_equal)
+}
+
+// ---- x in list, range, table, traits ----
+fn c_among(n: int) -> CValue {
+  let a = nodes[n].a; let b = nodes[n].b; let form = types[nodes[b].type].form
+  if nodes[b].kind == .range { return c_in_range(a, nodes[b]) }
+  if nodes[b].kind == .list && form != .traits { return c_one_of(a, kids_of(b)) }
+  if c_on_chip && form in [.list, .fixed] { return c_stroke_has(a, b) }
+  let row = c_seen_row([a, b])
+  if form == .traits {
+    let trait = nodes[a].means == .member ? CValue(c_trait_names[nodes[a].which])
+      : CValue("4 << {c_in(row[0], c_unary)}", c_shift)
+    return CValue("({c_in(row[1], c_unary)} & {c_in(trait, c_unary)}) != 0", c_equal)
+  }
+  if form == .table {
+    return CValue("find_{c_type(nodes[b].type)}_({row[1].text}, {row[0].text}) >= 0", c_less)
+  }
+  let of = types[nodes[b].type].of; let name = c_type(of); let list = c_type(nodes[b].type)
+  let things = c_things_of(c_simple(row[1], nodes[b].wanted, "list"), b)
+  let same = types[of].form in [.text, .vector, .colour] ? "same_{name}_" : "same_plain_"
+  c_want_of_list("HAS_({name}, {list}, {same})")
+  return CValue("has_{list}_({things.first}, {things.count}, {row[0].text})")
+}
+fn c_in_range(a: int, range: Node) -> CValue {
+  let row = c_row([a, range.a, range.b], [.seen, c_surely(range.a), c_surely(range.b)])
+  let x = c_simple(row[0], nodes[a].wanted, "value").text
+  let least = c_never_below(a, range.a) ? "" : "{x} >= {c_in(row[1], c_shift)} && "
+  let below = range.sign == .up_to ? "<" : "<="
+  return CValue("{least}{x} {below} {c_in(row[2], c_shift)}", least == "" ? c_less : c_both)
+}
+fn c_surely(n: int) -> CHow = c_shows(n) ? .ready : .seen  // C may leave it out behind && and ||
+fn c_never_below(a, low: int) -> bool =
+  types[nodes[a].type].form in [.whole, .byte, .short] && types[nodes[low].type].form == .whole
+    && c_bounds(a).low >= c_bounds(low).high
+fn c_one_of(a: int, all: [int]) -> CValue {            // x in [a, b]: x == a || x == b
+  if all.count == 0 { return CValue("false", twice: true) }
+  let row = c_row([a] + all, [CHow.seen] + [c_surely(k) for k in all]); let t = nodes[a].wanted
+  let x = all.count == 1 ? row[0] : c_simple(row[0], t, "value")
+  let each = [c_equal_to(t, x, row[i], false) for i in 1..row.count]
+  return each.count == 1 ? each[0] : CValue(join(c_texts(each), " || "), c_either)
+}

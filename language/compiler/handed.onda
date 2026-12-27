@@ -1,0 +1,95 @@
+// handed.onda: functions that are handed over by their name. Whoever calls a parameter does not see what it
+// does, so every function that may stand behind it counts.
+use system
+
+struct Handed { decl, node: int }                 // a function, and where it was named
+var handed: [[Handed]] = []                       // by the number of the local: what may be behind it
+
+fn functions_in(e: int) -> [int] {                // in an argument: in decls, or -local if it was handed over
+  let d = nodes[e]
+  if d.kind == .choice { return functions_in(d.b) + functions_in(d.c) }
+  if d.kind == .moment { return functions_in(d.b) }
+  if d.kind != .name || form_of(d.type) != .function { return [] }
+  return [d.means == .local ? -d.decl : d.decl]
+}
+fn may_be_behind(f: int) -> [int] = f > 0 ? [f] : [h.decl for h in handed[-f]]  // f: as in called
+fn all_behind(calls: [int]) -> [int] {
+  var all: [int] = []
+  for f in calls { for d in may_be_behind(f) { if !(d in all) { all += [d] } } }
+  return all
+}
+
+fn find_handed() {                                // once all bodies are checked
+  var over: [int] = []; var grew = true
+  handed = [[] for l in locals]
+  for n in 1..nodes.count {
+    let d = nodes[n]
+    if d.kind == .call && hands_functions_over(n) { over += [n] }
+    if d.kind == .param && d.means == .local && d.b > 0 && form_of(d.type) == .function {
+      let more = hand_over(d.decl, d.b)
+    }
+  }
+  while grew {                                    // one that is handed on comes along with all that it may be
+    grew = false
+    for n in over { for to in who_is_called(n) { for e in kids_of(n) {
+      if hand_over(nodes[param(to, nodes[e].which)].decl, nodes[e].b) { grew = true }
+    } } }
+  }
+}
+fn hands_functions_over(n: int) -> bool {
+  for e in kids_of(n) { if functions_in(nodes[e].b).count > 0 { return true } }
+  return false
+}
+fn who_is_called(n: int) -> [int] {               // by the call n
+  let d = nodes[n].decl
+  if nodes[n].means == .local { return may_be_behind(-d) }
+  return nodes[n].means == .top && decls[d].kind == .function ? [d] : []
+}
+fn hand_over(l, e: int) -> bool {                 // the argument e to the local l; true if that is new
+  var grew = false
+  if form_of(locals[l].type) != .function { return false }
+  for f in functions_in(e) {
+    for h in f > 0 ? [Handed(f, e)] : handed[-f] {
+      if h.decl in [o.decl for o in handed[l]] { continue }
+      handed[l] += [h]
+      grew = true
+    }
+  }
+  return grew
+}
+fn behind_pass(d: int) -> [Handed] {              // what is handed over to the pass d
+  var all: [Handed] = []
+  for p in kids_of(node_of(d)) { if nodes[p].kind == .param { all += handed[nodes[p].decl] } }
+  return all
+}
+
+// ---- &xs[2..5], and the part that a point of a pass owns: such a list keeps its length ----
+struct LentPart { node, decl, param: int }        // the argument, the function, and its parameter
+var lent_parts: [LentPart] = []
+
+fn is_part_of_list(place: int) -> bool {
+  let d = nodes[place]
+  if d.kind == .place { return nodes[d.b].type == range_type }
+  return d.kind == .name && d.means == .local && nodes[locals[d.decl].node].kind == .part
+}
+fn check_lent_parts() {
+  for l in lent_parts {
+    if !replaces(l.decl, l.param, []) { continue }
+    let part = nodes[nodes[l.node].a]; let what = shown_place(nodes[l.node].a, "this")
+    let list = part.kind == .place ? shown_place(part.a, "a list") : "a list"
+    tell_node(l.node,
+      "{name_of(decls[l.decl].word)} makes {name_of(nodes[l.param].word)} longer or replaces it, \
+        and {what} is only a part of {list}: its places can be set one by one")
+  }
+}
+fn replaces(d, p: int, way: [int]) -> bool {      // does d, or whom it lends p to, set all of the list p?
+  if p in way { return false }
+  for x in deeds_of(d) {
+    if x.local != nodes[p].decl || !x.whole { continue }
+    if x.how == .changes
+          || x.how == .goes && nodes[x.which].mark == .var_ && replaces(x.into, x.which, way + [p]) {
+      return true
+    }
+  }
+  return false
+}

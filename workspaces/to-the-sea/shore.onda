@@ -1,0 +1,56 @@
+// shore.onda: small things of the sea and the cove: birds, a wreck's ribs, stones, a bucket of the wheel, tracks in the sand.
+
+// a place in the picture of the credits (heights from the left, from above) on the sand
+fn on_page(x, y: float) -> vec3 { let p = on_floor((x, y), page_y, page_eye); return (p.x, sand_at(p.x, p.z), p.z) }
+let page_stones: [vec4] = [(.262, .838, .19, 1), (1.512, .705, .15, 2), (1.552, .722, .10, 3), (.17, .70, .12, 4), (1.70, .93, .22, 5), (.330, .905, .06, 6), (1.30, .885, .05, 7)]
+thing on_the_sand() {
+  if t < 218.4 { return }
+  for q, i in page_stones { let p = on_page(q.x, q.y); lump(p + (0, .22 * q.z, 0), q.z, Skerry(id: 960 + i), squash: .62, rough: .25, seed: int(q.w), around: 14, down: 9) }
+  // a tuft of sea grass in the lower left corner; the wind has left it
+  let root = on_page(.13, .955); for i in 0..60 { let a = 360° * rnd(i, 1, 930); let r = .30 * sqrt(rnd(i, 2, 930)); let h = .40 + .55 * rnd(i, 3, 930); let still_ = .02 * sin(t * 1.3 + i) * smooth(296, 290, t)
+    blade(root + (r * cos(a), -.02, r * sin(a)), h, (.45 * h * cos(a) + still_ + .05, 0, .45 * h * sin(a) - .06), .017, Grove(id: 4096 + i)) }
+  // a strand of weed across a letter, some shells beside the words: each wave leaves its own
+  if t > 277.6 { let first = one_shown; let a = first ? (.602, .757) : (1.318, .752); let ps = [on_page(a.x + .012 * i + .004 * sin(1.7 * i), a.y + .010 * i - .0011 * i * i + .003 * cos(2.3 * i)) + (0, .03, 0) for i in 0..=7]
+    for i in 1..=7 { rod(ps[i - 1], ps[i], .028 - .0025 * i, Grove(id: 4200 + i)); if i % 2 == 0 { rod(ps[i], mix(ps[i], on_page(a.x + .012 * i + .008, a.y - .010), .8) + (0, .02, 0), .016, Grove(id: 4210 + i)) } }
+    for i in 0..9 { let q = (.34 + 1.10 * rnd(i, first ? 1 : 2, 948), .735 + .15 * rnd(i, first ? 3 : 4, 948)); lump(on_page(q.x, q.y) + (0, .02, 0), .035 + .03 * rnd(i, 5, 948), Down_(id: 60 + i), squash: .5, around: 8, down: 5) } }
+  // the wheel's bucket: this is where the river brings its things
+  let b = on_page(1.675, .665); place (b + (0, .14, 0), turn: 35°) { place (turn: 24°, axis: (0, 0, 1)) { slab((0, 0, 0), (.62, 0, 0), (0, .02, 0), (0, 0, .24), Post_(id: 440)); slab((0, .17, -.23), (.62, 0, 0), (0, .17, -.05), (0, 0, .02), Post_(id: 441)); slab((0, .17, .23), (.62, 0, 0), (0, .17, .05), (0, 0, .02), Post_(id: 442)); for s in [-1, 1] { slab((.61 * s, .15, 0), (.02, 0, 0), (0, .16, 0), (0, 0, .25), Post_(id: 443 + s)) } } }
+  // ribs of a wreck, half in the sand
+  for i in 0..8 { for s in [-1, 1] { let tall = (1.0 + .9 * sin(180° * (i + .6) / 8.4)) * (rnd(2 * i, s + 1, 931) > .22 ? 1 : .45); var last = (0.0, 0.0, 0.0)
+      for k in 0..=5 { let u = k / 5.0; let o = s * (.35 + 1.25 * sin(80° * u) * (.55 + .45 * sin(180° * (i + .8) / 8.6))); let c = (341.5 + .60 * (i - 3.5) + .36 * o, 0, 4404 + .36 * -1.6 * (i - 3.5) + .93 * o); let p = (c.x, sand_at(c.x, c.z) - .25 + tall * u * (.6 + .4 * u), c.z); if k > 0 { rod(last, p, .085 - .035 * u, Tarred(id: 160 + i)) } last = p } } }
+  // sandpipers: they follow the water down and run before it
+  for i in 0..5 { let s = keys(t, [(268, 13.5), (277.5, 13.5), (283.5, 3.2), (285.4, 3.0), (287.2, 6.5), (306, 6.5)]) + .9 * rnd(i, 1, 932) + .25 * sin(t * 1.1 + 2 * i) * smooth(296, 293, t); let c = 7 + 1.15 * i + .5 * rnd(i, 2, 932)
+    let x = 337 + .30 * s + .954 * c; let z = 4372 - .954 * s + .30 * c; let y = sand_at(x, z) + .11; let peck = max(sin(t * 5.1 + 3 * i), 0) * .05 * smooth(296, 293, t)
+    lump((x, y, z), .075, Seal(id: 100 + i), squash: .8, around: 8, down: 6); lump((x - .02, y + .06 - peck, z + .08), .034, Seal(id: 100 + i), around: 7, down: 5); for q in [-1, 1] { line((x + .02 * q, y - .03, z), (x + .02 * q, y - .11, z + .02 * q * sin(t * 14 + i)), .010, fir.shade, Pen(min: .5)) } }
+}
+fn near_bit(p, a, b: vec2) -> vec2 { let d = b - a; let u = clamp(dot(p - a, d) / max(dot(d, d), .001), 0, 1); let e = p - a - d * u; return (len(e), u * len(d)) }
+let drag_way: [vec2] = [(336.3, 4377.6), (337.1, 4374.9), (338.0, 4372.6), (338.8, 4370.9)]          // the limb's butt was dragged here
+// what was drawn into the sand: 0 nothing, 1 a groove, 2 its bank, 3 the pool under the leaf
+fn track_at(x, z: float) -> int {
+  if t < 275.6 { return 0 }
+  if abs(x - leaf_end.x) < 1.2 && abs(z - leaf_end.z) < 1.5 { let deep = pool_at(x, z); if deep > 0 { return 3 } if deep > -.035 { return 2 } }
+  if x < 339.4 && z < 4388 && z > 4370.8 && up_beach(x, z) > front_2 + 1 { var best = (9.0, 0.0); for i in 0..3 { let q = near_bit((x, z), drag_way[i], drag_way[i + 1]); if q.x < best.x { best = q } } let d = best.x + .05 * (noise(x / .3, z / .3, 933) - .5); return d < .07 ? 1 : d < .13 ? 2 : 0 }
+  if x > 341 && z < 4364 { let q = near_bit((x, z), (341.8, 4361.6), (347.5, 4356.4)); let w = q.x + .25 * sin(q.y * .9); if abs(abs(w) - .11) < .035 && (q.y / .17) % 1 < .45 { return 1 } }          // a crab was here
+  return 0
+}
+
+// ---- in the air and on the ledges
+thing sea_birds() {
+  if t > 239 && t < 256 { flock((-60, 24, 4105), 60, 9, 24, 14, 0, 1.0, 2.6, .35, 41); flock((92, 9, 4168), 26, 5, 11, 6, 0, .9, 2.8, .3, 42) }          // terns over the bar
+  if t > 251 && t < 262 { for i in 0..3 { let a = t - 254 - .22 * i; let x = 6 + 10 * a + 3.4 * i; let z = 4222 + 11.6 * a - 2 * i; bird((x, sea_at(x, z) + 1.1 + .5 * sin(a * 1.7 + i), z), (.65, .05 * cos(a * 1.7 + i), .75), beat_of(700 + i, 3.2, .75), 1.2, 1, .5 * sin(a * 1.1 + i)) } }          // shearwaters: along the hollow of the wave
+  if t > 249 && t < 272 { flock((201, 33, 4412), 25, 7, 13, 6, 0, 1.8, 1.9, .55, 43)
+    for s, i in stacks { for k in 0..34 { let row = k % 4; let a = 150° + 9.5° * k + 5° * rnd(i, k, 934); let y = s.high * [.99, .78, .62, .90][row] + .6 * rnd(i, k, 935); let q = stack_at(s, a, y); let p = (q.x, y + .15, q.z); if rnd(i, k, 936) < .25 || !seen(p, 1) { continue }
+        lump(p, .34, Down_(id: k), squash: 1.35, around: 7, down: 5); lump(p + (.12, .52, -.06), .15, Down_(id: k), around: 6, down: 4) } } }
+}
+material Down_ 136 { haze = .999; ink = foam; traits = [.lifts, .soft]; nib = 4; paint = night_light() > .1 ? foam.lit : foam.half }
+
+// water that runs off the ledges for some seconds after a wave has struck: white threads, their heads fall, then their ends
+let struck_ages: [float] = [hit_at((s.p.x, s.p.z)) for s in struck]
+fn run_off(c: colour, p, n: vec3) -> colour {
+  if p.y < .5 || p.y > 24 || p.z < 4340 || p.z > 4500 || t > 272 { return c }
+  for k in 0..4 { let q = k < 2 ? stacks[k].p : k == 2 ? (279.0, 4465.0) : (280.0, 4487.0); let d = hypot(p.x - q.x, p.z - q.y); if d > (k < 2 ? 15 : 9) || k > 1 && (p.y > 11 || d < 3.4) { continue }
+    let age = struck_ages[k] - .9; if age < 0 || age > 5.5 { continue }
+    let a = atan2(p.x - q.x, p.z - q.y); let which = noise(a * (k < 2 ? 15 : 58) + 90 + .16 * noise(p.y / 2.6, k + 20, 984), .10 * p.y + 10, 936 + k) + .10 * spot.luck; let tall = 17 * (.45 + .55 * noise(a * 6 + 30, 2, 940 + k))
+    if which > (k < 2 ? .60 : .77) && p.y < tall - 1.2 * age && p.y > tall - 6.5 * age && p.y > 3.4 * age - 9 { return which > (k < 2 ? .70 : .86) ? foam.half : mix(foam.half, c, .5) } }
+  return c
+}

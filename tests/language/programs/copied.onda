@@ -1,0 +1,177 @@
+// copied.onda: the other half of looks.onda. Here a look would show another value than the one that was
+// meant, or memory that is gone, so a copy has to be made.
+use system
+struct Bird { name: text; eggs: [int] = [] }
+var kept: [[int]] = []
+var flock: [Bird] = []
+fn begin() { kept = [[1, 2], [3], [4, 5, 6]]; flock = [Bird("wren{""}", [1, 2]), Bird("owl{""}")] }
+fn shown(xs: [int]) -> text = join(["{x}" for x in xs], " ")
+fn row(k: int) -> [int] = [k, k + 1]
+fn empty_it() { kept = [] }
+fn grown(k: int) -> int { kept[0] += [k]; return k }
+fn add_to(var xs: [int], x: int) { xs += [x] }
+
+// ---- a let that shows a place, and the place changes while the let is needed ----
+// = 1 2 | 9
+export fn set_anew() { begin(); let r = kept[0]; kept[0] = [9]; print("{shown(r)} | {shown(kept[0])}") }
+// = 1 2 | 8 2
+export fn one_of_it_set() { begin(); let r = kept[0]; kept[0][0] = 8; print("{shown(r)} | {shown(kept[0])}") }
+// = 1 2 | 1 2 7
+export fn made_longer() { begin(); let r = kept[0]; kept[0] += [7]; print("{shown(r)} | {shown(kept[0])}") }
+// = 1 2 | 1 2 7
+export fn lent_and_made_longer() {
+  begin(); let r = kept[0]
+  add_to(&kept[0], 7)
+  print("{shown(r)} | {shown(kept[0])}")
+}
+// = 4 5 6 | 0
+export fn emptied_by_a_function() { begin(); let r = kept[2]; empty_it(); print("{shown(r)} | {kept.count}") }
+// = wren 1 2 | jay
+export fn what_it_lies_in_is_set() {
+  begin(); let b = flock[0]; let eggs = b.eggs; let name = b.name
+  flock[0] = Bird("jay{""}")
+  print("{name} {shown(eggs)} | {flock[0].name}")
+}
+// = 1 2 | 1 2 1 2 | 1 2 1 2 1 2 1 2 | 2
+export fn needed_for_the_new_value() {
+  begin(); let r = kept[0]; let long = kept[0]
+  kept[0] = r + r
+  let twice = kept[0]
+  kept[0] = kept[0] + twice
+  print("{shown(r)} | {shown(twice)} | {shown(kept[0])} | {long.count}")
+}
+// = 1 2 5
+export fn needed_for_a_value_that_changes_it_on_the_way() {
+  begin(); let r = kept[0]
+  kept[0] = with_end(r, set_first())
+  print(shown(kept[0]))
+}
+fn set_first() -> int { kept[0] = [9, 9, 9]; return 5 }
+fn with_end(all: [int], x: int) -> [int] = all + [x]
+// = 3 | 3 | wren
+export fn needed_after_an_index_that_changes_it() {
+  begin(); var sums = [0, 0]; var names = ["", ""]
+  let r = kept[0]; sums[place_and_empty(1)] = sum(r)
+  begin(); let q = kept.count == 3 ? kept[0] : row(4); sums[place_and_empty(0)] = sum(q)
+  begin(); let name = flock[0].name; names[place_and_empty(1)] = "{name}"
+  print("{sums[1]} | {sums[0]} | {names[1]}")
+}
+fn place_and_empty(k: int) -> int { empty_it(); flock = [Bird("a far longer name than {k}")]; return k }
+struct Nest { rows, more: [[int]] }
+// = 1 2 5 | 7 7
+export fn needed_after_an_index_that_it_is_lent_to() {
+  begin(); var nest = Nest([[0], [0]], kept); let r = nest.more[0]
+  nest.rows[place_in(&nest.more)] = with_end(r, 5)
+  print("{shown(nest.rows[1])} | {shown(nest.more[0])}")
+}
+fn place_in(var rows: [[int]]) -> int { rows = [[7, 7]]; return 1 }
+// = 1 2 | 1 2
+export fn needed_again_in_the_next_round() {
+  begin(); let r = kept[0]; var all: [text] = []
+  for k in 0..2 { all += [shown(r)]; kept[0] = [k] }
+  print(join(all, " | "))
+}
+// = 3 | 3 9
+export fn a_var_of_the_function() {
+  var mine = [row(1), [3]]; let r = mine[1]
+  mine[1] += [9]
+  print("{shown(r)} | {shown(mine[1])}")
+}
+fn seen_by(all: [int], k: int) -> text = "{shown(all)}, {k}"
+// = 1 2, 5 | 1 2 5
+export fn changed_in_the_same_line() {
+  begin(); let c = seen_by([x for x in kept[0]], grown(5))
+  print("{c} | {shown(kept[0])}")
+}
+fn first_row() -> [int] { let r = kept[0]; return r }
+// = 1 2 | 9
+export fn given_back() { begin(); let r = first_row(); kept[0] = [9]; print("{shown(r)} | {shown(kept[0])}") }
+
+// ---- a choice with a new side, and somebody keeps its value, or what it shows changes ----
+// = 1 2 | 1 2 7
+export fn a_let_of_a_choice() {
+  begin(); let r = kept.count > 2 ? kept[0] : row(4)
+  kept[0] += [7]
+  print("{shown(r)} | {shown(kept[0])}")
+}
+// = 1 2 9 | 1 2
+export fn put_somewhere_else() {
+  begin(); kept[1] = kept.count > 2 ? kept[0] : row(4)
+  kept[1] += [9]
+  print("{shown(kept[1])} | {shown(kept[0])}")
+}
+// = 1 2 | 4 5
+export fn of_two_calls() {
+  begin()
+  let all = [k == 0 ? kept[0] : row(4) for k in 0..2]
+  empty_it()
+  print("{shown(all[0])} | {shown(all[1])}")
+}
+// = wren, wrens
+export fn a_text_of_a_choice() {
+  begin(); let name = flock.count == 2 ? flock[0].name : "none{kept.count}"
+  flock[0].name += "s"
+  print("{name}, {flock[0].name}")
+}
+fn chosen(yes: bool) -> [int] { let new_ = row(6); return yes ? kept[0] : new_ }
+// = 1 2 | 6 7
+export fn a_choice_given_back() {
+  begin(); let a = chosen(true); let b = chosen(false)
+  empty_it()
+  print("{shown(a)} | {shown(b)}")
+}
+
+// ---- a loop over such a choice, and its body changes the side that was there ----
+// = 1 2 | 4 5 | 0
+export fn in_its_body() {
+  begin(); var out: [text] = []
+  for yes in [true, false] {
+    var line: [int] = []; var mine = [1, 2]
+    for x in yes ? mine : row(4) { mine = []; line += [x] }
+    out += [shown(line)]
+    if !yes { out += ["{mine.count}"] }
+  }
+  print(join(out, " | "))
+}
+// = wren owl | jay
+export fn by_a_function() {
+  begin(); var out = ""
+  for b in flock.count == 2 ? flock : [Bird("jay{""}")] { other_birds(); out += "{b.name} " }
+  out += "|"
+  for b in flock.count == 2 ? flock : [Bird("jay{""}")] { other_birds(); out += " {b.name}" }
+  print(out)
+}
+fn other_birds() { flock = [Bird("one{""}"), Bird("two{""}"), Bird("three{""}")] }
+// = 4 5 6 | 7 8
+export fn in_what_it_gives() {
+  begin()
+  let a = [x + emptied() for x in kept.count == 3 ? kept[2] : row(7)]
+  let b = [x + emptied() for x in kept.count == 3 ? kept[2] : row(7)]
+  print("{shown(a)} | {shown(b)}")
+}
+fn emptied() -> int { empty_it(); return 0 }
+// = 1:1 2 2:3 | 5:5 6
+export fn over_a_table() {
+  var out = ""; var mine: [int: [int]] = [:]; mine[1] = [1, 2]; mine[2] = [3]
+  for all, k in mine.count == 2 ? mine : table_of(5) { mine = [:]; out += "{k}:{shown(all)} " }
+  out += "|"
+  for all, k in mine.count == 2 ? mine : table_of(5) { mine = [:]; out += " {k}:{shown(all)}" }
+  print(out)
+}
+fn table_of(k: int) -> [int: [int]] { var all: [int: [int]] = [:]; all[k] = row(k); return all }
+
+// ---- a name where its value is kept ----
+// = 2 3 | 2 3 9
+export fn put_into_a_list() {
+  let a = row(2); var all: [[int]] = []
+  all += [a]; all[0] += [9]
+  print("{shown(a)} | {shown(all[0])}")
+}
+// = owl owls
+export fn put_into_a_struct() {
+  let s = "owl{""}"; var b = Bird(s)
+  b.name += "s"
+  print("{s} {b.name}")
+}
+// = 2 3 | 2 3 8
+export fn put_into_a_var() { let a = row(2); var b = a; b += [8]; print("{shown(a)} | {shown(b)}") }

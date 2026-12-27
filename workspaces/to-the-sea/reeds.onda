@@ -1,0 +1,169 @@
+// reeds.onda: 3:42 to 3:56, z 2690 to 3390: the wide river after the town. Beds of reed in the water and on both banks, sloughs with the sky
+// in them, mud, what the reed cutters and the fishers left, what lives there.
+
+fn way_x(z: float) -> float = keys(z, [(2600, -81), (2654, -88), (2780, -124), (2985, -172), (3200, -176), (3440, -150)])          // under our own way
+struct Bed { p: vec2; long, wide, turn: float; seed: int }
+let beds: [Bed] = {
+  var all: [Bed] = []
+  for i in later..52 { let side = i & 1 == 0 ? -1 : 1; let z = 2704 + 13.1 * i + 9 * rnd(i, 1, 731); let half = water_wide(z); let free = 12 + .030 * (z - 2700)
+    let off = free + pow(rnd(i, 2, 731), 1.5) * max(half - 20 - free, 4); let x = way_x(z) + side * (off + 9)
+    if abs(x - river_x(z)) > half - 5 { continue }
+    all += [Bed((x, z), 15 + 30 * rnd(i, 3, 731), 3.2 + 6.5 * rnd(i, 4, 731), 24° * (rnd(i, 5, 731) - .5) - 4°, i)] }
+  return all + [Bed((-86, 3352), 62, 30, 4°, 60), Bed((-262, 3246), 46, 20, -8°, 61)]
+}
+fn water_wide(z: float) -> float = mix(flood_half, clamp(z + 15, 0, 4079.9)) + .5
+let reed_water = [river_y(2680.0 + 10 * i) + river_more(2680.0 + 10 * i).z for i in later..=72]          // the flood stands there from the storm on
+fn wet_at(z: float) -> float = mix(reed_water, clamp((z - 2680) / 10, 0, 71.9))
+
+// what light falls on them: against the last glow; later the moon from the left
+fn reed_light() -> colour {
+  let h = spot.local.y; let x = spot.local.x; let stalk = noise(x * 7 + 400, h * .7 + 9, 733); let clump = noise(x / 3.2 + 60, spot.p.z / 9, 734); let night_ = nightfall
+  let l = h * .95 - .24 + .95 * (stalk - .5) + .75 * (clump - .5) + .16 * spot.luck
+  let i = l > .88 ? 0 : l > .64 ? 1 : l > .40 ? 2 : l > .18 ? 3 : 4
+  let warm = [rgb(1, .66, .46), rgb(.80, .42, .38), rgb(.54, .27, .37), rgb(.33, .17, .35), rgb(.19, .10, .28)][i]; let cold = [rgb(.88, .74, .86), rgb(.62, .50, .72), rgb(.41, .33, .58), rgb(.27, .22, .46), rgb(.17, .145, .35)][i]
+  return mix(warm, cold, night_)
+}
+material Reeds 245 { haze = .999; ink = crop; traits = [.local, .lifts, .noedge, .nocrease]; gap = 0; nib = 4; length = 11; along = (0, 1, 0); across = (1, 0, 0); paint = reed_light() }
+// one row: a fringe of blades from a to b, as high as tall, lower at its ends
+thing fringe(a, b: vec3, tall: float, seed: int) {
+  let far = len(b - a); let many = max(int(far / .52), 3); var ps: [vec3] = []; var ms: [vec3] = []
+  for r in 0..2 { for i in 0..=2 * many { let k = i / (2.0 * many); let c = mix(a, b, k); let u = far * k + 7 * seed
+      let high = tall * (.50 + .52 * noise(u / 5.5, seed + .5, 735)) * (i & 1 == 0 ? .90 + .10 * rnd(i, seed, 739) : 1.0 + .26 * pow(rnd(i, seed, 736), 2)) * smooth(-.08, .12, k) * smooth(1.08, .88, k)
+      let lean = r * high * (.10 + .10 * (noise(u / 6, seed, 737) - .5)); ps += [c + (lean + (r == 0 ? 0 : .5 * (rnd(i, seed, 738) - .5)), r * high - .25 * (1 - r), -.6 * lean)]; ms += [(u, r, 0)] } }
+  mesh(2 * many, ps, Reeds(id: seed & 1023), ms)
+}
+// mud: the foot of each bed, a hand above the water, with veins that run to it
+fn mud_colour() -> colour {
+  let q = spot.local; let p = spot.p; let vein = abs(noise(p.x / 3.4 + .9 * noise(p.x / 1.2, p.z / 1.4, 742), p.z / 5.2, 741) - .5); let k = noise(p.x / .8, p.z / 1.6, 743) + .3 * spot.luck
+  if q.z > .93 + .10 * spot.luck { return mix(sky_in(p), foam.lit, .30) }          // the wet rim
+  if vein < .030 { return sky_in(p) }
+  return vein < .075 ? mix(earth.shade, fir.shade, .4) : k > .62 ? mix(earth.half, sky[4], .42) : k > .34 ? mix(earth.half, wood.half, .45) : mix(earth.shade, wood.shade, .5)
+}
+material Mud 246 { haze = .999; ink = earth; traits = [.local, .lifts, .noedge, .nocrease]; gap = 0; nib = 6; length = 8; along = (.2, 0, 1); across = (1, 0, -.2); paint = mud_colour() }
+thing bed_still(b: Bed) {
+  let y = wet_at(b.p.y); var ps: [vec3] = []; var ms: [vec3] = []; let c = cos(b.turn); let s = sin(b.turn)
+  for r in 0..=3 { for i in 0..=28 { let a = 360° * (i % 28) / 28; let u = [0.0, .55, .96, 1.22][r]; let torn = r < 2 ? 1 : 1 + .30 * (noise(2.4 * cos(a) + b.seed, 2.4 * sin(a) + 9, 744) - .5) + .12 * (rnd(i % 28, b.seed, 745) - .5); let q = (u * torn * (b.wide + 1.4) * sin(a), u * torn * (b.long + 2) * cos(a))
+      let x = b.p.x + q.x * c + q.y * s; let z = b.p.y - q.x * s + q.y * c; ps += [(x, wet_at(z) + [.42, .36, .20, -.30][r], z)]; ms += [(x, z, [.0, .5, .84, 1.1][r])] } }
+  mesh(28, ps, Mud(id: b.seed), ms)
+  let rows = int(b.long / 1.9)
+  for r in 0..=rows { let v = 2.0 * r / rows - 1; let half = sqrt(max(1 - v * v, .02)) * (.82 + .3 * (rnd(r, b.seed, 746) - .5)); let gap_ = b.wide > 14 && rnd(r, b.seed, 747) < .1; if gap_ { continue }
+    let m = (b.p.x + .94 * v * b.long * s + 1.0 * (rnd(r, b.seed, 748) - .5), b.p.y + .94 * v * b.long * c); let e = (half * b.wide * c, -half * b.wide * s); let tall = 2.3 + .9 * noise(m.x / 13, m.y / 13, 749) + (b.wide > 14 ? .5 : 0)
+    fringe((m.x - e.x, wet_at(m.y) + .2, m.y - e.y), (m.x + e.x, wet_at(m.y) + .2, m.y + e.y), tall, b.seed * 64 + r) }
+}
+// the banks: a belt of reed in clumps and lanes; sloughs go through it into the land
+struct Slough { z: float; side: int; bend: float; seed: int }
+let sloughs: [Slough] = [Slough(2712 + 41.0 * i + 13 * rnd(i, 1, 751), i & 1 == 0 ? 1 : -1, (rnd(i, 2, 751) - .4) * 70, i) for i in later..17]
+fn slough_way(s: Slough, d: float) -> float = s.z + s.bend * pow(d / 150, 1.4) * 1.0 + 7 * sin(d / 17 + s.seed) * smooth(0, 30, d)          // its z, d metres from the river
+fn slough_off(x, z: float) -> float { var best = 99.0; let side = x > river_x(z) ? 1 : -1; let d = abs(x - river_x(z)) - water_wide(z); for s in sloughs { if s.side == side && abs(s.z - z) < 95 { best = min(best, abs(z - slough_way(s, max(d, 0)))) } } return best }
+fn slough_colour() -> colour {
+  let q = spot.local; let p = spot.p; let e = abs(q.x) + .16 * (noise(p.x / 3, p.z / 3, 752) - .5) + .05 * spot.luck
+  if e > .64 { let vein = abs(noise(p.x / 5, p.z / 2.6, 753) - .5); return e < .70 ? mix(sky_in(p), foam.lit, .25) : vein < .05 ? sky_in(p) : noise(p.x / 1.2, p.z / .8, 754) + .3 * spot.luck > .5 ? mix(earth.half, sky[4], .35) : mix(earth.shade, wood.half, .4) }
+  let still_ = noise(p.x / 9, p.z / 2.4, 755) + .2 * spot.luck; return still_ > .72 ? mix(mirrored(p, .02), foam.lit, .22) : still_ < .28 ? mix(mirrored(p, .05), water.shade, .30) : mirrored(p, .02)
+}
+material Slough_ 247 { haze = .999; ink = water; traits = [.local, .lifts, .noedge, .nocrease]; gap = 0; nib = 6; paint = slough_colour() }
+thing sloughs_still() {
+  for s in sloughs { var ps: [vec3] = []; var ms: [vec3] = []
+    for i in 0..=30 { let d = -5 + 6.2 * i; let z = slough_way(s, max(d, 0)); let x = river_x(z) + s.side * (water_wide(z) + d); let half = mix(8.5, 2.4, smooth(-5, 150, d)) + 1.6 * noise(d / 13, s.seed, 756)
+      for k in 0..=4 { let e = k / 2.0 - 1; let zz = z + e * half; ps += [(x, max(max(height(x, zz), height(x, zz + 3)), height(x, zz - 3)) + .10 - .03 * abs(e) + (d < 0 ? .1 : 0), zz)]; ms += [(e, d, 0)] } }
+    mesh(4, ps, Slough_(id: s.seed), ms) }
+}
+thing belt_still() {
+  for side in [-1, 1] { for r in 0..104 { let z = 2700 + 6.7 * r + 3 * rnd(r, side + 1, 757); let edge = river_x(z) + side * (water_wide(z) - 3)
+    for n in 0..6 { let a = -1.0 + 12.5 * n + 5 * rnd(r, n + 10 * side + 10, 758); let long = 7 + 7 * rnd(r, n + 10 * side + 10, 759); let x0 = edge + side * a; let x1 = edge + side * (a + long); let m = (x0 + x1) / 2
+      if noise(m / 26 + 90, z / 34, 760) < .34 + .035 * n || slough_off(m, z) < 6.5 || slough_off(x0, z) < 4 || slough_off(x1, z) < 4 { continue }
+      fringe((min(x0, x1), max(height(x0, z), wet_at(z)) - .1, z), (max(x0, x1), max(height(x1, z), wet_at(z)) - .1, z), 2.0 + 1.1 * noise(m / 17, z / 17, 761), 4096 + 8 * r + n + 1024 * (side + 1)) } } }
+}
+// ---- what people left there
+thing pole(p: vec3, high, thick: float, lean: float, id: int) { tube([p - (0, 1, 0), p + (lean, high, .3 * lean)], [thick, .8 * thick], 5, a_bole(2, 3600 + id)) }
+thing punt(p: vec3, yaw: float, id: int) {        // flat, 6 m, ends that rise
+  place (p, turn: yaw) { for i in 0..6 { let z = -2.5 + i; let up = .06 * (z * z) * .5; for s in [-1, 1] { box((.62 * s, .20 + up, z), (.05, .20, .54), Board(grain: .y, id: id + i)) } box((0, .04 + up, z), (.60, .04, .54), Board(grain: .y, id: id + 10 + i)) } box((0, .34, -.6), (.60, .03, .16), Board(grain: .x, id: id + 20)); box((0, .34, 1.3), (.60, .03, .16), Board(grain: .x, id: id + 21))
+    tube([(.3, .5, -2.6), (.35, .5, 2.4)], [.03, .03], 4, a_bole(2, 3701)) }
+}
+thing hide_on_stilts(p: vec3, yaw: float) {        // the watcher's hut: legs, a floor, boards with a slit, a roof of reed, a ladder, a landing stage
+  place (p, turn: yaw) {
+    for a in [-1, 1] { for b in [-1, 1] { box((1.5 * a, 1.2, 1.3 * b), (.10, 2.4, .10), Beam_(id: 1800 + a + 2 * b)) } } box((0, 3.55, 0), (1.9, .08, 1.7), Board(grain: .x, id: 1810))
+    for a in [-1, 1] { box((1.65 * a, 4.6, 0), (.06, 1.05, 1.45), Board(grain: .y, id: 1812 + a)); box((0, 4.05, 1.45 * a), (1.65, .50, .06), Board(grain: .x, id: 1816 + a)); box((0, 5.35, 1.45 * a), (1.65, .30, .06), Board(grain: .x, id: 1820 + a)) }
+    box((0, 4.8, 0), (1.5, .24, 1.3), Lamp(222.5)); gable((0, 5.65, 0), 2.1, 1.9, 1.15, 0, 1830)
+    for a in [-1, 1] { tube([(-2.6, .2, .35 * a), (-1.9, 3.5, .25 * a)], [.045, .045], 4, a_bole(2, 3702)) } for i in 0..8 { let k = i / 8.0; tube([(-2.6 + .7 * k, .3 + 3.2 * k, -.32), (-2.6 + .7 * k, .3 + 3.2 * k, .32)], [.035, .035], 4, a_bole(2, 3703)) }
+    box((-4.4, .32, 0), (2.0, .06, .65), Board(grain: .x, id: 1840)); for a in [-6.0, -3.2] { for b in [-1, 1] { box((a, -.4, .6 * b), (.08, 1.1, .08), Beam_(id: 1850 + b)) } } }
+}
+// a fyke: a line of stakes with a net on it, then hoops that get narrower
+thing fyke(p: vec3, yaw: float, id: int) {
+  place (p, turn: yaw) { for i in 0..9 { let x = -14 + 1.9 * i; box((x, .15, 0), (.06, 1.15 + .3 * rnd(i, id, 765), .06), Beam_(id: 1900 + i)) }
+    for h in [.25, .55, .85] { line((-14, h, 0), (1.2, h, 0), .025, wood.half, Pen(min: .6)) } for i in 0..14 { line((-14 + 1.08 * i, .1, 0), (-13.4 + 1.08 * i, .9, 0), .018, wood.half, Pen(min: .5)) }
+    for i in 0..5 { let r = 1.0 - .16 * i; for k in 0..8 { let a = 180° * k / 8; let b = 180° * (k + 1) / 8; line((1.4 + 1.25 * i, r * sin(a) - .05, r * cos(a)), (1.4 + 1.25 * i, r * sin(b) - .05, r * cos(b)), .06, wood.shade, Pen(min: .8)) } } box((7.6, .4, 0), (.07, 1.4, .07), Beam_(id: 1912)) }
+}
+let hide_at = { let z = 3010.0; return (river_x(z) + water_wide(z) - 9, 0.0, z) }
+thing reeds_still() {
+  for b in beds { bed_still(b) } sloughs_still(); belt_still()
+  hide_on_stilts((hide_at.x, wet_at(hide_at.z), hide_at.z), 200°)
+  for q, i in [(16.0, 2768.0, 14.0), (-20, 2872, -30), (22, 2948, 60)] { let x = way_x(q.y) + q.x; punt((x, wet_at(q.y) + .02, q.y), q.z * 1°, 1700 + 30 * i); pole((x + .95, wet_at(q.y), q.y + 2.2), 2.6, .06, .15, i) }
+  // stakes, some with a cormorant that dries its wings
+  for i in 0..46 { let z = 2716 + 14.2 * i; let side = rnd(i, 1, 766) < .5 ? -1 : 1; let x = way_x(z) + side * (13 + 30 * rnd(i, 2, 766)); let h = 1.0 + 1.5 * rnd(i, 3, 766); pole((x, wet_at(z), z), h, .09, .35 * (rnd(i, 4, 766) - .5), 20 + i) }
+}
+fn reed_rush(p: vec3) -> float {                  // how the birds shake them when they come down
+  let d = hypot(p.x - roost.x, p.z - roost.y); return smooth(75, 15, d) * smooth(230.6, 232.4, t) * smooth(241, 236, t)
+}
+thing reed_stalks() {                              // single ones near us: stalk, leaf, plume. They bend with the air
+  let night_ = nightfall
+  for b in beds { let near_ = b.p.y - b.long - 4 - cam.o.z; if b.p.y + b.long < cam.o.z - 3 || near_ > (b.seed == 60 ? 480 : 300) || !seen((b.p.x, wet_at(b.p.y), b.p.y), b.long + 6) { continue }
+    let many = int(min(1.5 * b.wide * b.long, 900)); let c = cos(b.turn); let s = sin(b.turn)
+    for i in 0..many { let id = i + 1000 * b.seed; let u = sqrt(rnd(id, 1, 771)) * 1.04; let a = 360° * rnd(id, 2, 771); let q = (u * b.wide * cos(a), u * b.long * sin(a))
+      let p = (b.p.x + q.x * c + q.y * s, 0.0, b.p.y - q.x * s + q.y * c); let ahead_ = p.z - cam.o.z; if ahead_ < 1 || !seen((p.x, wet_at(p.z) + 2, p.z), 3) { continue }
+      let far = hypot(p.x - cam.o.x, ahead_); let reach = mix(95 + 205 * rnd(id, 9, 771), 620, b.seed == 60 ? smooth(227.5, 230.5, t) : 0); let there = smooth(reach, .75 * reach, far); if there < .04 { continue }          // the farther, the fewer
+      let rush = reed_rush(p); let h = 2.7 + 1.5 * rnd(id, 3, 771) + (b.wide > 14 ? .5 : 0); let broken = rnd(id, 4, 771) < .06
+      let air = .10 + .05 * sin(.9 * t - p.x / 9 - p.z / 13) + .03 * sin(2.3 * t + i) + .55 * rush * sin(8 * t - hypot(p.x - roost.x, p.z - roost.y) / 2.6 + .5 * rnd(id, 4, 771)); let lean = (h * (air * .9 + .12 * (rnd(id, 5, 771) - .5)), 0, -h * air * .6); let foot = (p.x, wet_at(p.z) + .1, p.z)
+      let k = rnd(id, 6, 771); let stem = mix(k > .6 ? rgb(.86, .52, .40) : k > .3 ? rgb(.58, .30, .37) : rgb(.30, .16, .33), k > .6 ? rgb(.66, .54, .74) : k > .3 ? rgb(.42, .34, .58) : rgb(.24, .20, .43), night_); let plume_ = mix(k > .45 ? rgb(1, .76, .56) : rgb(.86, .50, .46), k > .45 ? rgb(.92, .82, .92) : rgb(.66, .55, .76), night_)
+      if broken { let m = foot + (0, .45 * h, 0); line(foot, m, .05, stem, Pen(min: .7, fade: 1 - there)); line(m, m + ((rnd(id, 7, 771) - .5) * 2.2, -.2 * h, .7), .05, stem, Pen(min: .7, fade: 1 - there, taper: true)); continue }
+      let mid = foot + lean * .32 + (0, .60 * h, 0); let top = foot + lean * .85 + (0, h, 0); line(foot, mid, .055, stem, Pen(min: .7, fade: 1 - there)); line(mid, top, .045, stem, Pen(min: .7, fade: 1 - there))
+      line(top - (0, .15, 0) - lean * .05, top + lean * .50 + (0, .42, 0), .15, plume_, Pen(min: 1.0, taper: true, fade: 1 - there))
+      if far < 110 { let w = foot + (0, (.40 + .3 * k) * h, 0) + lean * .3; line(w, w + (.80 * (rnd(id, 8, 771) - .3), .45, .3 * (rnd(id, 5, 771) - .5)), .06, stem, Pen(min: .6, taper: true, fade: 1 - there)) } } }
+}
+// ---- who is there
+thing cormorant(p: vec3, open_: bool) {
+  line(p, p + (0, .62, .05), .20, fir.shade, Pen(min: 1.2)); line(p + (0, .55, .05), p + (.10, .95, .0), .08, fir.shade, Pen(min: .9)); line(p + (.10, .95, 0), p + (.36, .98, 0), .05, wood.shade, Pen(min: .7, taper: true)); line(p, p + (-.1, -.28, 0), .12, fir.shade, Pen(min: .8, taper: true))
+  if open_ { for s in [-1, 1] { line(p + (0, .55, 0), p + (.52 * s, .72 + .03 * sin(t + s), 0), .12, fir.shade, Pen(min: 1)); line(p + (.52 * s, .72, 0), p + (.62 * s, .22, 0), .24, fir.shade, Pen(min: 1, taper: true)) } }
+}
+thing eel_boat(z, off, yaw: float, id: int) {      // a man, a lantern at a bent stick, its streak on the water
+  let p = (way_x(z) + off, water_at(way_x(z) + off, z), z); if !seen(p, 6) || p.z < cam.o.z - 4 { return }
+  let rock_ = 1.5° * sin(1.1 * t + id); punt(p, yaw * 1° + rock_, 2000 + 40 * id); person(p + (.0, .10, -1.2), yaw * 1°, id % 2, 0, 1, id % 2, 900 + id)
+  let on = smooth(218 + id, 219 + id, t); let l = p + (sin(yaw * 1°), 1.9, cos(yaw * 1°)) * 1.0 + (0, 0, 1.4); line(p + (0, .3, 1.8), l + (0, .12, 0), .05, wood.shade, Pen(min: .8)); let glow_ = rgb(1, .84, .46)
+  line(l - (0, .16, 0), l + (0, .16, 0), .30, glow_, Pen(min: 2.2, fade: 1 - on)); for i in 0..9 { let k = (i + 1) / 9.0; let c = mix((l.x, p.y + .04, l.z), (cam.o.x, p.y + .04, cam.o.z), .02 + .10 * k); let w = .55 - .3 * k; let shift = .22 * sin(3 * t + 2 * i + id); line(c + (shift - w, 0, 0), c + (shift + w, 0, 0), .12, glow_, Pen(min: 1, taper: true, fade: 1 - on * (.9 - .7 * k))) }
+}
+let goose_from = 224.0                         // over the river then; they are on their way, far out, long before
+thing geese() {                                    // 21 in one line with a bend: in from the sea, over the river, over us and out at the left
+  if t < 210 || t > 238 { return } let s = t - goose_from; let there = smooth(210, 216, t)          // far out, a hair in the glow, before it is a line of birds
+  for i in 0..21 { let arm = i < 14 ? i : -(i - 13); let q = (-171 - 10.5 * (s - 11) + 3.4 * arm, 96 + 1.2 * sin(.8 * t - .35 * i) - .25 * i, 3186 - 17.0 * (s - 11) + 2.9 * abs(arm)); if len(q - cam.o) < 14 { continue }
+    let v = (-10.5, .4 * cos(.8 * t - .35 * i), -17.0); bird(q, v, .75 * sin(t * 25 - .8 * i), 1.75, 1, 0, there); let f = norm(v); line(q + f * .5, q + f * 1.05, .10, fir.shade, Pen(min: 1, fade: 1 - there)) }
+}
+thing small_ones() {
+  // bearded tits: they climb and swing on stalks of the beds beside us, fly low from bed to bed
+  for i in 0..16 { let b = beds[4 + i % 12]; let life = 3.2 + 1.5 * rnd(i, 1, 781); let u = t / life + rnd(i, 2, 781) + 9; let n = int(floor(u)); let k = u - n; let from = (b.p.x + b.wide * 1.5 * (rnd(i, n, 782) - .5), 0, b.p.y + b.long * (rnd(i, n, 783) - .5)); let to = (b.p.x + b.wide * 1.5 * (rnd(i, n + 1, 782) - .5), 0, b.p.y + b.long * (rnd(i, n + 1, 783) - .5)); let go = smooth(.62, 1, k)
+    let q = mix(from, to, go); let p = (q.x, wet_at(q.z) + 2.5 + .9 * sin(180° * go) + .08 * sin(3 * t + i), q.z); if !seen(p, 1) || p.z < cam.o.z + 4 || len(p - cam.o) > 130 { continue }
+    if go > .02 && go < .98 { bird(p, to - from + (.01, 0, 0), beat_of(i + 900, 10, .1), .34, 4) } else { line(p, p + (.14, .12, 0), .13, crop.half, Pen(min: 1.4)); line(p, p + (-.22, -.10, 0), .05, roof.half, Pen(min: .9, taper: true)) } }
+  for q, i in [(2752.0, -14.0), (2905, 17), (3040, -22)] { let x = way_x(q.x) + q.y; heron((x, wet_at(q.x) - .1, q.x), [70°, -100°, 40°][i], i == 1 ? .8 : .1, 760 + i, 0) }
+  if t > 222 && t < 232 { let s = max(t - 224.6, 0); let z0 = 2838.0; let p = (way_x(z0) + 17 + 5.5 * s, wet_at(z0) + 1.2 + 2.6 * s, z0 + 9 * s); if s > 0 { bird(p, (5.5, 2.4, 9), .9 * sin(5.6 * t), 1.8, 1); line(p - norm((5.5, 2.4, 9)) * .5, p - norm((5.5, 1.4, 9)) * 1.25, .07, wood.shade, Pen(min: .9)) } else { heron(p - (0, 1.3, 0), 60°, .1, 765, 0) } }          // one goes up, slowly
+  // the bittern stands like a reed, bill to the sky
+  let b = beds[7]; let foot = (b.p.x - .9 * b.wide * (b.p.x > way_x(b.p.y) ? 1 : -1), wet_at(b.p.y) + .3, b.p.y - .3 * b.long); let sway = .05 * sin(.9 * t); tube([foot, foot + (.05, .45, 0), foot + (.02 + .4 * sway, .85, 0), foot + (.02 + sway, 1.25, 0), foot + (.04 + 1.3 * sway, 1.55, 0)], [.10, .17, .10, .06, .008], 7, a_bole(2, 3690))
+  for i in 0..46 { if i % 6 != 2 { continue } let z = 2716 + 14.2 * i; let side = rnd(i, 1, 766) < .5 ? -1 : 1; let p = (way_x(z) + side * (13 + 30 * rnd(i, 2, 766)) + .35 * (rnd(i, 4, 766) - .5), wet_at(z) + 1.05 + 1.5 * rnd(i, 3, 766), z); if p.z > cam.o.z + 5 && seen(p, 2) { cormorant(p, i % 4 == 0) } }
+  // fish rings
+  for i in 0..60 { let life = 2.6; let u = t / life + rnd(i, 1, 785); let n = int(floor(u)); let k = u - n; let z = cam.o.z + 14 + 190 * rnd(i, n, 786); if z < 2690 || z > 3380 { continue } let x = way_x(z) + 60 * (rnd(i, n, 787) - .5); let r = .3 + 2.6 * k; let c = (x, water_at(x, z) + .03, z)
+    for j in 0..12 { let a = 30° * j; let e = 30° * (j + 1); line(c + (r * cos(a), 0, r * sin(a)), c + (r * cos(e), 0, r * sin(e)), .05, foam.lit, Pen(min: .7, fade: .25 + .75 * k)) } }
+}
+thing drift_wood() {                               // the storm's: rafts of straw and boards, a part of the mill's wheel on the mud
+  for i in 0..26 { let z = 2700 + 660 * rnd(i, 1, 791) + 2.4 * (t - 224); let x = way_x(z) + 46 * (rnd(i, 2, 791) - .5) + 1.2 * wander(.2 * t + i, 792); if z < cam.o.z + 4 || z > 3380 { continue } let y = water_at(x, z) + .04; if !seen((x, y, z), 4) { continue }
+    if i % 4 == 0 { place ((x, y, z), turn: 360° * rnd(i, 3, 791) + 4° * t) { box((0, 0, 0), (1.3, .03, .14), Board(grain: .x, id: 2200 + i)) } }
+    else { for j in 0..16 { let a = 360° * rnd(i, j, 793); let c = (x + 1.6 * rnd(i, j, 794) * cos(a), y, z + 2.6 * rnd(i, j, 794) * sin(a)); let d = 360° * rnd(i, j, 795); line(c, c + (.8 * cos(d), 0, .8 * sin(d)), .06, j % 3 == 0 ? wood.shade : crop.half, Pen(min: .7, taper: true)) } } }
+  let b = beds[10]; let p = (b.p.x - (b.wide + 1.5) * (b.p.x > way_x(b.p.y) ? 1 : -1), wet_at(b.p.y) + .1, b.p.y); if seen(p, 5) { place (p, turn: 30°) { place (turn: 74°, axis: (1, 0, 0)) { place ((-2.3, -.6, 0)) { wheel_sector(0); wheel_sector(1); box((1.30, 0, -.58), (1.15, .075, .055), Wheel_(id: 40)) } } } }
+}
+thing reed_mist() {                                // it begins to lie: thin, long, low, from the sloughs out over the water
+  let on = smooth(216.5, 220, t) * smooth(242, 239.6, t); if on <= 0 { return }          // begun while the bridge stands before it
+  for i in 0..230 { let s = sloughs[i % sloughs.count]; let u = t / 140 + rnd(i, 1, 796); let n = int(floor(u)); let k = u - n; let d = mix(120, -46, k) + 40 * (rnd(i, n, 797) - .5); let z = slough_way(s, max(d, 0)) + 16 * (rnd(i, n, 798) - .5); let x = river_x(z) + s.side * (water_wide(z) + d)
+    let p = (x, wet_at(z) + .8 + 1.3 * rnd(i, n, 799), z); if len(p - cam.o) < 45 || !seen(p, 14) { continue } let half = 6 + 9 * rnd(i, n, 800); line(p - (half, 0, 0), p + (half, .25 * sin(t + i), 0), .7 + 1.1 * rnd(i, n, 801), mix(sky[4], foam.lit, .45), Pen(min: .7, taper: true, fade: 1 - .55 * on * sin(180° * k))) }
+}
+thing reeds_now() {
+  geese(); if t < 216 || t > 246 { return } if t > 242 { return }
+  reed_stalks(); small_ones(); drift_wood(); reed_mist()
+  for q, i in [(2822.0, -27.0, 30.0), (2968, 24, -50), (3108, -26, 100), (3236, 20, 10)] { eel_boat(q.x, q.y, q.z, i) }
+  for q, i in [(2790.0, 24.0, 12.0), (2926, -26, 165), (3076, 30, 20)] { let x = way_x(q.x) + q.y; let p = (x, wet_at(q.x), q.x); if seen(p, 16) { fyke(p, q.z * 1°, i) } }
+}

@@ -1,0 +1,424 @@
+// statements.onda: let, if, for, return ... inside a body.
+use system
+
+fn check_body(b: int) {                           // the names that it brings end with it
+  let outer = scope.count; var ended = false
+  for n in kids_of(b) {
+    if ended && nodes[n].kind != .wrong { tell_node(n, "this is never reached") }
+    check_statement(n)
+    ended = nodes[n].kind in [.return_, .break_, .continue_]
+  }
+  leave_scope(outer)
+}
+fn check_statement(n: int) {
+  let kind = nodes[n].kind
+  if kind == .let_ || kind == .var_ { check_let(n) }
+  else if kind == .set { check_set(n) }
+  else if kind == .do_ { check_do(n) }
+  else if kind == .return_ { check_return(n); now.left = true }
+  else if kind == .for_ { check_for(n) }
+  else if kind == .body { check_body(n) }
+  else if kind == .group { check_group(n) }
+  else if kind == .stands { check_stands(n) }
+  else if kind == .layer { check_layer(n) }
+  else if kind == .told { check_told(n) }
+  else if kind == .if_ {
+    need(nodes[n].a, bool_type, spelled_as(.if_))
+    now.perhaps += 1
+    check_body(nodes[n].b)
+    if nodes[n].c > 0 { check_statement(nodes[n].c) }
+    now.perhaps -= 1
+  } else if kind == .while_ {                       // its condition is worked out in every round, too
+    now.loops += 1; now.inside += 1; now.perhaps += 1
+    need(nodes[n].a, bool_type, spelled_as(.while_))
+    check_body(nodes[n].b)
+    now.loops -= 1; now.inside -= 1; now.perhaps -= 1
+  } else if kind == .break_ || kind == .continue_ {
+    if now.inside == 0 { tell_node(n, "{name_at(nodes[n].token)} stands only in a loop") }
+    now.left = true
+  } else if kind == .use {
+    tell_node(n, "{spelled_as(.use)} stands in a shot or a mood")
+  } else if kind == .draws {
+    tell_node(n, "{spelled_as(nodes[n].sign)} stands at the top of a file, in a shot or in a mood")
+  }
+}
+
+fn check_group(n: int) {                          // group (x, z) { ... }
+  let a = nodes[n].a; let name = spelled_as(.group)
+  if film.system { let _ = only_in_films(n, .group) }
+  else if now.draws == .no_word { tell_drawing(n, name) }
+  else if now.draws == .over {
+    tell_node(n, "a {name} is of the world, and {spelled_as(.over)} comes after it")
+  }
+  let t = value(a)
+  if t != wrong_type && t != vec2_type {
+    tell_node(a, "a {name} stands at a place of the ground, (x, z), and this is {a_type(t)}")
+  }
+  check_body(nodes[n].b)
+}
+fn check_stands(n: int) {                         // place (p, turn: a, axis: d, size: k) { ... }
+  let call = nodes[n].a; let name = spelled_as(.place); let d = in_onda.functions[int(Word.place)]
+  if film.system { let _ = only_in_films(n, .place) }
+  else if now.draws == .no_word { tell_drawing(n, name) }
+  if d > 0 {
+    nodes[call].means = .top; nodes[call].decl = d; nodes[call].type = nothing_type
+    nodes[call].wanted = nothing_type
+    if has_bare_place(call) {
+      let turn = name_of(slots_of(d)[1].word)
+      tell_node(call, "a place has brackets of its own: {name} ((x, y, z), {turn}: a) \{ ... }")
+    } else { fill(call, name, slots_of(d)); check_where(call, d) }
+  } else { for k in kids_of(call) { visit(nodes[k].b) } }
+  check_body(nodes[n].b)
+}
+fn check_layer(n: int) {                          // layer -1 { ... }
+  let a = nodes[n].a; let name = spelled_as(.layer); let last = 2                        // MOST_LAYER
+  if film.system { let _ = only_in_films(n, .layer) }
+  else if now.draws == .no_word { tell_drawing(n, name) }
+  need(a, int_type, "the number of a {name}")
+  let which = known(a)
+  if which.known && abs(which.whole) > last {
+    tell_node(a, "a {name} is a whole number from -{last}, behind all others, to {last}, before all others, \
+      and this is {which.whole}")
+  }
+  check_body(nodes[n].b)
+}
+fn check_where(call, d: int) {                    // what would stop the film, if that is known beforehand
+  var axis = 0; var turns = false
+  for k in kids_of(call) {
+    let e = nodes[k].b; let w = as_word(nodes[param(d, nodes[k].which)].word); let x = known(e)
+    if w == .size && x.known && as_float(x) < 0 {
+      tell_node(e, "the size of a place is 0 or more, and this is {as_float(x)}")
+    }
+    if w == .axis && is_nowhere(e) { axis = e }
+    if w == .turn { turns = !x.known || abs(as_float(x)) > .01 }
+  }
+  if turns && axis > 0 {
+    tell_node(axis,
+      "this axis has no direction: {spelled_as(.axis)}: (x, y, z) is what the place is turned round")
+  }
+}
+fn is_nowhere(e: int) -> bool {                   // (0, 0, 0)
+  if nodes[e].kind != .vector { return false }
+  for k in kids_of(e) { let x = known(k); if !x.known || as_float(x) != 0 { return false } }
+  return true
+}
+
+fn has_bare_place(call: int) -> bool {           // place (x, y, z) { ... }: three numbers first
+  let all = [nodes[k].b for k in kids_of(call) if nodes[k].word == 0]
+  if all.count < 3 || nodes[all[0]].kind == .body { return false }
+  if !(value(all[0]) in [int_type, float_type]) { return false }
+  visit(all[1]); visit(all[2])
+  return true
+}
+
+// ---- let and var ----
+fn check_let(n: int) {
+  let a = nodes[n].a; let b = nodes[n].b; let is_let = nodes[n].kind == .let_
+  let said = a > 0 ? written_type(a) : wrong_type
+  var t = said
+  if nodes[n].c > 0 { t = check_let_else(n, said) }
+  else if a > 0 { need(b, said, name_of(nodes[n].word)) }
+  else { t = value(b); if t != wrong_type && !is_kept(n, t) { t = wrong_type } }
+  if a > 0 { t = kept(a, t) }
+  let l = add_local(n, t, !is_let)
+  if is_let && nodes[n].c == 0 && form_of(t) == .list { locals[l].length = known_length(b) }
+  note_kept(n, t, locals[l].length)
+}
+fn check_let_else(n, said: int) -> int {          // let x = f() else why { return }
+  let b = nodes[n].b; let name = name_of(nodes[n].word); let word = name_at(nodes[n].from)
+  let x = value(b, said == wrong_type ? wrong_type : maybe_of(said)); let of = types[x].of
+  let fails = form_of(x) == .maybe
+  if x != wrong_type && !fails {
+    tell_node(n, "this cannot fail, so there is nothing to do {spelled_as(.else_)}")
+  }
+  if fails && of == nothing_type {
+    tell_node(n, "this gives no value: leave out {word} {name} {spelled_as(.becomes)}")
+  } else if fails && said != wrong_type && of != said {
+    tell_node(b, "{name} wants {a_type(said)}, and this is {a_type(of)}")
+  }
+  check_else(nodes[n].c)
+  if x != wrong_type && !fails { return said != wrong_type ? said : x }
+  if !leaves(nodes[nodes[n].c].b, true) {
+    let ways = "{spelled_as(.return_)}, {spelled_as(.break_)}, \
+      {spelled_as(.continue_)} or {spelled_as(.stop)}(...)"
+    tell_node(n,
+      "without a value it cannot go on here: the block after {spelled_as(.else_)} must end with {ways}")
+  }
+  return said != wrong_type ? said : fails && of != nothing_type ? of : wrong_type
+}
+fn check_else(c: int) {
+  let outer = scope.count
+  now.perhaps += 1
+  if nodes[c].count > 0 { bring(kid(c, 0), text_type) }
+  check_body(nodes[c].b)
+  now.perhaps -= 1
+  leave_scope(outer)
+}
+// What the graphics chip cannot keep or give back.
+fn note_kept(n, t, length: int) {
+  let f = form_of(t)
+  if f == .text { no_chip(n, "a text is kept") }
+  if f == .table { no_chip(n, "a table is kept") }
+  if f == .list && !(length in 1..=64 && is_simple(types[t].of)) {
+    no_chip(n, "a list is kept whose length is not known beforehand, or is more than 64")
+  }
+  if f in [.fixed, .struct_] && !is_simple(t) {
+    let why = f == .fixed && types[t].count > 64 ? "is longer than 64" : "holds more than numbers and colours"
+    no_chip(n, "{a_type(t)} is kept, which {why}")
+  }
+}
+
+// ---- place = value ----
+fn value_of_place(n: int) -> int {                // what stands in a table is the thing itself here, not T?
+  now.sets = true
+  let t = value(n)
+  now.sets = false
+  if form_of(t) != .maybe || nodes[n].kind != .place { return t }
+  nodes[n].type = types[t].of; nodes[n].wanted = types[t].of
+  return types[t].of
+}
+fn check_set(n: int) {
+  let to = nodes[n].a; let b = nodes[n].b
+  let word = nodes[to].word; let name = name_of(word)
+  if nodes[to].kind == .name && nodes[n].sign == .becomes && local_of(word) == 0 && find(word, false) == 0 {
+    tell_node(n,
+      "{name} is new here: write {spelled_as(.let_)} {name} = ... (or {spelled_as(.var_)}, if it changes)")
+    bring(to, value(b), true)
+    return
+  }
+  let from = touched.count; let t = value_of_place(to); let root = root_of(to)
+  if t != wrong_type { clash(n, lent(to), from, touched.count, "while") }
+  let good = t != wrong_type && change(to, "changed") && can_be_set(n, to, t)
+  if !good { visit(b); return }
+  let changed = touched.count; let calls = called.count
+  if nodes[n].sign == .becomes {
+    need(b, t, "this")
+    if nodes[to].kind == .field && is_camera_angle(nodes[to].decl, word) { check_angle(b) }
+  } else {
+    check_grow(n, to, b, t)
+    clash(n, lent(to), changed, touched.count, "while")
+    watch(n, [to], [], since(calls))
+  }
+  let leads = nodes[n].sign == .becomes && may_lie_in_c(root) ? what_leads_away(t) : ""
+  if leads != "" {
+    tell_node(n, "{shown_place(to, "this")} would live longer than what {leads} leads to, for C only \
+      lends that: set the fields that you need")
+  }
+  nodes[to].wanted = t
+  if nodes[root].means == .local { note_local(root, nodes[root].decl) }  // not before
+}
+fn may_lie_in_c(root: int) -> bool =              // an extern var, or what was handed over with &
+  nodes[root].means == .top || nodes[root].means == .local && locals[nodes[root].decl].lent
+fn can_be_set(n, to, t: int) -> bool {
+  if nodes[to].kind == .name && is_part_of_list(to) {
+    let name = name_of(nodes[to].word)
+    tell_node(n, "{name} is only a part of a list: it cannot grow or be replaced as a whole. \
+      Its places are set one by one: {name}[i] = ...")
+    return false
+  }
+  if nodes[to].kind != .place { return true }
+  let whole = nodes[n].sign == .becomes; let of = nodes[nodes[to].a].type
+  if nodes[nodes[to].b].kind == .range { tell_node(n, "a part of a list cannot be replaced as a whole") }
+  else if form_of(of) == .table && !whole {
+    tell_node(n, "it may not be there yet: \
+      {spelled_as(.let_)} old = {shown_place(to, "..")} {spelled_as(.else_)} \{ ... }, then set it")
+  } else { return true }
+  return false
+}
+fn check_grow(n, to, b, t: int) {                 // += -= *= /= %=
+  let sign = nodes[n].sign; let name = name_of(nodes[root_of(to)].word)
+  let does = sign_of_set(sign)
+  if t == text_type && sign == .adds { need(b, text_type, "this"); no_chip(n, "a text grows"); return }
+  let y = value(b, form_of(t) in [.list, .enum_, .traits] ? t : 0)
+  let r = operate(n, does, to, b, t, y, 0); let int_ = spelled_as(.int)
+  if is_small(t) && is_whole(r) {
+    let small = shown_type(t)
+    tell_node(n, "the sum of {small}s is a whole number: {name} = {small}({name} {spelled_as(does)} ...)")
+  } else if t == int_type && r == float_type {
+    tell_node(n, "{name} is a whole number, because it began as one, and this gives a fraction. \
+      Declare it {spelled_as(.var_)} {name}: {spelled_as(.float)} = ...")
+  } else if !fits(r, t) { tell_node(n, "this gives {a_type(r)}, and {a_type(t)} stands there") }
+}
+
+// ---- calls, loops, return ----
+fn not_used(name: text) -> text =
+  "the value of {name} is made and not used. If you do not need it: \
+    {spelled_as(.let_)} {spelled_as(.thrown)} {spelled_as(.becomes)} {name}(...)"
+fn check_do(n: int) {
+  let b = nodes[n].b; let call = nodes[b].kind == .moment ? nodes[b].b : b
+  now.alone = b
+  let t = value(b)
+  let fails = form_of(t) == .maybe; let name = name_of(nodes[nodes[call].a].word)
+  if t == never_type { now.left = true }
+  if nodes[n].c > 0 {
+    if t != wrong_type && !fails {
+      tell_node(n, "this cannot fail, so there is nothing to do {spelled_as(.else_)}")
+    }
+    if fails && types[t].of != nothing_type {
+      tell_node(n, "the value is lost: {spelled_as(.let_)} x = ... {spelled_as(.else_)} ...")
+    }
+    check_else(nodes[n].c)
+  } else if t == wrong_type {
+    return
+  } else if nodes[call].kind != .call {
+    tell_node(n, "this value is made and not used. Is there a {spelled_as(.return_)} missing?")
+  } else if fails {
+    tell_node(n, "this can fail. Say what happens then: ... {spelled_as(.else_)} why \{ ... }")
+  } else if t != nothing_type && t != never_type {
+    tell_node(n, not_used(name))
+  }
+}
+fn is_unused(n: int) -> bool {                    // a value as a statement, which check_do has told
+  let b = nodes[n].b; let t = nodes[b].type
+  return nodes[n].kind == .do_ && nodes[n].c == 0 && !(t in [nothing_type, never_type, wrong_type])
+}
+fn check_for(n: int) {
+  let a = nodes[n].a; let first = kid(n, 0)
+  gone_over = a
+  let name = name_of(nodes[first].word); let t = value(a)
+  let outer = scope.count; let from = touched.count
+  let calls = called.count; var of = wrong_type
+  let for_ = spelled_as(.for_); let in_ = spelled_as(.in_)
+  if is_whole(t) {
+    tell_node(n, "a loop over numbers needs both ends: {for_} {name} {in_} 0{spelled_as(.up_to)}n")
+  } else if t == empty_list_type {
+    tell_empty(a)
+  } else if t != wrong_type && !(form_of(t) in [.list, .fixed, .range, .table, .text]) {
+    tell_node(a,
+      form_of(t) == .maybe ? can_fail()
+      : "{for_} wants a range 0{spelled_as(.up_to)}n, a list, a table or a text, and this is {a_type(t)}")
+  } else { of = thing_of(a, t) }
+  now.loops += 1; now.inside += 1; now.perhaps += 1
+  add_loop_names(n, t, of)
+  check_body(nodes[n].b)
+  now.loops -= 1; now.inside -= 1; now.perhaps -= 1
+  leave_scope(outer)
+  note_walk(n, a, from, calls)
+}
+fn thing_of(over, t: int) -> int =                // what `for` gives of it; a text gives its letters, as texts
+  t == range_type ? thing_of_range(over) : form_of(t) == .text ? text_type : types[t].of
+fn add_loop_names(n, t, of: int) {                // of a .for_ or .each over t, which holds things like `of`
+  let first = kid(n, 0); let l = add_local(first, of)
+  nodes[first].sign = t == range_type ? .for_ : form_of(t) == .text ? .text : .in_
+  locals[l].view = t != range_type
+  if nodes[n].count < 2 { return }
+  let second = kid(n, 1); let place = add_local(second, form_of(t) == .table ? types[t].key : int_type)
+  nodes[second].sign = .for_
+  locals[place].view = form_of(t) == .table
+}
+fn tell_no_result(n, b: int) {                    // return b, or fn f() = b, in what gives nothing back
+  let sign = tokens[nodes[n].token]
+  if sign.shape == .sign && as_word(sign.word) == .becomes {
+    let t = value(b)
+    if t == wrong_type { return }
+    if t in [nothing_type, never_type] { tell_in_braces(n); return }
+  }
+  tell_node(n, "this gives nothing back: a plain {spelled_as(.return_)} ends it. \
+    A function that gives something says so: {spelled_as(.evenly)} {spelled_as(.float)}")
+}
+fn check_return(n: int) {
+  let b = nodes[n].b; let t = now.type; let return_ = spelled_as(.return_)
+  if now.gives == .never { tell_node(n, "there is nothing to {return_} from here"); return }
+  if now.gives == .no_end { tell_way_back(n, b); return }
+  if b == 0 {
+    if now.gives == .first { tell_node(n, "a value must follow {return_}") }
+    if now.gives == .value && !(form_of(t) == .maybe && types[t].of == nothing_type) {
+      tell_node(n, "a value of type {shown_type(t)} must follow {return_}")
+    }
+    return
+  }
+  if now.gives == .nothing
+        || now.gives == .value && form_of(t) == .maybe && types[t].of == nothing_type && !gives_none(b) {
+    tell_no_result(n, b)
+    return
+  }
+  if now.gives == .first { returned += [b]; check_first_return(n, b); return }
+  note_kept(n, t, -1)
+  if form_of(t) != .maybe { need(b, t, "the result"); return }
+  let x = value(b, types[t].of)
+  if form_of(x) == .maybe {
+    if x != t { tell_node(b, "the result wants {a_type(t)}, and this is {a_type(x)}") }
+  } else if fit(b, x, types[t].of, "the result") != wrong_type {
+    nodes[b].wanted = t
+  }
+}
+fn gives_none(b: int) -> bool = nodes[b].kind == .call
+fn tell_way_back(n, b: int) {                     // return in a function that never comes back
+  let sign = tokens[nodes[n].token]; let t = b > 0 ? side_type(b) : nothing_type
+  if sign.shape == .sign && as_word(sign.word) == .becomes {
+    if t == never_type { tell_in_braces(n) } else if t != wrong_type {
+      tell_node(n, "it says {spelled_as(.never)}, and this gives {a_type(t)}")
+    }
+    return
+  }
+  tell_node(n, "it says {spelled_as(.evenly)} {spelled_as(.never)}, so there is no {spelled_as(.return_)}: \
+    it ends with {spelled_as(.stop)}(...), or with a call of another such function")
+}
+fn tell_in_braces(n: int) {
+  tell_node(n, "this gives no value, so it stands in \{ } and not behind {spelled_as(.becomes)}")
+}
+var returned: [int] = []                          // the values that the block round this place gave so far
+
+fn body_type(n, wanted: int) -> int {             // { ...; return x } as a value
+  let before = now; let others = returned
+  now.gives = .first; now.type = wanted; now.said = wanted != wrong_type
+  now.owner = n; now.inside = 0; now.draws = .no_word
+  returned = []
+  let count = mistakes.count
+  check_body(n)
+  let t = now.type
+  if !leaves(n) {
+    tell_node(n, "this block has to give a value on every way through: {spelled_as(.return_)} ...")
+  } else if t == wrong_type && returned.count == 0 && mistakes.count == count {
+    tell_node(n, "this gives no value")           // \{ stop("...") }
+  }
+  for b in returned { settle(b, t) }
+  returned = others; now = before
+  return t
+}
+fn check_first_return(n, b: int) {                // the first says the type if the place does not
+  let t = now.type
+  if now.said { need(b, t, "the result"); return }
+  let x = value(b, t)
+  if x == wrong_type || !is_kept(b, x) || fits(x, t) && t != wrong_type { return }
+  if t == wrong_type || fits(t, x) { now.type = x }
+  else { tell_node(n, "one {spelled_as(.return_)} gives {a_type(t)}, another {a_type(x)}") }
+}
+
+// ---- does every way through end with return? ----
+fn leaves(b: int, or_breaks: bool = false) -> bool {
+  let count = nodes[b].count
+  for n in kids_of(b) {                           // 0: it could not be read. All behind a return is told
+    if n == 0 || nodes[n].kind in [.return_, .break_, .continue_] || never_goes_on(n) { return true }
+  }
+  return b == 0 || count > 0 && ends_all(kid(b, count - 1), or_breaks)
+}
+fn ends_all(n: int, or_breaks: bool) -> bool {
+  let kind = nodes[n].kind
+  if kind == .return_ || or_breaks && (kind == .break_ || kind == .continue_) { return true }
+  if kind == .body { return leaves(n, or_breaks) }
+  if kind in [.group, .stands, .layer] { return leaves(nodes[n].b, or_breaks) }
+  if kind == .if_ {
+    return nodes[n].c > 0 && leaves(nodes[n].b, or_breaks) && ends_all(nodes[n].c, or_breaks)
+  }
+  if kind == .while_ { return is_true(nodes[n].a) && !breaks(nodes[n].b) }
+  return never_goes_on(n)
+}
+fn never_goes_on(n: int) -> bool = nodes[n].kind == .do_ && nodes[nodes[n].b].type == never_type
+fn is_true(n: int) -> bool = nodes[n].kind == .name && nodes[n].word == int(Word.true_)
+fn breaks(b: int) -> bool {                       // is there a break that leaves the loop with this body?
+  for n in kids_of(b) {
+    let d = nodes[n]
+    if d.kind == .break_ || d.kind in [.group, .stands, .layer] && breaks(d.b) { return true }
+    if d.kind == .if_
+          && (breaks(d.b) || nodes[d.c].kind == .body && breaks(d.c)
+          || nodes[d.c].kind == .if_ && breaks_if(d.c)) {
+      return true
+    }
+    if d.kind in [.let_, .var_, .do_] && d.c > 0 && breaks(nodes[d.c].b) { return true }
+  }
+  return false
+}
+fn breaks_if(n: int) -> bool =
+  breaks(nodes[n].b) || nodes[nodes[n].c].kind == .body && breaks(nodes[n].c)
+    || nodes[nodes[n].c].kind == .if_ && breaks_if(nodes[n].c)

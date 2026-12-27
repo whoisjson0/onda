@@ -1,0 +1,286 @@
+// share.onda: files to send to somebody: a video that fits a size limit, and a GIF that repeats.
+//
+// Bytes and bits are counted in whole numbers of 64 bits: a float has only seven digits, and ffmpeg makes
+// another file from a rate that is one bit off.
+use system
+
+// ---- a limit, as it is written: 10MB, 9.5MB, 8MiB
+struct Limit { bytes: long; name: text }          // name: as it stands in the name of a file
+
+fn limit_from(s: text) -> Limit? {
+  let no = "must be a size such as 10MB, 9.5MB or 8MiB, not \"{s}\""
+  let small = in_small(s); let is_binary = ends_with(small, "mib")
+  if !is_binary && !ends_with(small, "mb") { return none(no) }
+  let digits = part(s, 0, s.count - (is_binary ? 3 : 2)); let parts = split(digits, dot)
+  let whole = whole_number(parts[0], 999999)
+  if whole < 0 || parts[0].count > 6 || parts.count > 2 { return none(no) }
+  let unit: long = is_binary ? 1 << 20 : 1000000
+  var bytes = whole * unit
+  if parts.count == 2 {
+    let some = parts[1].count > 9 ? part(parts[1], 0, 9) : parts[1]; let share = whole_number(some, 999999999)
+    if share < 0 || !is_digits(parts[1]) { return none(no) }
+    var tenths: long = 1
+    for i in 0..some.count { tenths *= 10 }
+    bytes += div(share * unit, tenths)
+  }
+  if bytes == 0 { return none(no) }
+  return Limit(bytes, "{digits}{(is_binary ? "MiB" : "MB")}")
+}
+// As a limit is written; rounded up, for one that is just too large must not look as if it fits.
+fn megabytes(bytes: long) -> text {
+  if bytes < 1000000 {
+    let thousandths = div(bytes + 999, 1000)
+    return "{div(thousandths, 1000)}.{thousandths % 1000:03}MB"
+  }
+  let hundredths = div(bytes + 9999, 10000)
+  return "{div(hundredths, 100)}.{hundredths % 100:02}MB"
+}
+
+// ---- a video that fits
+struct Video {                                    // that is there, and what is wanted of a second one
+  path, wav, cut: text                            // wav "": silent; cut: the filter that takes its part of it
+  to, lasts: text                                 // the new one without .mp4; how long it is, as one reads it
+  frames: int
+  set: Settings
+  limit: Limit
+}
+struct Plan { w, h, rate, sound, channels: int }  // rates: bits a second
+
+let first_pass = 1; let second_pass = 2
+fn encode(v: Video, p: Plan, stage: int, counts, to: text) {           // counts: what x264 finds in the first
+  let has_sound = stage == second_pass && v.wav != ""
+  // -r: else a picture may be lost, and the passes differ
+  var all = ["ffmpeg", "-v", "error", "-y", "-r", "{v.set.fps}", "-i", v.path]
+  if has_sound { all += ["-i", v.wav] }
+  all += ["-map", "0:v", "-vf", "scale={p.w}:{p.h}:flags=lanczos", "-c:v", "libx264", "-preset", "slow",
+    "-tune", "ssim", "-profile:v", "high", "-pix_fmt", "yuv420p", "-b:v", "{p.rate}", "-pass", "{stage}",
+    "-passlogfile", counts]
+  if has_sound {
+    all += ["-map", "1:a", "-af", v.cut, "-c:a", "aac", "-b:a", "{p.sound}", "-ac", "{p.channels}"]
+  }
+  all += stage == second_pass ? ["-movflags", "+faststart", to] : ["-an", "-f", "null", "-"]
+  run_program(all) else why {
+    if stage == second_pass { delete_file(to) }
+    give_up("cannot make the smaller video: ffmpeg {why}")
+  }
+}
+
+// How many bits each choice takes, in hundredths of what `normal` with x264 does. Measured
+let bits_taken = [[55, 100, 200], [66, 120, 240]]      // x264, hevc: draft, normal, high
+
+// The height that looks best with so many bits, all shown equally large: each pixel then has an eighth of the
+// bits that it has in `normal`. few: what an eighth of `normal` takes. Measured, ENGINE.md section 7.
+fn best_height(height: int, bits, few: long) -> int {
+  if bits >= few { return height }
+  let row = height * bits                         // height * height * bits / few; at once it is too large
+  let points = height * div(row, few) + div(height * (row % few), few)
+  var h = height
+  while h > 2 && long(h) * h > points { h -= 2 }
+  return h
+}
+// Of all the bits a second. At most a third, but ffmpeg's AAC never takes less than 13.7 kbit/s.
+fn sound_rate(all: long) -> int {
+  let rate = all >= 2000000 ? 160000 : all >= 1000000 ? 128000 : all >= 500000 ? 96000 :
+    all >= 250000 ? 64000 : 48000
+  return int(max(14000, min(rate, div(all, 3))))
+}
+fn rounded(x, by: int) -> int = div(div(2 * x, by) + 1, 2)
+fn even(x, times, by: int) -> int =               // the one nearest to x * times / by
+  int(div(long(x) * times + by, 2 * long(by))) * 2
+
+let least_height = 144; let highest_rate = 400000000
+fn plan_for(v: Video, size: long) -> Plan? {      // size: of the video that is there
+  let has_sound = v.wav != ""; let frames: long = v.frames
+  // What the file needs beside the pictures and the sound themselves; of the sound 282 bytes a second
+  let around = 3000 + 20 * frames; let around_sound: long = has_sound ? 8 * 282 : 0
+  let bits = div(8 * v.set.fps * (v.limit.bytes * 985 - 1000 * around), 1000) // of the film, times fps
+  let all = div(bits, frames) - around_sound
+  let sound = has_sound ? sound_rate(all) : 0; let rate = all - sound
+  if rate < 8000 {
+    return none("{v.lasts} cannot be as small as {v.limit.name}. Take fewer shots or a higher limit")
+  }
+  let taken = bits_taken[v.set.encoder][v.set.quality]
+  let best = best_height(v.set.h, (bits - frames * (sound + around_sound)) * taken, size * v.set.fps * 100)
+  let h = even(max(min(v.set.h, least_height), best), 1, 1)
+  return Plan(even(v.set.w, h, v.set.h), h, int(min(rate, highest_rate)), sound, all < 100000 ? 1 : 2)
+}
+fn lower(rate: int, limit, size: long) -> int {   // after a file that was too large: 2% below what would fit
+  let fits = rate * limit                         // rate * limit / size * 98%, but at most 97% of the rate
+  return int(min(div(98 * div(fits, size) + div(98 * (fits % size), size), 100), div(97 * long(rate), 100)))
+}
+
+fn make_fitting(v: Video) {
+  let limit = v.limit; let final = "{v.to}.mp4"
+  var size = size_of(v.path)
+  if size <= limit.bytes && v.set.encoder == 0 {      // x264: no second encoding makes it better
+    delete_file(final)                            // of an earlier, larger film
+    say("it fits {limit.name} as it is ({megabytes(size)}): send this one")
+    return
+  }
+  will_make(final)
+  let part = "{v.to}.{own_number()}.part.mp4"; let counts = ".onda/log/fit.{own_number()}"
+  var p = plan_for(v, size) else why { give_up(why); return }
+  say("making a file of at most {limit.name}: {p.w}x{p.h}, {div(p.rate, 1000)} kbit/s")
+  begin_long("making the smaller file")
+  encode(v, p, first_pass, counts, "")
+  for i in 0..6 {
+    encode(v, p, second_pass, counts, part)
+    size = size_of(part)
+    if size <= limit.bytes { break }
+    p.rate = lower(p.rate, limit.bytes, size)
+    if p.rate < 4000 { break }
+  }
+  end_long()
+  for end in ["-0.log", "-0.log.mbtree"] { delete_file("{counts}{end}") }
+  if size > limit.bytes {
+    delete_file(part)
+    give_up("{v.lasts} cannot be as small as {limit.name}: the least was {megabytes(size)}. \
+      Take fewer shots or a higher limit")
+  }
+  put_there(part, final)
+  say("done: {shown(final)} ({megabytes(size)})")
+}
+
+// ---- a GIF
+struct Try { w, h, colours: int; is_halved: bool = false }             // halved: every second is left out
+// One table of colours for all pictures, so that no tone jumps. No dithering: it looks worse on flat strokes,
+// and the file gets larger. No filter may look at an earlier picture, or the first one, which has none, would
+// show the seam.
+fn write_gif(d: Drawn, t: Try, fps: int, to: text) -> long {           // its bytes
+  let frames = d.span.end - d.span.first; let last = t.is_halved ? div(frames - 1, 2) * 2 : frames - 1
+  // ffmpeg cannot know how long the last picture stays; hundredths of a second, rounded as it does
+  let stays = rounded(frames * 100, fps) - rounded(last * 100, fps)
+  let filter = "{(t.is_halved ? "select=not(mod(n\\,2))," : "")}scale={t.w}:{t.h}:flags=area,split[a][b];\
+    [a]palettegen=max_colors={t.colours}[p];[b][p]paletteuse=dither=none"
+  run_program(["ffmpeg", "-v", "error", "-y", "-i", d.video, "-filter_complex", filter, "-fps_mode",
+    "passthrough", "-loop", "0", "-final_delay", "{stays}", to]) else why {
+    delete_file(to); give_up("cannot make the GIF: ffmpeg {why}")
+  }
+  return size_of(to)
+}
+
+let least_side = 120
+fn with_side(t: Try, w, h, side: int) -> Try =    // w, h: as wanted
+  Try(even(w, side, max(w, h)), even(h, side, max(w, h)), t.colours, t.is_halved)
+
+// Fewer colours first, for a smaller picture loses more; then smaller; then half the pictures.
+fn next_try(t: Try, w, h: int, size, limit: long) -> Try? {
+  if t.colours > 64 {
+    let is_far = t.colours == 256 && size * 10 > limit * 17
+    return Try(t.w, t.h, div(t.colours, is_far ? 4 : 2), t.is_halved)
+  }
+  let side = max(t.w, t.h); let least = min(max(w, h), t.is_halved ? least_side : 2 * least_side)
+  if side <= least {
+    if t.is_halved { return none("no GIF is smaller") }
+    return Try(w, h, 64, true)
+  }
+  // In float: now and then the next size is one step off, for exact numbers would not go into 64 bits.
+  let over = float(size) / float(limit); let wanted = pow(side, 3) / (over * over)       // it goes as side^1.5
+  var smaller = div(side * 24, 25)
+  while smaller > least && pow(smaller, 3) > wanted { smaller -= 1 }
+  return with_side(t, w, h, smaller)
+}
+
+struct Made { try: Try; size: long }
+// The best GIF that has at most limit bytes, or the least one if none is that small. limit 0: any will do.
+fn best_gif(d: Drawn, limit: long, w, h, fps: int, to: text) -> Made {
+  var too_large = 0                               // the side of the last that did not fit
+  var t = Try(w, h, 256); var size = write_gif(d, t, fps, to)
+  while limit > 0 && size > limit {
+    let next = next_try(t, w, h, size, limit) else { return Made(t, size) }
+    too_large = next.is_halved == t.is_halved ? max(t.w, t.h) : 0
+    t = next; size = write_gif(d, t, fps, to)
+  }
+  var good = Made(t, size); var is_good = true    // is_good: the good one is what stands in the file
+  for i in 0..3 {
+    let side = max(good.try.w, good.try.h)
+    if good.size * 100 >= limit * 85 || too_large - side <= 8 { break }
+    t = with_side(t, w, h, div(too_large + side, 2)); size = write_gif(d, t, fps, to)
+    is_good = size <= limit
+    if is_good { good = Made(t, size) } else { too_large = max(t.w, t.h) }
+  }
+  if !is_good { good.size = write_gif(d, good.try, fps, to) }
+  return good
+}
+
+export fn make_gif(is_sized, is_rated: bool) {    // whether --size and --fps were given
+  var r = asked(); let limit = r.limit; let longer = max(r.set.w, r.set.h); let usual = 480
+  let size_part = is_sized ? "-{size_name(r.set.w, r.set.h)}" : ""
+  if !is_sized && longer > usual {
+    r.set.w = max(16, even(r.set.w, usual, longer)); r.set.h = max(16, even(r.set.h, usual, longer))
+  }
+  if !is_rated && r.set.fps >= 24 { r.set.fps = 25 }                   // it counts in hundredths of a second
+  r.set.quality = 2; r.set.encoder = 0            // drawn larger than it is shown
+  let name = "out/{folder_of_film()}{size_part}{range_of(r)}{(limit.bytes > 0 ? "-{limit.name}" : "")}"
+  let part = "{name}.{own_number()}.part.gif"; let final = "{name}.gif"
+  will_make(final)
+  let d = draw_for_gif(&r); let length = lasts(d.span.end - d.span.first, r.set.fps)
+  begin_long("making the GIF")
+  let made = best_gif(d, limit.bytes, r.set.w, r.set.h, r.set.fps, part); let t = made.try
+  end_long()
+  delete_file(d.video)
+  if limit.bytes > 0 && made.size > limit.bytes {
+    delete_file(part); delete_file(d.pictures)
+    give_up("{length} cannot be a GIF as small as {limit.name}: the least was {megabytes(made.size)}. \
+      Take fewer shots, a lower --fps or a higher limit")
+  }
+  put_there(part, final)
+  say("done: {shown(final)} ({length}, {megabytes(made.size)}, {t.w}x{t.h}, {t.colours} colours\
+    {(t.is_halved ? ", every second picture" : "")})")
+  tell_seam(d, r.set.w, r.set.h)
+  delete_file(d.pictures)
+}
+
+// ---- does the GIF lead back into its first picture?
+let square = 16                                   // points
+let seen = 2                                      // of 255: from there on it is a jump. Measured at 480x270:
+                                                  // 26 loops with a jump 4.9 or more, 6 without one at most
+                                                  // .44
+// How far two pictures are apart where they differ most, 0 to 255: the largest mean of a square. So a small
+// thing that jumps counts as much as a large one, and single grains do not.
+fn gap(a, b: [byte], w, h: int) -> float {
+  var most = 0.0
+  for y in 0..h by div(square, 2) {               // half over the next, so that no thing falls between two
+    for x in 0..w by div(square, 2) {
+      let right = min(x + square, w); let low = min(y + square, h); let n = (right - x) * (low - y)
+      if n < div(square * square, 2) { continue }
+      for c in 0..3 {
+        var sum = 0
+        for j in y..low { for i in x..right { let k = (j * w + i) * 3 + c; sum += int(a[k]) - int(b[k]) } }
+        most = max(most, abs(sum) / float(n))
+      }
+    }
+  }
+  return most
+}
+// Says how the GIF begins again.
+fn tell_seam(d: Drawn, w, h: int) {
+  if d.pictures == "" { return }                  // one drawing: nothing begins again
+  let unchecked = "whether one sees where this GIF begins again could not be checked"
+  if d.unknown != "" { warn("{unchecked}: {d.unknown}"); return }
+  let all = read_bytes(d.pictures) else why { warn("{unchecked}: {why}"); return }
+  let size = w * h * 3; let has_five = d.count == 5
+  // What would follow the last picture, the last, [the one before it,] the first[, the second]
+  let after = all[0..size]; let last = all[size..2 * size]
+  let at_first = (has_five ? 3 : 2) * size; let first = all[at_first..at_first + size]
+  if has_five {
+    let before = all[2 * size..3 * size]; let second = all[4 * size..5 * size]
+    let step = min(gap(before, last, w, h), gap(first, second, w, h))
+    if step > 1 && gap(last, first, w, h) < step * .3 {
+      warn("this GIF stands still for a moment where it begins again: its last picture is the first one \
+        once more. Let a round take f->seconds, not one picture less")
+      return
+    }
+  }
+  let seam = gap(after, first, w, h)
+  if seam <= seen { say("it repeats without a seam"); return }
+  warn("one sees where this GIF begins again: what would follow the last picture is not the first one \
+    ({seam:.0} of 255 apart where they differ most). At f->t = f->seconds of the last shot everything has to \
+    be as at f->t = 0 of the first, and that shot has to last a whole number of pictures")
+}
+
+// ---- for the files that are C
+export fn read_limit() {
+  let limit = limit_from(asked_text()) else { return }
+  give_limit(limit.bytes, limit.name)
+}

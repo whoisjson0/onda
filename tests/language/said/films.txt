@@ -1,0 +1,1017 @@
+=== empty F
+--- 1:1: the film needs its name: film "My film" { }
+--- 1:1: the film has no colours yet: look NAME { ... }
+--- 1:1: the film needs a shot: shot "One" 4s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0), angle: 40°) }
+=== only_comment F
+// nothing
+--- 2:1: the film needs its name: film "My film" { }
+--- 2:1: the film has no colours yet: look NAME { ... }
+--- 2:1: the film needs a shot: shot "One" 4s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0), angle: 40°) }
+=== only_film F
+film "A" { }
+--- 1:1: the film has no colours yet: look NAME { ... }
+--- 1:7: the film needs a shot: shot "One" 4s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0), angle: 40°) }
+=== no_shot F
+film "A" { }
+ink a
+look day { a 1 1 1 | .5 .5 .5 | 0 0 0
+ sky 1 0 0 | 0 1 0 | 0 0 1 | 1 1 0 | 0 1 1 | 1 0 1 | 1 1 1
+ sun 1 1 1; haze .5 .5 .5; under 1 .5 .5 }
+--- 1:7: the film needs a shot: shot "One" 4s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0), angle: 40°) }
+=== no_look F
+film "A" { }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 2:7: the film has no colours yet: look NAME { ... }
+=== no_look_ink F
+film "A" { }
+ink a
+material M 2 { ink = a }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 4:7: the film has no colours yet: look NAME { ... }
+=== no_ink F
+film "A" { }
+look day {
+ sky 1 0 0 | 0 1 0 | 0 0 1 | 1 1 0 | 0 1 1 | 1 0 1 | 1 1 1
+ sun 1 1 1; haze .5 .5 .5; under 1 .5 .5 }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- right
+=== no_film_no_look F
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 1:7: the film has no colours yet: look NAME { ... }
+=== short F
+film "A" { }
+look day {
+ sky 1 0 0 | 0 1 0 | 0 0 1 | 1 1 0 | 0 1 1 | 1 0 1 | 1 1 1
+ sun 1 1 1; haze .5 .5 .5; under 1 .5 .5 }
+shot "One" 10ms { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 5:12: a shot lasts at least one frame, and there are 24 in a second: 4s, 8beats, 50frames
+=== damaged_look F
+film "A" { }
+look day {
+ sky 1 0 0 | 0 1 0
+ sun 1 1 1; haze .5 .5 .5; under 1 .5 .5 }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 3:2: sky needs 7 colours (horizon to zenith), here are 2
+=== fault F
+film "chain" { }
+ink a
+look day { a 1 1 1 | .5 .5 .5 | 0 0 0
+ sky 1 0 0 | 0 1 0 | 0 0 1 | 1 1 0 | 0 1 1 | 1 0 1 | 1 1 1
+ sun 1 1 1; haze .5 .5 .5; under 1 .5 .5 }
+fn careful(n: float) -> float { if n < -3 { stop("no") } return n }
+let places = [(careful(t), 0, i) for i in 0..4]
+let two = careful(t); let one = two + 1
+fn shown() -> colour {
+  if one > 3 { return a.lit }
+  return a.half
+}
+ground { fn height(x, z: float) -> float = 0 }
+material Ground 1 { ink = a; paint = shown() }
+shot "up" 2s { camera = Camera(from: (0, .1, 0), to: (0, 1, 1), angle: 90°); sun = (0, .3, -1) }
+--- right
+=== way F
+film "chain" { }
+ink a
+look day { a 1 1 1 | .5 .5 .5 | 0 0 0
+ sky 1 0 0 | 0 1 0 | 0 0 1 | 1 1 0 | 0 1 1 | 1 0 1 | 1 1 1
+ sun 1 1 1; haze .5 .5 .5; under 1 .5 .5 }
+fn keys(n: float) -> float { if n < -3 { stop("no") } return n }
+fn sand_now() -> float = keys(t)
+fn itself(n: int) -> int = n < 1 ? 0 : itself(n - 1)
+fn far(n: int) -> int = itself(n)
+fn table() -> float { var names: [text: float] = [:]; names["a"] = 1; let x = names["a"] else { return 0 }; return x }
+let some = [[1, 2], [3]]
+fn deep() -> int = some[0][0]
+fn middle() -> int = deep()
+material A 2 { ink = a; paint = sand_now() > 1 ? a.lit : a.half }
+material B 3 { ink = a; paint = far(3) > 1 ? a.lit : a.half }
+material C 4 { ink = a; glow = table() > 1 }
+material D 5 { ink = a; glow = middle() > 1 }
+material E 6 { ink = a; glow = keys(1) > 1 }
+material F 7 { ink = a; paint = { let s = "a"; return a.lit } }
+fn where(z: float) -> float { print("{z}"); return z }
+ground { fn height(x, z: float) -> float = 0; fn path_x(z: float) -> float = where(z) }
+material Ground 1 { ink = a }
+shot "up" 2s { camera = Camera(from: (0, .1, 0), to: (0, 1, 1), angle: 90°); sun = (0, .3, -1) }
+--- 6:42: the paint of A calls sand_now, that calls keys. All of this runs on the graphics chip, once for every stroke or pixel, and there it cannot be that the film is stopped. Work it out before: let x = ... at the top of the file
+--- 6:42: the glow of E calls keys. All of this runs on the graphics chip, once for every stroke or pixel, and there it cannot be that the film is stopped. Work it out before: let x = ... at the top of the file
+--- 8:4: the paint of B calls far. All of this runs on the graphics chip, once for every stroke or pixel, and there itself cannot call itself. Use a loop
+--- 10:23: the glow of C calls table. All of this runs on the graphics chip, once for every stroke or pixel, and there it cannot be that a table is kept. Work it out before: let x = ... at the top of the file
+--- 12:20: the glow of D calls middle, that calls deep. All of this runs on the graphics chip, once for every stroke or pixel, and there only lists of numbers, places, colours and structs of these can be read; some is a list [[int]]
+--- 19:44: the paint of F runs on the graphics chip, once for every stroke or pixel, and there it cannot be that a text is used. Work it out before: let x = ... at the top of the file
+--- 20:31: path_x calls where. All of this runs on the graphics chip, once for every stroke or pixel, and there it cannot be that something is printed. Work it out before: let x = ... at the top of the file
+--- note 6:4: from here on keys is your own; that of the engine cannot be reached any more
+=== angles F
+film "A" { }
+look day { sky 1 0 0 | 0 1 0 | 0 0 1 | 1 1 0 | 0 1 1 | 1 0 1 | 1 1 1
+ sun 1 1 1; haze .5 .5 .5; under 1 .5 .5 }
+let wide = 46
+let turn = 200°
+fn cam_a() -> Camera { var c = Camera(from: (0, 2, -9), to: (0, 1, 0)); c.angle = 50; return c }
+shot "1" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0), angle: 46) }
+shot "2" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0), angle: 46.5) }
+shot "3" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0), angle: wide) }
+shot "4" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0), angle: turn) }
+shot "5" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0), angle: 400°) }
+shot "6" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0), angle: 0) }
+shot "7" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0), angle: 4) }
+shot "8" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0), angle: -40°) }
+shot "9" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0), angle: 46 ~> 40°) }
+shot "10" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0), angle: 180°) }
+shot "11" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0), angle: 46° ~> 40°) }
+shot "12" 2s { camera = cam_a() }
+--- 6:83: the angle of the camera is more than a full turn. Do you mean 50°?
+--- 7:71: the angle of the camera is more than a full turn. Do you mean 46°?
+--- (the same in line 9, line 15)
+--- 8:71: the angle of the camera is more than a full turn. Do you mean 46.5°?
+--- 10:71: the angle of the camera lies between 0° and 180°, and this is 200°
+--- 11:71: the angle of the camera lies between 0° and 180°, and this is 400°
+--- 12:71: the angle of the camera lies between 0° and 180°, and this is 0°
+--- 13:71: the angle of the camera lies between 0° and 180°, and this is 229.2°. Do you mean 4°?
+--- 14:71: the angle of the camera lies between 0° and 180°, and this is -40°
+--- 16:72: the angle of the camera lies between 0° and 180°, and this is 180°
+=== mix_looks F
+film "A" { }
+look day { sky 1 0 0 | 0 1 0 | 0 0 1 | 1 1 0 | 0 1 1 | 1 0 1 | 1 1 1
+ sun 1 1 1; haze .5 .5 .5; under 1 .5 .5 }
+look dusk { sun 1 .5 1; rest from day }
+look night { sun 0 .5 1; rest from dusk }
+let looks = [day, dusk, night]
+fn now_look(k: float) -> Look { let i = min(int(k), 1); return mix(looks[i], looks[i + 1], k - i) }
+shot "1" 2s { look = now_look(t); camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "2" 2s { look = mix(mix(day, dusk, .5), looks[2], .3); camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- right
+=== incomplete_in_list F
+film "A" { }
+look day { sky 1 0 0 | 0 1 0 | 0 0 1 | 1 1 0 | 0 1 1 | 1 0 1 | 1 1 1
+ sun 1 1 1; haze .5 .5 .5; under 1 .5 .5 }
+look dusk { sun 1 .5 1 }
+let looks = [day, dusk]
+shot "1" 2s { look = looks[0]; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 4:6: look dusk has no sky and no haze and no under. A look needs sky (7 colours), sun, haze and under
+=== each_place F
+film "A" { }
+ink a
+look day { a 1 1 1 | .5 .5 .5 | 0 0 0
+ sky 1 0 0 | 0 1 0 | 0 0 1 | 1 1 0 | 0 1 1 | 1 0 1 | 1 1 1
+ sun 1 1 1; haze .5 .5 .5; under 1 .5 .5 }
+struct Boat { p: vec3; size: float = 1 }
+let boats = [Boat((0, 0, 1)), Boat((2, 0, 1), 2)]
+let poses = [b.p + (i, 0, 0) for b, i in boats]
+let rounds = [i + 10 * k for i, k in 2..6]
+let many = [x + 1 for x, _ in [1, 2]]
+let more = [i for _, i in [1, 2]]
+let places = [i * 10 + x for x, i in [5, 6, 7]]
+shot "1" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- right
+=== flow_right F
+film "A" { }
+ink a
+look day { a 1 1 1 | .5 .5 .5 | 0 0 0
+ sky 1 0 0 | 0 1 0 | 0 0 1 | 1 1 0 | 0 1 1 | 1 0 1 | 1 1 1
+ sun 1 1 1; haze .5 .5 .5; under 1 .5 .5 }
+fn rings() -> Course = Course(s: spot.p.x, t: spot.p.y + spot.width, along: (1, 0, 0), across: (0, 1, 0))
+let usual = [.soft, .lifts]
+material M 2 { ink = a; flow = rings() }
+material N 3 { ink = a; flow = rings(); paint = spot.s > 2 ? a.lit : a.half }
+material O 4 { paint = spot.t > 2 ? a.lit : a.half; traits = usual }
+material P 5 { paint = spot.t > 2 ? a.lit : a.half; traits = [.soft] + usual }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- right
+=== flow_wrong F
+film "A" { }
+ink a
+look day { a 1 1 1 | .5 .5 .5 | 0 0 0
+ sky 1 0 0 | 0 1 0 | 0 0 1 | 1 1 0 | 0 1 1 | 1 0 1 | 1 1 1
+ sun 1 1 1; haze .5 .5 .5; under 1 .5 .5 }
+fn rings() -> Course = Course(s: spot.p.x, t: spot.dist, along: (1, 0, 0), across: (0, 1, 0))
+fn wide() -> float = spot.width
+fn whole(s: Spot) -> float = s.width
+material A 2 { ink = a; flow = rings() }
+material B 3 { ink = a; flow = Course(s: spot.s, t: spot.p.y, along: (1, 0, 0), across: (0, 1, 0)) }
+material C 4 { paint = spot.width > 1 ? a.lit : a.half }
+material D 5 { paint = wide() > 1 ? a.lit : a.half }
+material E 6 { paint = whole(spot) > 1 ? a.lit : a.half }
+material F 7 { paint = spot.s > 1 ? a.lit : a.half; traits = [.soft] }
+material G 8 { ink = a; glow = spot.t > 1 }
+material H 9 { ink = a; flow = 3 }
+material I 10 { ink = a; along = (0, 1, 0); across = (1, 0, 0); flow = Course(s: 0, t: 0, along: (1, 0, 0), across: (0, 1, 0)) }
+material J 11 { ink = a; flow = { let x = "a"; return Course(s: 0, t: 0, along: (1, 0, 0), across: (0, 1, 0)) } }
+light (c) { return spot.s > 1 ? c : c * .5 }
+world { let w = spot.width }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 16:32: flow wants a Course, and this is a whole number (int)
+--- 17:10: flow says itself how the strokes run: leave out along and across
+--- note 8:4: from here on whole is your own; that of the language cannot be reached any more
+=== flow_wrong2 F
+film "A" { }
+ink a
+look day { a 1 1 1 | .5 .5 .5 | 0 0 0
+ sky 1 0 0 | 0 1 0 | 0 0 1 | 1 1 0 | 0 1 1 | 1 0 1 | 1 1 1
+ sun 1 1 1; haze .5 .5 .5; under 1 .5 .5 }
+fn rings() -> Course = Course(s: spot.p.x, t: spot.dist, along: (1, 0, 0), across: (0, 1, 0))
+fn wide() -> float = spot.width
+fn whole(s: Spot) -> float = s.width
+material A 2 { ink = a; flow = rings() }
+material B 3 { ink = a; flow = Course(s: spot.s, t: spot.p.y, along: (1, 0, 0), across: (0, 1, 0)) }
+material C 4 { paint = spot.width > 1 ? a.lit : a.half }
+material D 5 { paint = wide() > 1 ? a.lit : a.half }
+material E 6 { paint = whole(spot) > 1 ? a.lit : a.half }
+material F 7 { paint = spot.s > 1 ? a.lit : a.half; traits = [.soft] }
+material G 8 { ink = a; glow = spot.t > 1 }
+material J 11 { ink = a; flow = { let x = "a"; return Course(s: 0, t: 0, along: (1, 0, 0), across: (0, 1, 0)) } }
+light (c) { return spot.s > 1 ? c : c * .5 }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 6:47: the flow of A calls rings, and spot.dist is not known there: flow comes first and says how the strokes run. It may read .p .local .n .id .mat .width
+--- 7:22: the paint of D calls wide, and spot.width is not known there: only flow has it
+--- 8:30: the paint of E calls whole, and spot.width is not known there: only flow has it
+--- 10:42: spot.s is not known here: flow comes first and says how the strokes run. It may read .p .local .n .id .mat .width
+--- 11:24: spot.width is not known here: only flow has it
+--- 14:24: spot.s is not known here: its material needs .lifts among its traits, or flow
+--- 15:32: spot.t is not known here: its material needs .lifts among its traits, or flow
+--- 16:44: the flow of J runs on the graphics chip, once for every stroke or pixel, and there it cannot be that a text is used. Work it out before: let x = ... at the top of the file
+--- 17:20: spot.s is not known here: only paint, glow, plain and fade of a material with .lifts or flow have it
+--- note 8:4: from here on whole is your own; that of the language cannot be reached any more
+=== take_right F
+film "A" { }
+ink a
+look day { a 1 1 1 | .5 .5 .5 | 0 0 0
+ sky 1 0 0 | 0 1 0 | 0 0 1 | 1 1 0 | 0 1 1 | 1 0 1 | 1 1 1
+ sun 1 1 1; haze .5 .5 .5; under 1 .5 .5 }
+dial wood: bool = false
+dial far: float = 3
+material Rock 2 { ink = a }
+scenery { if wood { box((0, 0, far), (1, 1, 1), Rock()) } }
+mood storm(k: float) { far = k * 2; scenery { box((0, 0, k), (1, 1, 1), Rock()) } }
+shot "One" 2s { take = 1; wood = true; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)); inside = false }
+shot "Two" 2s { take = 1; wood = true; camera = Camera(from: (0, 2, -8), to: (0, 1, 0)) }
+shot "Three" 2s { take = 2; use storm(3); camera = Camera(from: (0, 2, -8), to: (0, 1, 0)) }
+shot "Four" 2s { take = 2; use storm(3); camera = Camera(from: (0, 2, -8), to: (0, 1, 0)) }
+shot "Five" 2s { take = 0; wood = true; camera = Camera(from: (0, 2, -8), to: (0, 1, 0)) }
+shot "Six" 2s { take = 0; wood = false; camera = Camera(from: (0, 2, -8), to: (0, 1, 0)) }
+--- right
+=== take_wrong F
+film "A" { }
+ink a
+look day { a 1 1 1 | .5 .5 .5 | 0 0 0
+ sky 1 0 0 | 0 1 0 | 0 0 1 | 1 1 0 | 0 1 1 | 1 0 1 | 1 1 1
+ sun 1 1 1; haze .5 .5 .5; under 1 .5 .5 }
+dial wood: bool = false
+dial far: float = 3
+material Rock 2 { ink = a }
+material Ground 1 { ink = a }
+let before = shot.number * 2
+ground { fn height(x, z: float) -> float = far }
+scenery { if wood { box((0, 0, 1), (1, 1, 1), Rock()) } }
+mood storm(k: float) { scenery { box((0, 0, k), (1, 1, 1), Rock()) } }
+shot "1" 2s { take = 1; wood = true; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "2" 2s { take = 1; camera = Camera(from: (0, 2, -8), to: (0, 1, 0)) }
+shot "3" 2s { take = 2; use storm(3); camera = Camera(from: (0, 2, -8), to: (0, 1, 0)) }
+shot "4" 2s { take = 2; use storm(4); camera = Camera(from: (0, 2, -8), to: (0, 1, 0)) }
+shot "5" 2s { take = 3; scenery { box((0, 0, 1), (1, 1, 1), Rock()) }; camera = Camera(from: (0, 2, -8), to: (0, 1, 0)) }
+shot "6" 2s { take = 3; camera = Camera(from: (0, 2, -8), to: (0, 1, 0)) }
+shot "7" 2s { take = 4; inside = true; camera = Camera(from: (0, 2, -8), to: (0, 1, 0)) }
+shot "8" 2s { take = 4; camera = Camera(from: (0, 2, -8), to: (0, 1, 0)) }
+shot "9" 2s { take = 5; far = 2; camera = Camera(from: (0, 2, -8), to: (0, 1, 0)) }
+shot "10" 2s { take = 5; far = 3; camera = Camera(from: (0, 2, -8), to: (0, 1, 0)) }
+--- 11:44: the ground is built once for the take of "9" and "10", and this leans on far, which is not the same in both
+--- 12:14: scenery is built once for the take of "1" and "2", and this leans on wood, which is not the same in both
+--- 13:45: scenery is built once for the take of "3" and "4", and this leans on k, which is not the same in both
+--- 18:25: scenery is built once for the take of "5" and "6": put this into that of the film
+--- 20:34: inside holds for a whole take, and it is not the same in "7" and "8"
+=== take_number F
+film "A" { }
+ink a
+look day { a 1 1 1 | .5 .5 .5 | 0 0 0
+ sky 1 0 0 | 0 1 0 | 0 0 1 | 1 1 0 | 0 1 1 | 1 0 1 | 1 1 1
+ sun 1 1 1; haze .5 .5 .5; under 1 .5 .5 }
+mood m() { take = 1 }
+shot "1" 2s { take = -1; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "2" 2s { take = 1.5; camera = Camera(from: (0, 2, -8), to: (0, 1, 0)) }
+shot "3" 2s { take = shot.number; hold = 0; camera = Camera(from: (0, 2, -8), to: (0, 1, 0)) }
+--- 6:12: take belongs to one shot: set it in the shot itself
+--- 7:22: take is a plain number from 0 to 1000: shots in a row with the same one are a single take, 0 is none
+--- (the same in line 9)
+--- 8:22: take wants a whole number (int), and this may have a fraction (float): floor(x), round(x) or int(x)
+--- 9:42: hold is a plain number: 2 draws every other frame and shows it twice
+=== take_leans_on_shot F
+film "A" { }
+ink a
+look day { a 1 1 1 | .5 .5 .5 | 0 0 0
+ sky 1 0 0 | 0 1 0 | 0 0 1 | 1 1 0 | 0 1 1 | 1 0 1 | 1 1 1
+ sun 1 1 1; haze .5 .5 .5; under 1 .5 .5 }
+material Rock 2 { ink = a }
+let before = shot.number * 2
+scenery { box((0, 0, before), (1, 1, 1), Rock()) }
+shot "1" 2s { take = 1; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "2" 2s { take = 1; camera = Camera(from: (0, 2, -8), to: (0, 1, 0)) }
+--- 8:22: scenery is built once for the take of "1" and "2", and this leans on shot (through before: p.onda:7), which is another one in each
+=== own_dial_take F
+film "A" { }
+ink a
+dial take: float = 3
+look day { a 1 1 1 | .5 .5 .5 | 0 0 0
+ sky 1 0 0 | 0 1 0 | 0 0 1 | 1 1 0 | 0 1 1 | 1 0 1 | 1 1 1
+ sun 1 1 1; haze .5 .5 .5; under 1 .5 .5 }
+shot "1" 2s { take = 1.5; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- right
+=== use_system F
+use system
+film "A" { }
+ink a
+look day { a 1 1 1 | .5 .5 .5 | 0 0 0
+ sky 1 0 0 | 0 1 0 | 0 0 1 | 1 1 0 | 0 1 1 | 1 0 1 | 1 1 1
+ sun 1 1 1; haze .5 .5 .5; under 1 .5 .5 }
+material Rock 2 { ink = a }
+fn way(x: float) -> vec3 = (x * t, 0, 0)
+world { lump(way(1), 1, Rock()) }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 1:1: use system is for programs that draw no film, and here is one (p.onda:2): leave it out
+=== only_ink F
+ink
+--- 1:1: after ink a name is missing
+=== only_shot F
+shot
+--- 1:5: the name of the shot should stand here, in quotes
+=== only_film_2 F
+film
+--- 1:5: the name of the film should stand here, in quotes
+=== cut_in_shot F
+film "A" { }
+ink a
+shot "One" 2s { camera = Camera(from:
+--- 3:32: this ( is never closed
+=== cut_in_look F
+film "A" { }
+ink a
+look day { a 1 1 1 | .5
+--- 3:10: this { is never closed
+=== two_films F
+film "A" { }
+film "B" { }
+--- 2:1: there is a film already (p.onda:1). A film has one; put what you need there, or into a thing that it calls
+=== film_no_block F
+film "A"
+ink a
+look day { a 1 1 1 | .5 .5 .5 | 0 0 0
+ sky 1 0 0 | 0 1 0 | 0 0 1 | 1 1 0 | 0 1 1 | 1 0 1 | 1 1 1
+ sun 1 1 1; haze .5 .5 .5; under 1 .5 .5 }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 1:9: a { should stand here, not the end of the line. Blocks always have { }
+=== python F
+import onda
+def way(x):
+    return x * 2
+for i in range(3):
+    print(way(i))
+--- 1:1: all .onda files of a folder see each other without a word: leave out import
+--- 2:1: def cannot begin a line at the top of a file. Do you mean fn? There stand: let fn thing film ink look material dial mood ground scenery world casters light over shot pass use enum struct
+--- 4:1: for cannot begin a line at the top of a file. There stand: let fn thing film ink look material dial mood ground scenery world casters light over shot pass use enum struct
+=== js F
+const way = (x) => x * 2;
+function draw() { console.log(way(3)); }
+draw();
+--- 1:1: const cannot begin a line at the top of a file. Do you mean let? There stand: let fn thing film ink look material dial mood ground scenery world casters light over shot pass use enum struct
+--- 2:1: function cannot begin a line at the top of a file. Do you mean fn? There stand: let fn thing film ink look material dial mood ground scenery world casters light over shot pass use enum struct
+--- 3:1: draw cannot begin a line at the top of a file. There stand: let fn thing film ink look material dial mood ground scenery world casters light over shot pass use enum struct
+=== c F
+#include <stdio.h>
+int main(void) {
+  float x = 3.0f;
+  for (int i = 0; i < 3; i++) printf("%f\n", x);
+  return 0;
+}
+--- 1:1: there are no # lines. All files of a folder see each other; a constant is `let NAME = value`
+--- 2:1: int cannot begin a line at the top of a file. Do you mean fn? There stand: let fn thing film ink look material dial mood ground scenery world casters light over shot pass use enum struct
+--- 3:13: numbers have no f: write 3.0
+=== still_let_at_0 T
+shot "One" 2s { let a = t * 2; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)); scenery { box(((a at 0s), 0, 0), (1, 1, 1), Rock()) } }
+--- right
+=== still_let_at_t T
+shot "One" 2s { let a = t * 2; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)); scenery { box(((a at t), 0, 0), (1, 1, 1), Rock()) } }
+--- 1:103: scenery stands still for the whole shot, and this leans on t. What moves belongs in world; one moment is chosen with: ... at 0s
+=== still_let_at_half T
+shot "One" 2s { let a = t * 2; let b = a + 1; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)); scenery { box(((b at .5s), 0, 0), (1, 1, 1), Rock()) } }
+--- right
+=== still_let_now T
+shot "One" 2s { let a = t * 2; let b = a + 1; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)); scenery { box((b, 0, 0), (1, 1, 1), Rock()) } }
+--- 1:112: scenery stands still for the whole shot, and this leans on b. What moves belongs in world; one moment is chosen with: ... at 0s
+=== still_let_at_let T
+shot "One" 2s { let a = t * 2; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)); scenery { box(((1.0 at a), 0, 0), (1, 1, 1), Rock()) } }
+--- 1:105: scenery stands still for the whole shot, and this leans on a. What moves belongs in world; one moment is chosen with: ... at 0s
+=== still_param_at_0 T
+mood m(k: float) { scenery { box(((k at 0s), 0, 0), (1, 1, 1), Rock()) } }
+shot "One" 2s { use m(t); camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- right
+=== still_param_now T
+mood m(k: float) { scenery { box((k, 0, 0), (1, 1, 1), Rock()) } }
+shot "One" 2s { use m(t); camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 1:35: scenery stands still for the whole shot, and this leans on k. What moves belongs in world; one moment is chosen with: ... at 0s
+=== still_param_through_let T
+mood m(k: float) { scenery { box(((k at 0s), 0, 0), (1, 1, 1), Rock()) } }
+shot "One" 2s { let a = t; use m(a); camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- right
+=== still_dial_now T
+dial d: float = 0
+ground { fn height(x, z: float) -> float = d }
+shot "One" 2s { let a = t; d = a; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 2:44: height belongs to the ground, which is built once for the whole shot, and this leans on d, which moves
+=== still_top_let_at T
+dial d: float = 0
+let q = d at 0s
+scenery { box((q, 0, 0), (1, 1, 1), Rock()) }
+shot "One" 2s { let a = t; d = a; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- right
+=== still_top_let_now T
+dial d: float = 0
+let q = d
+scenery { box((q, 0, 0), (1, 1, 1), Rock()) }
+shot "One" 2s { let a = t; d = a; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 3:16: scenery stands still for the whole shot, and this leans on d (through q: p.onda:2). What moves belongs in world; one moment is chosen with: ... at 0s
+=== still_nested T
+dial d: float = 0
+scenery { box((((d at t) at 0s), 0, 0), (1, 1, 1), Rock()) }
+shot "One" 2s { d = t; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- right
+=== still_take_start T
+dial d: float = 0
+scenery { box(((d at 0s), 0, 0), (1, 1, 1), Rock()) }
+shot "One" 2s { d = shot.start + t; take = 1; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "Two" 2s { d = shot.start + t; take = 1; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 2:17: scenery is built once for the take of "One" and "Two", and this leans on d, which is not the same in both
+=== still_take_let T
+dial d: float = 0
+scenery { box(((d at 0s), 0, 0), (1, 1, 1), Rock()) }
+shot "One" 2s { let a = t * 2; d = a; take = 1; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "Two" 2s { let a = t * 2; d = a; take = 1; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- right
+=== still_take_let_other T
+dial d: float = 0
+scenery { box(((d at 0s), 0, 0), (1, 1, 1), Rock()) }
+shot "One" 2s { let a = t * 2 + 1; d = a; take = 1; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "Two" 2s { let a = t * 2; d = a; take = 1; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 2:17: scenery is built once for the take of "One" and "Two", and this leans on d, which is not the same in both
+=== still_take_u T
+scenery { box(((shot.u at 1s), 0, 0), (1, 1, 1), Rock()) }
+shot "One" 2s { take = 1; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "Two" 3s { take = 1; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 1:17: scenery is built once for the take of "One" and "Two", and this leans on shot, which is another one in each
+=== still_take_cells T
+mood fly() { camera = Camera(from: (0, 2, -9 + shot.start + t), to: (0, 1, 0)) }
+scenery { for c in cells(20, reach: 100, seed: 1) { box((c.x, 0, c.z), (1, 1, 1), Rock()) } }
+shot "One" 2s { take = 1; use fly() }
+shot "Two" 3s { take = 1; use fly() }
+--- right
+=== still_take_cam0 T
+mood fly() { camera = Camera(from: (0, 2, -9 + shot.start + t), to: (0, 1, 0)) }
+scenery { box((cam.o at 0s), (1, 1, 1), Rock()) }
+shot "One" 2s { take = 1; use fly() }
+shot "Two" 3s { take = 1; use fly() }
+--- 2:16: scenery is built once for the take of "One" and "Two", and this leans on cam, which is not the same in both
+=== still_glide_direct T
+scenery { box((((1 ~> 2) at 1s), 0, 0), (1, 1, 1), Rock()) }
+shot "One" 2s { take = 1; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "Two" 3s { take = 1; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 1:17: scenery is built once for the take of "One" and "Two", and a glide takes as long as its shot, which is not the same in both
+=== still_glide_direct_same T
+scenery { box((((1 ~> 2) at 1s), 0, 0), (1, 1, 1), Rock()) }
+shot "One" 2s { take = 1; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "Two" 2s { take = 1; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- right
+=== still_glide_fn T
+fn f() -> float = g() + 1
+fn g() -> float = 1 -> 2
+scenery { box(((f() at 1s), 0, 0), (1, 1, 1), Rock()) }
+shot "One" 2s { take = 1; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "Two" 3s { take = 1; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 2:19: scenery is built once for the take of "One" and "Two", and a glide takes as long as its shot, which is not the same in both
+=== still_glide_dial_let T
+dial d: float = 0
+scenery { box(((d at 1s), 0, 0), (1, 1, 1), Rock()) }
+shot "One" 2s { let a = 1 ~> 2; d = a; take = 1; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "Two" 3s { let a = 1 ~> 2; d = a; take = 1; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 2:17: scenery is built once for the take of "One" and "Two", and this leans on d, which is not the same in both: a glide takes as long as its shot
+=== still_glide_in_default T
+dial d: float = 1 ~> 2
+scenery { box(((d at 1s), 0, 0), (1, 1, 1), Rock()) }
+shot "One" 2s { take = 1; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "Two" 3s { take = 1; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 2:17: scenery is built once for the take of "One" and "Two", and this leans on d, which is not the same in both: a glide takes as long as its shot
+=== still_glide_camera_only T
+scenery { box((1, 0, 0), (1, 1, 1), Rock()) }
+shot "One" 2s { take = 1; camera = Camera(from: (0, 2 ~> 3, -9), to: (0, 1, 0)) }
+shot "Two" 3s { take = 1; camera = Camera(from: (0, 3 ~> 4, -9), to: (0, 1, 0)) }
+--- right
+=== still_glide_param_set T
+fn f(a: float, b: float = 1 ~> 2) -> float = a + b
+scenery { box((f(1, 2), 0, 0), (1, 1, 1), Rock()) }
+shot "One" 2s { take = 1; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "Two" 3s { take = 1; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- right
+=== part_right T
+let gone = 1.5s
+dial d: float = 0
+shot "One" 2s {
+  camera = Camera(from: (0, 2, (-9 ~> -3 from 10% to 80%)), to: (0, 1, 0), angle: (46° -> 30° from .5s to gone))
+  d = 60 ~> 175 from 0% to 100%
+  sun = (.5, (.6 ~> .7 from shot.length - 1s to shot.length), 0 -> 1 from 25% to 1.5s)
+}
+--- right
+=== part_without_to T
+dial d: float = 0
+shot "One" 2s { d = 1 ~> 2 from 10%; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 2:36: a part of the shot has two ends: from 10% to 80%
+=== part_without_from T
+dial d: float = 0
+shot "One" 2s { d = 1 ~> 2 to 80%; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 2:28: a part of the shot has two ends: from 10% to 80%
+=== part_wrong_way T
+dial d: float = 0
+shot "One" 2s { d = 1 ~> 2 from 80% to 10%; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "Two" 2s { d = 1 ~> 2 from 1s to 1s; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 2:28: this part of the shot ends before it begins
+=== part_share_worked_out T
+dial d: float = 0
+shot "One" 2s { d = 1 ~> 2 from 10% + .1 to 80%; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "Two" 2s { d = 1 ~> 2 from 10% to 80% * 1; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 2:33: a share of the shot stands alone: 10%. What is worked out is in seconds: shot.length * .1 + 1s
+--- (the same in line 3)
+=== part_of_text T
+dial d: float = 0
+shot "One" 2s { d = 1 ~> 2 from "a" to 80%; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 2:34: from wants a number with a fraction (float), and this is a text
+=== part_modulo_stays W
+let x = t % 4; let y = 7 % 4; let z = (1 ~> 2 from t % 1 to 7 % 4)
+print("{x} {y} {z}")
+--- right
+=== part_percent_elsewhere W
+let x = 10%
+print("{x}")
+--- 1:9: 10% is a share of the shot and stands only in a glide: a ~> b from 10% to 80%. As a number it is 0.1
+=== part_of_a_part T
+dial d: float = 0
+shot "One" 2s { d = (1 ~> 2 from 10% to 20%) ~> 3 from 30% to 40%; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- right
+=== part_bare_in_camera T
+shot "One" 2s { camera = Camera(from: (0, 2, -9) ~> (0, 3, -5) from 10% to 80%, to: (0, 1, 0)) }
+--- right
+--- note 1:64: this from belongs to the glide, not to Camera. Brackets make that plain: (a ~> b from ... to ...)
+=== part_bare_in_mix T
+dial d: float = 0
+shot "One" 2s { d = mix(1 ~> 2 from 10% to 80%, 3, .5); camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- right
+=== part_seconds_like_shares T
+dial d: float = 0
+shot "One" 6s { d = 1 ~> 2 from .1 to .8; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- right
+--- note 2:28: these are seconds, and the shot takes 6. Its share is written from 10% to 80%; if seconds are meant, from .1s says so
+=== part_seconds_that_are_meant T
+dial d: float = 0
+shot "One" 6s { d = 1 ~> 2 from .1s to .8s; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "Two" 2s { d = 1 ~> 2 from .1 to .8; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "Three" 6s { d = 1 ~> 2 from .1 to 1; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- right
+=== part_seconds_in_a_mood T
+dial d: float = 0
+mood high() { d = 1 ~> 2 from 0 to .75 }
+shot "One" 2s { use high(); camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "Two" 5s { use high(); camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- right
+--- note 2:26: these are seconds, and the shot takes 5. Its share is written from 0% to 75%; if seconds are meant, from 0s says so
+=== part_system S
+export fn f() -> float = 1 ~> 2 from 1s to 2s
+--- 1:26: ~> belongs to films, and these are system files
+=== part_names W
+let from = 1; let to = 2
+print("{from + to}")
+--- right
+=== coat_right T
+struct Coat { c: colour; shines: bool }
+fn coat_of(id: int) -> Coat = Coat(rgb(1, .5, 0), id % 2 == 0)
+material Coated 8 { let coat = coat_of(spot.id); let base = coat.c * lit[spot.tone]
+  traits = [.soft]; glow = coat.shines; paint = coat.shines ? coat.c : base }
+material Wide 9 { let wide = 4.5; ink = stone; nib = wide; gap = wide / 9 }
+world { box((0, 0, 0), (1, 1, 1), Coated(id: 4)); box((3, 0, 0), (1, 1, 1), Wide()) }
+--- right
+=== coat_after_use T
+material Coated 8 { paint = base; let base = stone.lit }
+world { box((0, 0, 0), (1, 1, 1), Coated(id: 4)) }
+--- 1:29: base is made only in line 1, and what uses it stands below that
+=== coat_var T
+material Coated 8 { var base = stone.lit; paint = base }
+world { box((0, 0, 0), (1, 1, 1), Coated(id: 4)) }
+--- 1:21: a setting keeps its value: write let. In a block { ... } var is fine
+=== coat_fixed_leans_on_spot T
+material Coated 8 { let wide = spot.luck * 3; let more = wide + 1; ink = stone; nib = more }
+world { box((0, 0, 0), (1, 1, 1), Coated(id: 4)) }
+--- 1:32: nib of a material is fixed for the whole film, and this leans on spot. Only paint, glow, plain and fade are worked out for each stroke
+=== coat_fixed_leans_on_time T
+material Coated 8 { let wide = t * 3; ink = stone; nib = wide }
+world { box((0, 0, 0), (1, 1, 1), Coated(id: 4)) }
+--- 1:32: nib of a material is fixed for the whole film, and this leans on t. Only paint, glow, plain and fade are worked out for each stroke
+=== coat_fixed_of_a_part T
+material Coated 8 (c: colour, w: float) { let wide = w * 3; paint = c; nib = wide }
+world { box((0, 0, 0), (1, 1, 1), Coated(rgb(1, 0, 0), 3, id: 4)) }
+--- 1:78: this field of a material is the same for all its parts; wide belongs to one part. Only paint, glow, plain and fade can read it
+=== coat_of_a_part T
+material Coated 8 (c: colour) { let pale = mix(c, rgb(1, 1, 1), .5); paint = spot.tone == .lit ? pale : c }
+world { box((0, 0, 0), (1, 1, 1), Coated(rgb(1, 0, 0), id: 4)) }
+--- right
+=== coat_plain_in_flow T
+material Coated 8 { let far = spot.dist; ink = stone; flow = Course(s: spot.p.x, t: far, along: (1, 0, 0), across: (0, 0, 1)) }
+world { box((0, 0, 0), (1, 1, 1), Coated(id: 4)) }
+--- 1:31: spot.dist is not known here: flow comes first and says how the strokes run. It may read .p .local .n .id .mat .width
+=== coat_not_used T
+material Coated 8 { let far = spot.dist; let name = "a"; ink = stone }
+world { box((0, 0, 0), (1, 1, 1), Coated(id: 4)) }
+--- right
+=== coat_text T check --chip
+material Coated 8 { let name = "a"; paint = name.count > 0 ? stone.lit : stone.half }
+world { box((0, 0, 0), (1, 1, 1), Coated(id: 4)) }
+--- p.onda:1:33: the paint of Coated runs on the graphics chip, once for every stroke or pixel, and there it cannot be that a text is used. Work it out before: let x = ... at the top of the file
+---     material Coated 8 { let name = "a"; paint = name.count > 0 ? stone.lit : stone.half }
+---                                     ^
+--- status 1
+=== coat_thrown T
+material Coated 8 { let _ = 3; paint = stone.lit }
+world { box((0, 0, 0), (1, 1, 1), Coated(id: 4)) }
+--- 1:21: _ stands only in functions and in what draws. In a material give the value a name: let x = ...
+=== coat_other_lines T
+material Coated 8 { paint = stone.lit; if t > 1 { glow = true } }
+world { box((0, 0, 0), (1, 1, 1), Coated(id: 4)) }
+--- 1:40: in a material stand only field = value and let
+=== coat_twice T
+material Coated 8 { let a = 1; let a = 2; paint = stone.lit * a }
+world { box((0, 0, 0), (1, 1, 1), Coated(id: 4)) }
+--- 1:36: a is in use here already (line 1): take another name
+=== coat_lifts T
+material Coated 8 { let all: [Trait] = [.soft, .lifts]; traits = all; ink = stone; paint = stone.lit * (spot.s % 1) }
+material Other 9 { let all: [Trait] = [.soft]; traits = all; ink = stone; paint = stone.lit * (spot.s % 1) }
+world { box((0, 0, 0), (1, 1, 1), Coated(id: 4)); box((0, 0, 0), (1, 1, 1), Other(id: 4)) }
+--- 2:96: spot.s is not known here: its material needs .lifts among its traits, or flow
+=== coat_explain T explain Coated
+material Coated 8 { let coat = noise(t, 0, 1); glow = spot.id == 3; paint = stone.lit * coat }
+world { box((0, 0, 0), (1, 1, 1), Coated(id: 4)) }
+--- Coated: a material, p.onda:1
+---   glow, p.onda:1
+---     leans on spot, p.onda:1
+---   paint, p.onda:1
+---     leans on look, p.onda:1
+---     leans on t, p.onda:1
+--- status 0
+=== casters_right T
+casters { box((cam.o.x, 4, t), (1, 1, 1), Rock()); line((0, 0, 0), (1, 1, 1), .1, rgb(0, 0, 0)) }
+mood gorge() { casters { box((4, 4, 4), (1, 1, 1), Rock()) } }
+shot "One" 2s { use gorge(); casters { box((8, 4, 4), (1, 1, 1), Rock()) }; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- right
+=== casters_twice T
+casters { box((1, 4, 1), (1, 1, 1), Rock()) }
+casters { box((2, 4, 1), (1, 1, 1), Rock()) }
+shot "One" 2s { casters { }; casters { }; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 2:1: there is a casters block already (p.onda:1). A film has one; put what you need there, or into a thing that it calls
+--- 3:30: there is a casters block in this shot already
+=== casters_spot T
+casters { box((spot.p.x, 4, 1), (1, 1, 1), Rock()) }
+--- 1:16: spot is not there yet. A stroke is painted in paint, glow, plain, fade and light
+=== casters_in_film F
+film "Small" { casters { } }
+ink grass
+--- 1:16: this stands by itself, outside the film block
+=== casters_in_a_thing T
+thing a() { casters { box((1, 4, 1), (1, 1, 1), Rock()) } }
+--- 1:13: casters stands at the top of a file, in a shot or in a mood
+=== casters_draw_line T
+casters { draw_line((0, 0, 0), (1, 1, 1), .1, rgb(1, 0, 0)) }
+--- 1:11: picture (through draw_line: onda/film.onda:N) is not there yet. On the finished picture one draws in over { }
+=== casters_system S
+casters { }
+--- 1:1: casters belongs to films, and these are system files
+=== casters_as_a_name T
+let casters = 3
+world { print("{casters}") }
+--- right
+=== casters_take T
+shot "One" 2s { take = 1; casters { box((1, 4, 1), (1, 1, 1), Rock()) }; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "Two" 2s { take = 1; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 1:27: casters is built once for the take of "One" and "Two": put this into that of the film
+=== loop_in_the_film_block F
+film "Small" { let a = max([i * 2 for i in 0..5]); haze_range = Haze(near: 100 * a, far: a, most: a) }
+ink grass
+look day {
+  grass .5 .7 .3 | .3 .5 .3 | .1 .2 .4
+  sky 1 .9 .6 | 1 .8 .6 | .9 .8 .7 | .6 .8 .9 | .3 .7 .9 | .2 .5 .9 | .1 .4 .8
+  sun 1 1 .8; haze .6 .7 .9; under .9 .4 .2
+}
+material Ground 1 { ink = grass; nib = [1, 2, 3][sum([k for k in 0..4])] }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 8:40: there is no [6]: the list has 3, counted from 0
+=== part_wrong_order_known T
+dial d: float = 0
+let a = 2s
+shot "One" 3s { d = 1 -> 2 from a to a; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- right
+=== part_never_begins T
+dial d: float = 0
+shot "One" 4s { d = 60 ~> 175 from 10 to 80; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "Two" 4s { d = 60 ~> 175 from 5s to 6s; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "Three" 9s { d = 60 ~> 175 from 5s to 6s; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- right
+--- note 2:31: the shot takes 4s, so this never begins. Its share is written from 10% to 80%
+--- note 3:31: the shot takes 4s, so this never begins
+=== part_never_arrives T
+dial d: float = 0
+shot "One" 4s { d = 60 ~> 175 from 0 to 80; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "Two" 4s { d = 60 ~> 175 from 0s to 80s; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+shot "Three" 4s { d = 60 ~> 175 from 0 to 4; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- right
+--- note 2:31: the shot takes 4s, so this never arrives. Its share is written from 0% to 80%; if seconds are meant, to 80s says so
+=== group_right T
+scenery { for z in 0..90 by 10 { group (3, z) { box((3, 1, z), (1, 1, 1), Rock()); if z == 20 { continue } } } }
+fn is_far(x, z: float) -> bool = z > 50
+world { hide_groups(is_far) }
+--- right
+=== group_place_in_a_let T
+scenery { let p: vec2 = (1, 2); group (p) { box((3, 1, 0), (1, 1, 1), Rock()) } }
+--- right
+=== group_in_a_thing T
+thing hut(x, z: float) { group (x, z) { box((x, 1, z), (1, 1, 1), Rock()); return } }
+scenery { hut(3, 4) }
+--- right
+=== group_begin T
+scenery { group_begin(); box((3, 1, 0), (1, 1, 1), Rock()); group_end(3, 0) }
+--- 1:11: nothing here is called group_begin. Do you mean group (x, z) { ... }?
+--- 1:61: nothing here is called group_end. Do you mean group (x, z) { ... }?
+=== group_without_place T
+scenery { group { box((3, 1, 0), (1, 1, 1), Rock()) } }
+--- 1:17: a group says where it stands: group (x, z) { ... }
+=== group_one_number T
+scenery { group (3) { box((3, 1, 0), (1, 1, 1), Rock()) } }
+--- 1:17: a group stands at a place of the ground, (x, z), and this is a whole number (int)
+=== group_three_numbers T
+scenery { group (3, 1, 0) { box((3, 1, 0), (1, 1, 1), Rock()) } }
+--- 1:17: a group stands at a place of the ground, (x, z), and this is a place or direction (vec3)
+=== group_in_fn T
+fn f() -> int { group (3, 1) { print("a") }; return 1 }
+--- 1:17: group draws, and here only values are worked out. What draws is a thing: thing f(...) { ... }
+=== group_in_over T
+over { group (3, 1) { draw_disc((0, 0, 0), 1, rgb(1, 0, 0)) } }
+--- 1:8: a group is of the world, and over comes after it
+=== group_in_system S
+export fn f() { group (3, 1) { print("a") } }
+--- 1:17: group belongs to films, and these are system files
+=== group_of_its_own T
+fn group(k: int) -> int = k + 1
+world { print("{group(3)}"); let _ = group(3) }
+--- right
+=== group_names_end T
+scenery { group (3, 1) { let a = 3; box((a, 1, 0), (1, 1, 1), Rock()) }; print("{a}") }
+--- 1:82: nothing here is called a
+=== layer_right T
+thing hut(k: int) { layer k - 1 { box((0, 1, 0), (1, 1, 1), Rock()); if k == 2 { return } } }
+scenery { layer -1 { hut(1); layer 2 { box((0, 1, 0), (1, 1, 1), Rock()) } } }
+world { for i in 0..4 { layer i % 2 { if i == 3 { break }; line((0, 0, 0), (0, 1, 0), .1, stone.lit) } } }
+casters { layer (1) { box((0, 1, 0), (1, 1, 1), Rock()) } }
+over { layer t < 1 ? -2 : 2 { draw_disc((0, 1, 0), 1, rgb(1, 0, 0)) } }
+--- right
+=== layer_worked_out T
+let k = 4
+world {
+  layer (k % 3) - 1 { box((0, 1, 0), (1, 1, 1), Rock()) }
+  layer (k == 1) ? 1 : 0 { box((0, 1, 0), (1, 1, 1), Rock()) }
+  layer [1, -1][k % 2] { box((0, 1, 0), (1, 1, 1), Rock()) }
+  layer (k % 3) -
+    1 { box((0, 1, 0), (1, 1, 1), Rock()) }
+  layer max(k - 9, -2) { box((0, 1, 0), (1, 1, 1), Rock()) }
+}
+--- right
+=== layer_of_its_own_with_brackets T
+fn layer(k: int) -> nothing? { if k > 3 { return none("no") } }
+world { layer(2) else { return }; if t > 1 { layer(5) else { return } } }
+--- right
+=== layer_of_its_own T
+let layer = 3
+fn deeper(layer: int) -> int { var layer_ = layer; layer_ += 1; return layer_ }
+world { var layer = [1, 2]; layer[0] = 2; layer += [deeper(layer[1])]; print("{layer.count}") }
+--- right
+=== layer_a_thing_of_its_own T
+thing layer(k: int) { box((0, 1, 0), (1, 1, 1), Rock()) }
+world { layer(3); layer (2) { layer(1) } }
+--- right
+=== layer_3 T
+world { layer 3 { box((0, 1, 0), (1, 1, 1), Rock()) } }
+--- 1:15: a layer is a whole number from -2, behind all others, to 2, before all others, and this is 3
+=== layer_known_too_low T
+let deep = -3
+world { layer deep { box((0, 1, 0), (1, 1, 1), Rock()) } }
+--- 2:15: a layer is a whole number from -2, behind all others, to 2, before all others, and this is -3
+=== layer_without_number T
+world { layer { box((0, 1, 0), (1, 1, 1), Rock()) } }
+--- 1:15: a layer says which one it is: layer -1 { ... }
+=== layer_without_block T
+world { layer -1; box((0, 1, 0), (1, 1, 1), Rock()) }
+--- 1:9: the { } with what lies in this layer is missing: layer -1 { ... }
+=== layer_without_block_2 T
+world { layer 1 box((0, 1, 0), (1, 1, 1), Rock()) }
+--- 1:9: the { } with what lies in this layer is missing: layer -1 { ... }
+=== layer_block_below T
+world {
+  layer 1
+  { box((0, 1, 0), (1, 1, 1), Rock()) }
+}
+--- 2:10: a { should stand here, not the end of the line. Blocks always have { }
+=== layer_half T
+world { layer .5 { box((0, 1, 0), (1, 1, 1), Rock()) } }
+--- 1:15: the number of a layer wants a whole number (int), and this may have a fraction (float): floor(x), round(x) or int(x)
+=== layer_in_fn T
+fn f() -> int { layer 1 { print("a") }; return 1 }
+--- 1:17: layer draws, and here only values are worked out. What draws is a thing: thing f(...) { ... }
+=== layer_in_paint T
+material Wall 4 { ink = stone; paint = { layer 1 { return stone.lit } } }
+--- 1:42: layer draws, and here only values are worked out. What draws is a thing: thing name(...) { ... }
+=== layer_in_system S
+export fn f() { layer 1 { print("a") } }
+--- 1:17: layer belongs to films, and these are system files
+=== layer_names_end T
+world { layer 1 { let a = 3; box((0, 1, 0), (1, 1, 1), Rock()) }; print("{a}") }
+--- 1:75: nothing here is called a
+=== lit_above_1 F
+film "Small" { }
+ink grass
+look day {
+  grass .5 .7 .3 | .3 .5 .3 | .1 .2 .4
+  sky 1 .9 .6 | 1 .8 .6 | .9 .8 .7 | .6 .8 .9 | .3 .7 .9 | .2 .5 .9 | .1 .4 .8
+  sun 1 1 .8; haze .6 .7 .9; under .9 .4 .2
+  lit 1.08 1.03 .96 | .80 .78 .90 | .48 .46 2
+}
+material Ground 1 { ink = grass }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- right
+=== lit_above_2 F
+film "Small" { }
+ink grass
+look day {
+  grass .5 .7 .3 | .3 .5 .3 | .1 .2 .4
+  sky 1 .9 .6 | 1 .8 .6 | .9 .8 .7 | .6 .8 .9 | .3 .7 .9 | .2 .5 .9 | .1 .4 .8
+  sun 1 1.2 .8; haze .6 .7 .9; under .9 .4 .2
+  lit 255 250 240 | .80 .78 .90 | .48 .46 .70
+}
+material Ground 1 { ink = grass }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 6:9: colours go from 0 to 1, and sun has 1.2
+--- 7:7: lit is a tint, from 0 to 2, and here it has 255
+=== place_right T
+thing wheel(id: int) {
+  lump((0, 0, 0), .4, Rock(id: id))
+  for k in 0..8 { place (turn: 45° * k, axis: (0, 0, 1)) { box((1.5, 0, 0), (1.2, .1, .2), Rock(id: id + 1 + k)) } }
+}
+scenery { place ((3, 0, 4), turn: .5) { tree((0, 0, 0), 4, Rock()); group (0, 0) { quad((0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), Rock()) } } }
+world {
+  for k in 0..4 { place ((k * 2, 1, 0), turn: t, size: .5) { if k == 2 { continue }; wheel(100 + 20 * k) } }
+  place () { place ((1, 2, 3)) { line((0, 0, 0), placed((0, 0, 0)), .1, rgb(1, 0, 0)) } }
+}
+over { place ((0, 3, 0), size: 2) { draw_disc((0, 0, 0), .5, rgb(1, 0, 0)) } }
+--- right
+=== place_without_block W
+place ((1, 2, 3))
+place((1, 2, 3), turn: 2)
+--- 1:1: the { } with what stands at this place is missing: place ((x, y, z)) { ... }
+--- (the same in line 2)
+=== place_without_place W
+place { box((0, 0, 0), (1, 1, 1), Rock()) }
+--- 1:7: a place says where it is: place ((x, y, z)) { ... }
+=== place_without_its_own_brackets W
+place (1, 2, 3) { box((0, 0, 0), (1, 1, 1), Rock()) }
+place (1, 2 * t, -3, turn: 45°) { box((0, 0, 0), (1, 1, 1), Rock()) }
+for c in cells(20, reach: 50, seed: 1) { place (c.x, rnd(c.a, c.b, 1), c.z) { box((0, 0, 0), (1, 1, 1), Rock()) } }
+place ((1, 2, 3), t, (0, 0, 1)) { box((0, 0, 0), (1, 1, 1), Rock()) }
+--- 1:1: a place has brackets of its own: place ((x, y, z), turn: a) { ... }
+--- (the same in line 2, line 3)
+=== place_as_value W
+let a = place ((1, 2, 3)) { box((0, 0, 0), (1, 1, 1), Rock()) }
+--- 1:27: the statement should end before {
+=== place_as_value_without_block W
+let a = place ((1, 2, 3))
+--- 1:1: this gives no value
+--- 1:9: the { } with what stands at this place is missing: place ((x, y, z)) { ... }
+=== place_wrong_values W
+place ((1, 2)) { box((0, 0, 0), (1, 1, 1), Rock()) }
+place ((1, 2, 3), "a") { }
+place ((1, 2, 3), at: 3) { }
+place (axis: 3, size: (1, 2, 3)) { }
+place ((1, 2, 3), 1, (0, 1, 0), 1, 7) { }
+--- 1:8: centre of place wants a place or direction (vec3), and this is a vec2
+--- 2:20: turn of place wants a number with a fraction (float), and this is a text
+--- 3:19: place has no at. It takes centre, turn, axis, size
+--- 4:14: axis of place wants a place or direction (vec3), and this is a whole number (int)
+--- 4:23: size of place wants a number with a fraction (float), and this is a place or direction (vec3)
+--- 5:36: place does not take so many values. It takes centre: vec3, turn: float, axis: vec3, size: float
+=== place_in_fn T
+fn f() -> int { place ((1, 2, 3)) { print("a") }; return 1 }
+--- 1:17: place draws, and here only values are worked out. What draws is a thing: thing f(...) { ... }
+=== place_in_a_stroke T
+material Odd 7 { ink = stone; paint = { place ((1, 2, 3)) { }; return rgb(1, 0, 0) } }
+--- 1:41: place draws, and here only values are worked out. What draws is a thing: thing name(...) { ... }
+=== place_in_system S
+export fn f() { place ((1, 2, 3)) { print("a") } }
+--- 1:17: place belongs to films, and these are system files
+=== place_of_its_own T
+fn place(k: int) -> int = k + 1
+let place_2 = place(3)
+world { print("{place(3)} {place_2}"); place ((0, place(1), 0)) { box((0, 0, 0), (1, 1, 1), Rock()) } }
+--- right
+=== place_as_a_name W
+let place = 3; print("{place}")
+for place in 0..3 { print("{place}") }
+--- 2:5: place is in use here already (line 1): take another name
+=== place_names_end W
+place ((1, 2, 3)) { let a = 3; box((a, 0, 0), (1, 1, 1), Rock()) }
+print("{a}")
+--- 2:9: nothing here is called a
+=== place_moves_in_scenery T
+scenery { place ((1, 2, 3), turn: t) { box((0, 0, 0), (1, 1, 1), Rock()) } }
+--- 1:35: scenery stands still for the whole shot, and this leans on t. What moves belongs in world; one moment is chosen with: ... at 0s
+=== place_moves_in_a_thing_of_scenery T
+thing wheel() { place (turn: 2 * t) { box((0, 0, 0), (1, 1, 1), Rock()) } }
+scenery { wheel() }
+--- 2:11: scenery stands still for the whole shot, and this leans on t (through wheel: p.onda:1). What moves belongs in world; one moment is chosen with: ... at 0s
+=== placed_and_turned T
+fn up() -> vec3 = turned((0, 1, 0))
+let chimney = placed((0, 3, 0))
+material Sheen 7 { ink = stone; paint = mix(stone.lit, rgb(1, 1, 1), up().y + turned((1, 0, 0)).x + placed(spot.p).y) }
+world { place ((1, 2, 3)) { let p = placed((0, 1, 0)); box(p, (1, 1, 1), Sheen()) }; print("{chimney}") }
+--- right
+=== turned_in_the_world W
+print("{turned((0, 1, 0))}")
+--- 1:9: spot (through turned: onda/film.onda:N) is not there yet. A stroke is painted in paint, glow, plain, fade and light
+=== turned_in_light T
+light (c) { return c * turned((0, 1, 0)).y }
+--- 1:24: how its thing is turned knows only a stroke of a material, in paint, glow, plain, fade and flow. light comes after them
+=== turned_in_light_by_a_function T
+fn up() -> float = turned((0, 1, 0)).y
+light (c) { return c * up() }
+--- 1:20: how its thing is turned knows only a stroke of a material, in paint, glow, plain, fade and flow. light comes after them
+=== course_alone T
+fn a() -> Course = Course(s: spot.p.x, t: spot.p.y)
+fn b() -> Course = Course(s: spot.p.x, t: spot.p.y, along: (1, 0, 0))
+fn c() -> Course = Course(spot.p.x, spot.p.y, across: (1, 0, 0), length: 3)
+material A 11 { ink = stone; flow = a() }
+material B 12 { ink = stone; flow = b() }
+material C 13 { ink = stone; flow = c() }
+world { box((0, 0, 0), (1, 1, 1), A()); box((0, 0, 0), (1, 1, 1), B()); box((0, 0, 0), (1, 1, 1), C()) }
+--- 2:20: Course needs along and across, or neither: then the engine finds out by itself how the strokes run
+--- (the same in line 3)
+=== name_in_use W
+let p = 3
+let q = { let p = 2; return p }
+for p in 0..3 { print("{p}") }
+print("{p} {q}")
+--- 2:15: p is in use here already (line 1): take another name
+--- (the same in line 3)
+=== name_in_use_of_a_parameter T
+fn f(p: int) -> int { let p = 2; return p }
+--- 1:27: p is in use here already (line 1): take another name
+=== no_ground_material F
+film "Small" { }
+ink grass
+look day {
+  grass .5 .7 .3 | .3 .5 .3 | .1 .2 .4
+  sky 1 .9 .6 | 1 .8 .6 | .9 .8 .7 | .6 .8 .9 | .3 .7 .9 | .2 .5 .9 | .1 .4 .8
+  sun 1 1 .8; haze .6 .7 .9; under .9 .4 .2
+}
+material Rock 2 { ink = grass }
+ground { fn height(x, z: float) -> float = 0 }
+shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
+--- 9:1: the ground needs a material with the number 1: material Ground 1 { ink = ... }. Or leave ground { } out: then there is none
+=== keys_of_places W
+let ways = [(0, (1, 2, 3)), (2, (4, 5, 6))]
+let a = keys(t, [(0, (0, 52, -46)), (2, (1, 52, -32)), (3.5, (1, 0, 0))], ends: .running)
+let b = keys(t, [(0, (0, 1)), (2, (1, 1))], every: 4)
+let c = keys(t, [(0, day.haze), (8, rgb(1, .6, .4))], way: .eased)
+let d = keys(t, [(0, 1), (2, 3)], ends: .running)
+let e = keys(t, [(k, (k, 1, 0)) for k in 0..3]) + keys(t, ways)
+box(a + e, (b.x, b.y, d), Rock())
+line(a, e, .1, c)
+--- right
+=== keys_of_places_top T
+fn for_one(k: int) -> Key3 = (k, (k, 1, 0))
+world { box(keys(t, [for_one(k) for k in 0..3]), (1, 1, 1), Rock()) }
+--- right
+=== keys_mixed W
+let a = keys(t, [(0, (0, 52, -46)), (2, 3)])
+let b = keys(t, [(0, 1), (2, (1, 2, 3))])
+let c = keys(t, [(0, 1, 2), (2, 1, 3)])
+let d = keys(t, [3, 4])
+let e = keys(t, [(0, day), (1, day)])
+let f = keys(t, (0, 1))
+let g = keys(t, [])
+--- 1:37: the stops of keys have values of one kind: a vec3 and a number
+--- 2:26: the stops of keys have values of one kind: a number and a vec3
+--- 3:17: the stops of keys are pairs (x, value) in a list, [(0, 1), (2, 5)], and a value is a number, a vector or a colour. This is a list [vec3]
+--- 4:17: the stops of keys are pairs (x, value) in a list, [(0, 1), (2, 5)], and a value is a number, a vector or a colour. This is a list [int]
+--- 5:22: a vector is made of numbers, and this is a look
+--- 6:17: the stops of keys are pairs (x, value) in a list, [(0, 1), (2, 5)], and a value is a number, a vector or a colour. This is a vec2
+=== keys_wrong_ends W
+let a = keys(t, [(0, 1), (2, 3)], ends: .stopping)
+let b = keys(t, [(0, 1), (2, 3)], .running)
+--- 1:41: Ends has no .stopping. Do you mean .resting?
+--- 2:35: every of keys wants a number with a fraction (float), and this is an Ends

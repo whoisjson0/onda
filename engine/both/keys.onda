@@ -1,0 +1,24 @@
+// keys.onda: a value that goes from key to key. A key: x is the time, y the value.
+use system
+
+let straight = 0                                  // STRAIGHT and EASED of onda.h
+let eased = 1
+
+fn rise(a, b: vec3) -> float {                    // in a second, from one key to the next
+  let h = b.x - a.x
+  return h > 0 ? (b.y - a.y) / h : 0
+}
+// How fast SMOOTH passes a key. It rests where it turns round, so it never swings past a key.
+fn pace(last, key, next: vec3) -> float {
+  let before = rise(last, key); let after = rise(key, next)
+  return before * after > 0 ? 2 * before * after / (before + after) : 0
+}
+// From a to b, at time t. It also rests at both ends, beyond which the value stands.
+export fn between_keys(t: float, how: int, last, a, b, next: vec3, is_first, is_last: bool) -> float {
+  let h = b.x - a.x; let u = (t - a.x) / h; let v = 1 - u
+  if how == straight { return mix(a.y, b.y, u) }
+  let value = mix(a.y, b.y, u * u * (3 - 2 * u))
+  if how == eased { return value }
+  let from = is_first ? 0.0 : pace(last, a, b); let to = is_last ? 0.0 : pace(a, b, next)
+  return value + h * u * v * (from * v - to * u)
+}

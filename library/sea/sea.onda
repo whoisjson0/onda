@@ -1,0 +1,299 @@
+// sea: open water with the waves of the film's wind, and a still lake that mirrors the land
+// Six trains of waves, each as long, as high and as quick as this wind makes them, a little across each other so that
+// they never fall in step. Water goes round in each: so crests are sharp and troughs are wide. The small ones only tilt
+// what mirrors. A stroke asks: a look that comes from the camera and goes on from here, does it meet land, sky or sun?
+
+use wind
+use walls
+
+// Water that mirrors nothing: with light through it, half, deep
+export ink sea_tones =
+  mix(look.sky[4], look.sky[2], .35) * rgb(.50, .86, .80)
+  | mix(look.sky[6], look.sky[4], .45) * rgb(.42, .70, .76)
+  | mix(look.sky[6], look.under, .20) * rgb(.36, .56, .68)
+// Foam
+export ink sea_foam =
+  mix(look.haze, mix(#FFFFFF, look.sun, .4), mix(.50, .86, light_sky()))
+  | mix(mix(look.haze, look.sky[3], .4), mix(#FFFFFF, look.sun, .4), .34)
+  | mix(look.haze, look.sky[4], .5)
+// What the boxes in sea_walls look like in the mirror if sea_inks does not say: weathered wood
+export ink sea_mirrored =
+  mix(look.haze, #7A6350, .80)
+  | mix(look.haze, look.under, .45) * rgb(.80, .68, .60)
+  | mix(look.haze, look.under, .80) * rgb(.80, .70, .64)
+// How high the water stands. It may change: a tide
+export dial sea_level: float = 0
+
+fn light_sky() -> float = smooth(.25, .5, .3 * look.sky[1].r + .6 * look.sky[1].g + .1 * look.sky[1].b)
+// Something round that stands in the water, a rock: its middle, and how far it reaches from there. Three of different
+// size make a better one than a single one
+export struct SeaRock {
+  p: vec3
+  size: float
+}
+// All the rocks that stand in it: the sea foams at them, a lake mirrors them
+export dial sea_rocks: [SeaRock] = []
+// All the boxes in it or near it, as the library walls has them: a pier, a boat, a house at the shore
+export dial sea_walls: [Wall] = []
+// The inks of these boxes, for the mirror, in the same order; the last one holds for all that follow
+export dial sea_inks: [Ink] = []
+fn near(x, z: float) -> float {                   // metres to the nearest, below 0 inside; small ones foam less
+  var best = 1000.0
+  for k in sea_rocks { best = min(best, (hypot(x - k.p.x, z - k.p.z) - .92 * k.size) * max(1, 4 / k.size)) }
+  for w in sea_walls {
+    let up = turned_by((0, 1, 0), w.axis, -w.turn)
+    let tall = abs(up.x) * w.half.x + abs(up.y) * w.half.y + abs(up.z) * w.half.z
+    if w.centre.y - tall > sea_level + .3 || w.centre.y + tall < sea_level { continue }
+    let q = turned_by((x - w.centre.x, sea_level - w.centre.y, z - w.centre.z), w.axis, -w.turn)
+    let dx = abs(q.x) - w.half.x
+    let dz = abs(q.z) - w.half.z
+    let off = max(dx, dz) < 0 ? max(dx, dz) : hypot(max(dx, 0), max(dz, 0))
+    best = min(best, off * max(1, 3 / min(w.half.x, w.half.z)))
+  }
+  return best
+}
+fn turned_by(v, axis: vec3, a: float) -> vec3 {
+  let n = norm(axis)
+  return v * cos(a) + cross(n, v) * sin(a) + n * (dot(n, v) * (1 - cos(a)))
+}
+
+// ---- the waves of a wind
+// k: 360° / its length; high: half its height; runs: turns a second
+struct Train {
+  way: vec2
+  k, high, runs, late: float
+}
+let speed_most = hypot(wind_most.x, wind_most.z)
+let longest = clamp(.5 * speed_most * speed_most, 5, 130)  // metres from crest to crest
+let trains = trains_of()
+fn trains_of() -> [Train] {
+  let main = speed_most > .2 ? atan2(wind_most.z, wind_most.x) : 60°
+  var all: [Train] = []
+  for i in 0..6 {
+    let long = min(longest * [1, .64, .41, .25, .15, .085][i], [200, 80, 40, 19, 9, 4.5][i])
+    let a = main + [4°, -23°, 27°, -11°, 41°, -38°][i]
+    let k = 360° / long
+    all += [Train((cos(a), sin(a)), k, [.105, .095, .09, .09, .08, .07][i] / k * smooth(.3, 5, speed_most),
+      sqrt(9.81 * k), 2.4 * i)]
+  }
+  return all
+}
+let clock = shot.start + t
+fn calm(x, z: float) -> float = smooth(-.2, .045 * longest + .6, sea_level - height(x, z))  // near land they flatten
+// Where the water that rests at x, z is now
+fn moved(x, z, much, time: float) -> vec3 {
+  var p = (x, sea_level, z)
+  for w in trains {
+    let a = (x * w.way.x + z * w.way.y) * w.k - w.runs * time + w.late
+    let c = cos(a) * w.high * much
+    p += (w.way.x * c, sin(a) * w.high * much, w.way.y * c)
+  }
+  return p
+}
+// How high the water stands at x, z; time: seconds of the shot, without it now. For what floats
+export fn sea_height(x, z: float, time: float = t) -> float {
+  let much = calm(x, z)
+  let when = shot.start + time
+  var q = (x, z)
+  for i in 0..3 {
+    let p = moved(q.x, q.y, much, when)
+    q += (x - p.x, z - p.z)
+  }
+  return moved(q.x, q.y, much, when).y
+}
+// Seconds since the last large wave came to p: spray(rock, age: sea_since(rock))
+export fn sea_since(p: vec3) -> float {
+  let w = trains[0]
+  return (turns_at(p) % 1) * 360° / w.runs
+}
+// Which wave that was, for a seed: 1, 2, 3 ...
+export fn sea_count(p: vec3) -> int = int(floor(turns_at(p)))
+fn turns_at(p: vec3) -> float {
+  let w = trains[0]
+  return (w.runs * clock - (p.x * w.way.x + p.z * w.way.y) * w.k - w.late + 90°) / 360° + 1000
+}
+
+// ---- the net: fine near the camera, wide far off, as wide as the picture
+let eye = max(cam.o.y - sea_level, .5)
+let half_view = mix(atan(cam.cx / cam.zoom) + 14°, 180°, smooth(.55, .8, -cam.ahead.y))
+let heading = atan2(cam.ahead.x, cam.ahead.z)
+let nearest = .55 * eye
+thing net(rows, columns: int, much: float, part: Part) {
+  var ps: [vec3] = []
+  var ms: [vec3] = []
+  let grow = pow(14000 / nearest, 1.0 / rows)
+  for r in 0..=rows {
+    let far = r == 0 ? 0 : nearest * pow(grow, r)
+    for c in 0..=columns {
+      let a = heading + half_view * (2.0 * c / columns - 1)
+      let x = cam.o.x + far * sin(a)
+      let z = cam.o.z + far * cos(a)
+      let m = much * smooth(60 * longest, 12 * longest, far)
+      ps += [m > .001 ? moved(x, z, m * calm(x, z), clock) : (x, sea_level, z)]
+      ms += [(x, z, 0)]
+    }
+  }
+  mesh(columns, ps, part, ms)
+}
+
+// The sea, out to the horizon. Its waves are those of the film's wind: set the dial `wind`
+export thing sea() { net(130, 110, 1, Water(1)) }
+// A lake: the same water, still. It mirrors the land, and gusts run over it as dark patches
+export thing lake() { net(60, 60, 0, Water(0)) }
+
+material Water (open: float) {
+  traits = [.noedge, .nocrease]
+  nib = 9
+  length = 8
+  gap = 0
+  haze = .8
+  flow = Course(s: spot.local.x * trains[0].way.y - spot.local.y * trains[0].way.x,
+    t: spot.local.x * trains[0].way.x + spot.local.y * trains[0].way.y)
+  paint = water_paint(open)
+}
+
+// The slope of the water here, and how much a crest is pressed together: that is where it breaks
+fn slope_at(x, z, much, fine, time: float) -> vec3 {
+  var s = (0.0, 0.0, 0.0)
+  for w in trains {
+    let a = (x * w.way.x + z * w.way.y) * w.k - w.runs * time + w.late
+    // what is finer than a stroke is left out
+    let steep = w.high * w.k * much * smooth(.5, 2, 6.28 / w.k / fine)
+    s += (w.way.x * cos(a) * steep, sin(a) * steep, w.way.y * cos(a) * steep)
+  }
+  return s
+}
+fn water_paint(open: float) -> colour {
+  let p = spot.p
+  let x = spot.local.x
+  let z = spot.local.y
+  let to = norm(p - cam.o)
+  let deep = sea_level - height(x, z)
+  let much = open * smooth(-.2, .045 * longest + .6, deep)
+  let fine = max(spot.dist * .006, .05)
+  let s = slope_at(x, z, much, fine, clock)
+  let gust = noise((x - wind_most.x * clock) / 38 + 900, (z - wind_most.z * clock) / 22 + 900, 911)
+  let ruffled = open > .5 ? .05 + .004 * speed_most : .006 + .05 * smooth(.52, .72, gust) * smooth(.5, 3, speed_most)
+  let n = norm((-s.x + ruffled * wander(17 * spot.luck, 912), 1 - .3 * s.y, -s.z + 2.2 * ruffled * spot.luck))
+  let facing = max(-dot(to, n), 0)
+  let r = to + n * (2 * facing)
+  let up = norm((r.x, max(abs(r.y), .012), r.z))
+  let foam = foam_at(p, x, z, deep, much, fine)
+  if foam > 0 { return foam > 1.5 ? sea_foam.lit : sea_foam.half }
+  // the flatter one looks, the more
+  let mirrors = .04 + .96 * pow(1 - min(facing, 1), open > .5 ? 3.2 : 2.6)
+  let high = (p.y - sea_level) / max(trains[0].high * 2, .2)
+  let through = .45 * high + .8 * s.y + .5 * dot(n, norm(sun)) - .25 + .30 * spot.luck + smooth(2.5, .3, deep)
+  let own = through > .55 ? sea_tones.lit : through > .12 ? sea_tones.half : sea_tones.shade
+  let glitter = cos((sun_size + .5 * ruffled + .02) * (1.4 + 1.6 * spot.luck))
+  if dot(up, norm(sun)) > glitter && free(p, norm(sun)) { return sun_colour }
+  return mirrors > .42 + .34 * spot.luck ? mix(met(p, up, open), own,
+    open > .5 ? mix(.30, .66, smooth(3, 14, speed_most)) : .10) : mix(own, met(p, up, open), .6 * mirrors)
+}
+// A look from o along v between two planes at -half and half: where it goes in and where out
+fn into(o, v, half: float) -> vec2 {
+  let q = abs(v) < 1e-5 ? 1e-5 : v
+  let a = (-half - o) / q
+  let b = (half - o) / q
+  return (min(a, b), max(a, b))
+}
+// Does the sun reach this place, or does land stand before it?
+fn free(p, way: vec3) -> bool {
+  if way.y < -.02 { return false }
+  var far = 3 * (1 + .16 * spot.luck)
+  for k in 0..40 {
+    let q = p + way * far
+    if height(q.x, q.z) > q.y { return false }
+    far *= 1.19
+  }
+  return true
+}
+// What a look meets that goes on from the water: the land, or the sky
+fn met(p, way: vec3, open: float) -> colour {
+  var first = 1e6
+  var c = haze                                    // the nearest thing that stands in the way
+  for k, i in sea_rocks {                         // a rock: round, with an outline of nine corners
+    let to = k.p - p
+    let far = dot(to, way)
+    let d = way * far - to
+    let off = len(d)
+    if far < 0 || far - k.size > first || off > 1.12 * k.size { continue }
+    let level = max(hypot(way.x, way.z), .01)
+    let corner = atan2(d.y, (d.x * way.z - d.z * way.x) / level) / 40° + 9
+    let n = int(floor(corner))
+    let edge = mix(rnd(i, n % 9, 931), rnd(i, (n + 1) % 9, 931), corner - n)
+    if off > k.size * (.76 + .32 * edge + .05 * spot.luck) { continue }
+    first = far - k.size
+    let out = d / k.size
+    let steep = norm(out * .9 - way * sqrt(max(1 - dot(out, out), .1)))
+    let own = kind(p + way * far, norm((steep.x, .05, steep.z)))
+    let bright = dot(steep, norm(sun)) + .1 * spot.luck
+    c = mix(bright > .45 ? own.lit : bright > .10 ? own.half : own.shade, haze, .06)
+  }
+  for w, i in sea_walls {                         // a box: through which of its faces does the look go in?
+    let o = turned_by(p - w.centre, w.axis, -w.turn)
+    let v = turned_by(way, w.axis, -w.turn)
+    let a = into(o.x, v.x, w.half.x)
+    let b = into(o.y, v.y, w.half.y)
+    let e = into(o.z, v.z, w.half.z)
+    let far = max(a.x, max(b.x, e.x))
+    if far < 0 || far > first || far > min(a.y, min(b.y, e.y)) { continue }
+    let n = far == a.x ? (v.x > 0 ? -1.0 : 1.0, 0, 0) : far == b.x ? (0, v.y > 0 ? -1.0 : 1.0, 0) : (0, 0,
+      v.z > 0 ? -1.0 : 1.0)
+    first = far
+    let bright = dot(turned_by(n, w.axis, w.turn), norm(sun)) + .1 * spot.luck
+    let own = sea_inks.count > 0 ? sea_inks[min(i, sea_inks.count - 1)] : sea_mirrored
+    c = mix(bright > .45 ? own.lit : bright > .1 ? own.half : own.shade, haze, .06)
+  }
+  if first < 1e6 { return c }
+  if way.y < .75 {
+    var far = 3 * (1 + .16 * spot.luck)
+    for k in 0..21 {
+      let q = p + way * far
+      let land = height(q.x, q.z)
+      if land > q.y {
+        let l = facing_at(q.x, q.z, .05 * far + 2)
+        let own = kind_of(q, l)
+        return mix(own, haze, clamp(far / 5000, 0, .6))
+      }
+      far *= 1.42
+    }
+  }
+  return sky_at(way)
+}
+fn facing_at(x, z, wide: float) -> vec3 = norm((height(x - wide, z) - height(x + wide, z), 2 * wide,
+  height(x, z - wide) - height(x, z + wide)))
+fn kind_of(q, l: vec3) -> colour {                // the colour the land has there
+  let own = kind(q, l)
+  let bright = dot(l, norm(sun)) + .1 * spot.luck
+  return bright > .45 ? own.lit : bright > .10 ? own.half : own.shade
+}
+// 0 none, 1 thin, 2 white. Crests that break, and the edge that washes to and fro where it meets land and rock
+fn foam_at(p: vec3, x, z, deep, much, fine: float) -> float {
+  let torn = .6 * noise(x / 3.1 + 900, z / 3.1 + 900, 921) + .4 * noise(x / 1.1 + 900, z / 1.1 + 900, 922)
+  if much > .3 && speed_most > 5 {                // it breaks on top, and what broke a moment ago is left behind it
+    let breaks = max(slope_at(x, z, much, fine, clock).y,
+      .82 * slope_at(x, z, much, fine, clock - .9).y) + .30 * (torn - .5) + .06 * spot.luck
+    let edge = mix(.40, .19, smooth(5, 18, speed_most))
+    if breaks > edge { return breaks > edge + .06 ? 2 : 1 }
+  }
+  if speed_most > 10 {                            // a storm draws the old foam out into streaks along the wind
+    let along = x * trains[0].way.x + z * trains[0].way.y
+    let across = z * trains[0].way.x - x * trains[0].way.y
+    if noise(along / 3.5 + 900, across / .45 + 900, 925) * noise(along / 40 + 900, across / 9 + 900, 926) > mix(.66,
+      .47, smooth(10, 25, speed_most)) - .10 * spot.luck {
+      return 1
+    }
+  }
+  let steep = hypot(height(x + 1, z) - height(x - 1, z), height(x, z + 1) - height(x, z - 1)) / 2
+  let shore = deep / max(steep, .02)
+  let size = clamp(.35 + .12 * speed_most, .35, 2.4) * mix(.25, 1, much > 0 ? 1 : 0)
+  let beat = trains[0].runs * .5
+  let off = min(shore, near(x, z)) + size * .8 * sin(beat * clock + x / 9 + 3 * noise(x / 20 + 900, z / 20 + 900, 923))
+  if off > 9 * size { return 0 }
+  if off < size * (.5 + 2.2 * torn * torn + .5 * spot.luck) { return 2 }
+  // a second, thin line farther out
+  let some = noise(x / 14 + 900, z / 14 + 900, 924)
+  let line_ = abs(off - size * (2.2 + 3 * some))
+  return some > .48 && line_ < .5 * size * torn * (some - .40) * 4 + .2 * size * spot.luck ? 1 : 0
+}

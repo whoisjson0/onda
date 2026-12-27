@@ -1,0 +1,19 @@
+// noise.onda: smooth noise, for films (onda.h) and for the engine. language/own/onda-run.h has twins of both.
+use system
+
+// Farther out there is no int for it. Floats that large are whole numbers anyway.
+fn within_ints(x: float) -> float = clamp(x, -2147483520, 2147483520)
+
+export fn noise(x, y: float, seed: int) -> float {
+  let a = within_ints(x); let b = within_ints(y)
+  let fa = floorf(a); let fb = floorf(b); let i = int(fa); let j = int(fb)
+  var u = a - fa; var v = b - fb
+  u = u * u * (3 - 2 * u)
+  v = v * v * (3 - 2 * v)
+  let low = lerp(rnd(i, j, seed), rnd(i + 1, j, seed), u)
+  let high = lerp(rnd(i, j + 1, seed), rnd(i + 1, j + 1, seed), u)
+  return lerp(low, high, v)
+}
+fn lerp(a, b, k: float) -> float = a + (b - a) * k // mix() is a * (1 - k) + b * k: other last digits
+
+export fn wander(t: float, seed: int) -> float = 2 * noise(t, seed * 7.13 + .37, 400 + seed) - 1

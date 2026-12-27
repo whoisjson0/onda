@@ -1,0 +1,157 @@
+// after.onda: what is drawn over the strokes, for one pixel: lines, travel blur, flash, flare, paper.
+use system
+
+// ---- lines, discs, stars ----
+// How much of its colour a line gives to this pixel. near: its 1 / distance there.
+export fn line_cover(m: PenMark, x, y: int, unit: float, var near, through: float, var c: vec3) -> float {
+  var u = ((x - m.x) * m.dx + (y - m.y) * m.dy) / m.l2
+  if u < 0 || u > 1 {
+    if (u < 0 ? -u : u - 1) * m.l > .7 { return 0 }
+    u = clamp(u, 0, 1)
+  }
+  let v = ((x - m.x) * m.dy - (y - m.y) * m.dx) * m.inv
+  var w = lerp(m.w0, m.w1, u); var alpha = 1.0
+  if w < m.least {                                // too thin to draw: keep the width, fade instead
+    alpha = clamp(w / m.least, .3, 1)
+    w = m.least
+  }
+  if w > 180 * unit { w = 180 * unit }
+  // a line lying on a surface has some of that before it, by some of its own widths
+  through = film.early != 0 ? 1 : 3 * w / m.zoom
+  if m.taper != 0 { w *= pow(max(0, sin(u * 3.1416)), .7) }
+  var cover = w * .5 - abs(v) + .5
+  if cover <= 0 { return 0 }
+  if cover > 1 { cover = 1 }
+  near = lerp(m.near0, m.near1, u)
+  c = m.colour
+  if w > 5 * unit && m.taper == 0 && m.solid > .98 && v * (m.dx + m.dy > 0 ? 1 : -1) > w * .12 {
+    c = m.colour * .72                            // the shaded side of a thick pole
+  }
+  return cover * alpha * m.solid
+}
+export fn line_hidden(near, there, through: float) -> bool =
+  near < there * .9985 * (1 - min(min(2.2 * near, .3), through))
+
+export fn disc_cover(px, py: int, x, y, r: float) -> float =
+  r * (1 + .10 * wide_grain(px * 2, py * 2)) - hypot(px - x, py - y) + .5
+export fn disc_hidden(near, there: float) -> bool = near < there * .985
+
+// ---- travel blur ----
+export fn rides(t: Tri) -> bool = ((materials[t.mat].flags | t.bits) & RIDES) != 0
+export fn speed_of(m: Move) -> float = hypot(m.x, m.y)
+
+// How far a still thing at this pixel moves while the shutter is open, and how much that is.
+export fn move_at(cam: Cam, velocity: vec3, shutter: float, x, y: int, z: float, var speed: float) -> Move {
+  let most = 95 * canvas.unit
+  let p = ((x - cam.cx) / cam.f * z, -(y - cam.cy) / cam.f * z, z)
+  var a = p + velocity * (-shutter * .5); var b = p + velocity * (shutter * .5)
+  if a.z < .4 { a.z = .4 }
+  if b.z < .4 { b.z = .4 }
+  let m = Move((a.x / a.z - b.x / b.z) * cam.f, -(a.y / a.z - b.y / b.z) * cam.f)
+  let l = speed_of(m)
+  speed = l
+  if l <= most { return m }
+  speed = most
+  return Move(m.x * (most / l), m.y * (most / l))
+}
+// Is m at least this fast? Only a close call needs the exact speed.
+export fn as_fast_as(m: Move, speed: float) -> bool {
+  let a = m.x * m.x + m.y * m.y; let b = speed * speed
+  return a > b * 1.0001 || a >= b * .9999 && speed_of(m) >= speed
+}
+
+// ---- whole-picture effects ----
+export fn flash_at(f: Frame, c: vec3) -> vec3 {
+  let l = .3 * c.x + .55 * c.y + .15 * c.z
+  return l > .62 ? f.flash.light : l > .40 ? f.flash.mid : f.flash.dark
+}
+
+export fn focus_at(f: Frame, c: vec3, x, y: int) -> vec3 {
+  let rays = 150; let radius = hypot(canvas.w, canvas.h) * .5
+  let seed = f.scene.twelfth                      // new lines twelve times a second
+  let dx = x - f.focus.x * canvas.w; let dy = y - f.focus.y * canvas.h
+  let r = hypot(dx, dy) / radius
+  if r < .42 { return c }
+  let a = (atan2(dy, dx) / 6.28319 + .5) * rays
+  var ray = floor(a)
+  if ray >= rays { ray = 0 }
+  if rnd(ray, seed, 220) > .62 * f.focus.amount { return c }
+  let start = .50 + .42 * rnd(ray, seed, 221)
+  let width = (r - start) * (.45 + .7 * rnd(ray, seed, 222))
+  return abs(a - floor(a) - .5) < width ? mix(c, f.focus.c, .94) : c
+}
+
+// Light spilling over the picture in steps whose edges follow the strokes already there.
+fn flare_spill(f: Frame, colour: vec3, mat, x, y: int, dx, dy, r, size: float) -> vec3 {
+  let unit = canvas.unit; var c = colour; var jag = 0.0
+  if mat == SKY {
+    let along = dx * .985 + dy * .17; let across = dy * .985 - dx * .17
+    let row = floor(across / 21)
+    jag = 150 * (rnd(row, floor(along / 170 + rnd(row, 1, 230) * 5), 231) - .5)
+  } else {
+    jag = 34 * wide_grain(int(x * 4 / unit), int(y * 9 / unit)) +
+          16 * mid_grain(int(x * 2 / unit), int(y * 5 / unit))
+  }
+  let b = (r * (dy > 0 ? 1.25 : 1) + jag) / (.25 + .75 * size)
+  var level = b < 120 ? .88 : b < 235 ? .60 : b < 390 ? .36 : b < 600 ? .17 : 0
+  if mat != SKY { level *= .80 }
+  if level > 0 { c = mix(c, f.flare.warm, level * size) }
+  if dy <= 0 || mat == SKY { return c }
+  let fall = 1 - smooth(0, 560, dy)               // what lies below it catches the light
+  if (materials[mat].flags & GLEAMS) != 0 { return mix(c, f.flare.core, .95 * size * fall) }
+  let w = 7 + dy * .30
+  if abs(dx + dy * .02) < w {
+    let dash = rnd(floor(dy / (3 + dy * .030)), floor(dx / (5 + dy * .05)), 233 + f.scene.boil)
+    if dash > .50 { c = mix(c, f.flare.warm, .62 * size * fall * (1 - abs(dx) / w * .6)) }
+  }
+  return c
+}
+
+// Four long points, the upright one tallest, dry brush at their tips; four short ones between.
+fn flare_points(f: Frame, colour: vec3, dx, dy, r, size: float) -> vec3 {
+  let quarter = 1.5708; let unit = canvas.unit; var c = colour
+  var a = atan2(-dy, dx) - f.flare.turn
+  let k = roundf(a / quarter); var th = a - k * quarter
+  let along = r * cos(th); let v = r * sin(th); let up = sin(k * quarter + f.flare.turn)
+  let length = lerp(430, up > 0 ? 760 : 470, up * up) * (.20 + .80 * size)
+  var t = along / length
+  if t < 1 {
+    let w = (23 * pow(1 - t, 3.1) + 3.0 * (1 - t) + .5) * (.35 + .65 * size)
+    let cover = clamp((w - abs(v)) * unit + .5, 0, 1)
+    if cover > 0 {
+      var dry = 1.0
+      let luck = rnd(floor(v * .9), floor(along / 46), 234 + f.scene.boil)
+      if t > .42 && luck <= (t - .42) * 1.05 { dry = .25 }
+      c = mix(c, mix(f.flare.core, f.flare.warm, t * .9), cover * dry * (1 - .45 * t))
+    }
+  }
+  a -= .7854
+  th = a - roundf(a / quarter) * quarter
+  t = r * cos(th) / (165 * size + .01)
+  if t < 1 {
+    let w = 7.5 * pow(1 - t, 2.2) * size
+    c = mix(c, f.flare.warm, clamp((w - abs(r * sin(th))) * unit + .5, 0, 1) * .85 * (1 - t * .6))
+  }
+  return c
+}
+
+// cx, cy: the middle of the flare. mat: the material seen at this pixel.
+export fn flare_at(f: Frame, colour: vec3, mat, x, y: int, cx, cy: float) -> vec3 {
+  let unit = canvas.unit; let size = clamp(f.flare.size, 0, 1)
+  let dx = (x - cx) / unit; let dy = (y - cy) / unit; let r = hypot(dx, dy)
+  var c = flare_spill(f, colour, mat, x, y, dx, dy, r, size)
+  if r > 1 { c = flare_points(f, c, dx, dy, r, size) }
+  return r < 19 * size + 2.5 * wide_grain(x * 2, y * 2) ? f.flare.core : c
+}
+
+// ---- paper ----
+// How bright the paper is here, about 1.
+export fn paper_at(f: Frame, x, y: int) -> float {
+  let scale = int(16384 / canvas.unit); let boil = f.scene.boil * 1244
+  let a = int((long(x) * scale) >> 12); let b = int((long(y) * scale) >> 12)
+  let first = 1 + .016 * fine_grain(a * 2 + boil, b * 2)
+  if film.early != 0 { return first + .016 * mid_grain(a + boil, b) + .012 * wide_grain(a, b) }
+  // A coarser pattern comes from the next finer table, read as many times more slowly as that one
+  // is finer: like this it repeats only far outside the picture.
+  return first + .016 * fine_grain((a >> 2) + boil, b >> 2) + .012 * mid_grain(a >> 3, b >> 3)
+}

@@ -1,0 +1,19 @@
+// The red balloon. p: the middle of its basket's floor
+let silk = [(.6, 0), (1.2, 1.2), (3.8, 5.5), (5.6, 8.6), (6.8, 11.6), (7.2, 14), (6.9, 16.4), (5.6, 18.8), (3.4, 20.4), (0, 21)]
+dial fire_in_it: float = 0                        // 0 to 1: at night the flame shines through the silk
+thing balloon(p: vec3, id: int = 0, size: float = 1) {
+  place (p + (0, 5 * size, 0), size: size) {
+    revolve((0, 0, 0), silk, Silk(id: id), sides: 40)
+    box((0, -4.2, 0), (.9, .8, .9), Basket(grain: .y, id: id))
+    for x in [-.7, .7] { for z in [-.7, .7] { line((x, -3.5, z), (x, 1.2, z), .09, wall.shade) } }
+  }
+}
+material Silk 41 {
+  let part = floor((atan2(spot.local.z, spot.local.x) / 360° + .5) * 16) % 4; let band = spot.local.y > 7.5 && spot.local.y < 10.5
+  let c = band ? smoke : part == 0 ? sun_gold : wall
+  let low = exp(-spot.local.y / 9)
+  traits = [.soft, .casts, .local, .nearsize]; model = #E8402E
+  paint = mix(c[spot.tone], mix(rgb(1, .90, .48), rgb(1, .46, .20), smooth(0, 17, spot.local.y)), fire_in_it * (.45 + .5 * low))
+}
+ink sun_gold = #FFC84A | #E08A3C | #8A4A66
+material Basket 42 { ink = sand; traits = [.casts, .nearsize] }

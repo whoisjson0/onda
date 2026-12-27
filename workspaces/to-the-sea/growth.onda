@@ -1,0 +1,130 @@
+// growth.onda: where plants of real size stand, from the high meadow to the plain, and the animals among them. What they look
+// like: wood.onda.
+
+fn far_from_water(x, z, more: float) -> bool = abs(x - river_x(z)) > river_wide(z) / 2 + more
+fn on_land(x, z: float) -> vec3 = (x, height(x, z), z)
+// a clearing in the wood, with birches round it
+let clearing = (river_x(330) + 11, 0, 330)
+fn in_clearing(x, z, more: float) -> bool = hypot((x - clearing.x) / 1.0, (z - clearing.z) / 1.25) < 8.5 + more
+
+thing growth_still() { meadow_still(); wood_still(); lip_still(); slopes_still(); pool_still(); glide_still() }
+
+// ---- 0:34 to 0:46: the high meadow
+thing dwarf_pine(p: vec3, size: float, id: int) {
+  let part = Bough(id: id & 4095)
+  for i in 0..19 { let a = 137.5° * i; let u = (i + .5) / 19; let out = norm((cos(a), 0, sin(a))); let h = size * .62 * (1 - u); bough((p.x + .15 * size * cos(a), height(p.x, p.z) + h * .75 + .05, p.z + .15 * size * sin(a)), out, size * mix(.45, 1, u) * (.75 + .5 * rnd(id, i, 450)), mix(-.62, -.12, u), 4, 2, part, rnd(id, i, 451)) }
+}
+thing blossom(p: vec3, tall, r: float, kind: int, id: int) {          // a stem with one flower head that looks up
+  let u = (0, 1, 0); let c = p + (.05 * tall, tall, 0); let part = Herb(id: id & 4095); let w = (.012 + .012 * tall, 0, 0)
+  tri(p - w, c, p + w, (0, .4, -1), (0, .4, -1), (0, .4, -1), (2, 0, .5), (2, .7, .5), (2, 0, .5), part)
+  for k in 0..5 { let a = 72° * k; let b = a + 62°; tri(c, c + (r * cos(a), .35 * r, r * sin(a)), c + (r * cos(b), .35 * r, r * sin(b)), u, u, u, (kind, .5, .6), (kind, 1, .6), (kind, 1, .6), part) }
+}
+thing meadow_still() {
+  for i in 0..520 { let z = 104 + 118 * rnd(i, 1, 452); let side = rnd(i, 2, 452) < .34 ? -1 : 1; let far = pow(rnd(i, 3, 452), 1.3); let x = river_x(z) + side * (river_wide(z) / 2 + 4 + 175 * far); let size = .9 + 2.0 * rnd(i, 4, 452) + 2.4 * far; if camera_near(x, z) < 2.5 + size && z > 170 || noise(x / 16, z / 16, 453) < .40 { continue }
+    dwarf_pine(on_land(x, z), size, 700 + i) }
+  for i in 0..3600 { let z = 106 + 112 * rnd(i, 1, 454); let side = i & 1 == 0 ? -1 : 1; let x = river_x(z) + side * (river_wide(z) / 2 + .3 + 26 * pow(rnd(i, 2, 454), 1.4)); let thick_ = noise(x / 5, z / 5, 455); if rnd(i, 3, 454) > .30 + thick_ { continue }
+    let kind_ = noise(x / 12, z / 12, 165); let p = on_land(x, z); let tall = .22 + .30 * rnd(i, 4, 454)
+    if i % 3 > 0 { grass_tuft(p, tall * 1.3, i, 5) } else { blossom(p, tall * (kind_ > .6 ? 1.3 : 1), .09 + .06 * rnd(i, 5, 454), kind_ > .60 ? 4 : kind_ > .47 ? 5 : kind_ > .34 ? 3 : 4, i) } }
+  for i in 0..34 { let a = 360° * rnd(i, 1, 456); let r = 19 * sqrt(rnd(i, 2, 456)); let x = -26 + 1.5 * r * cos(a); let z = 158 + r * sin(a); if !far_from_water(x, z, 3) { continue } animal(on_land(x, z), 40° + 120° * rnd(i, 3, 456), 4, i % 5 == 0 ? .9 : 0, 100 + i) }
+}
+// ---- 0:46 to 0:58: the wood
+thing wood_still() {
+  for c in cells(7, reach: 150, seed: 81) {
+    if c.z < 214 || c.z > 350 || c.near < 4.2 || !far_from_water(c.x, c.z, 1.8) || in_clearing(c.x, c.z, 0) || stag_hidden_by(c.x, c.z) || rnd(c.a, c.b, 82) < .18 + .5 * smooth(236, 214, c.z) + .5 * smooth(336, 352, c.z) { continue }
+    let tall = 19 + 13 * rnd(c.a, c.b, 83); let id = c.a * 31 + c.b & 1023
+    if c.near < 50 || c.x > 24 && c.near < 76 && c.z < 264 || c.x > 60 && c.near < 98 && c.z < 232 || c.x > 98 && c.near < 126 && c.z < 290 { old_fir(c.x, c.z, tall, c.near, id) } else { far_fir(on_land(c.x, c.z) - (0, .4, 0), tall, .24 + .12 * rnd(c.a, c.b, 460), id, c.near < 90 ? 8 : c.x < 0 ? 4 : 5, c.near < 90 ? 9 : 7) }
+  }
+  // over the brook at z 270, its lower edge 5.6 m over the water: we go under it at 0:51.5
+  let w = river_y(270); let m = river_x(270); windfall((m - 13, w + 6.4, 267.4), (m + 14.5, w + 7.9, 271), .80, 1, true, true)
+  lump((m - 14.2, height(m - 14.2, 267) + 1.6, 267), 3.4, an_under(0, 2500), squash: 1.05, rough: .4, seed: 5, around: 13, down: 9); lump((m + 13.6, height(m + 13.6, 271) + 2.4, 271.4), 3.3, an_under(0, 2501), squash: 1.3, rough: .4, seed: 6, around: 13, down: 9)
+  for q, i in [(9.0, 236.0, 60.0, 14.0), (-10, 252, 160, 15), (8.5, 289, 25, 13), (-8.0, 304, 100, 12), (10, 251, 130, 11), (-13, 335, 40, 13)] {
+    let a = on_land(river_x(q.y) + q.x, q.y); let e = q.z * 1°; let bx = a.x + q.w * sin(e); let bz = a.z + q.w * cos(e); if camera_near(bx, bz) < 3.4 { continue } windfall(a + (0, .42, 0), on_land(bx, bz) + (0, .30, 0), .34 + .05 * (i % 3), 2 + i, i % 2 == 0, false) }
+  dead_fir(river_x(287) - 7.6, 287, 13, 31); dead_fir(river_x(241) + 10.5, 241, 16, 32); dead_fir(river_x(331) - 11, 331, 11, 33)
+  for i in 0..9 { let z = 226 + 13.5 * i; let side = i % 2 == 0 ? 1 : -1; let x = river_x(z) + side * (5.5 + 5 * rnd(i, 1, 461)); let r = .30 + .2 * rnd(i, 2, 461); if camera_near(x, z) < 3 { continue } let p = on_land(x, z); revolve(p - (0, .1, 0), [(1.6 * r, 0), (1.15 * r, .2), (r, .6)], a_bole(0, 60 + i), sides: 10); revolve(p + (0, .5, 0), [(r, 0), (0, .02)], an_under(5, 60 + i), sides: 10)
+    low_bush(p + (r * .2, .48, 0), r * .7, 1, 60 + i, 40) }
+  // young firs, light green, where the light comes in
+  for i in 0..90 { let z = 216 + 146 * rnd(i, 1, 462); let side = i & 1 == 0 ? -1 : 1; let x = river_x(z) + side * (river_wide(z) / 2 + 2 + 26 * rnd(i, 2, 462)); if camera_near(x, z) < 3.2 || in_clearing(x, z, -2) { continue } if stag_hidden_by(x, z) { continue } let close_ = camera_near(x, z) < 12; far_fir(on_land(x, z) - (0, .05, 0), 1.0 + 3.6 * pow(rnd(i, 3, 462), 2), .01, 100 + i, close_ ? 13 : 8, close_ ? 13 : 9, 1) }
+  // the floor: ferns, bilberries, grass, foxgloves, cushions of moss, mushrooms
+  for i in 0..4300 { let z = 212 + 156 * rnd(i, 1, 463); let side = i & 1 == 0 ? -1 : 1; let x = river_x(z) + side * (river_wide(z) / 2 + .25 + 17 * pow(rnd(i, 2, 463), 1.35)); let kind_ = noise(x / 5.5, z / 5.5, 464) + .18 * (rnd(i, 3, 463) - .5); let k = rnd(i, 4, 463); let p = on_land(x, z); if rnd(i, 5, 463) > .45 + .7 * noise(x / 3, z / 3, 465) { continue } if stag_way_near(x, z) < 1.7 { if k < .5 { grass_tuft(p, .22, i, 5) } continue }
+    if kind_ > .60 { if k < .42 { fern_bush(p, .55 + .75 * rnd(i, 6, 463), i, 6) } }
+    else if kind_ > .42 { if k < .62 { low_bush(p, .22 + .30 * rnd(i, 6, 463), 1, i, 19) } }
+    else if kind_ > .30 { grass_tuft(p, .30 + .35 * rnd(i, 6, 463), i, 6) }
+    else if k < .22 { lump(p, .22 + .45 * rnd(i, 6, 463), an_under(1, 2600 + (i & 1023)), squash: .5, rough: .3, seed: i, around: 8, down: 5) } else if k < .5 { grass_tuft(p, .34, i, 5) } }
+  for q, i in [(4.6, 247.0), (5.2, 247.9), (-4.4, 283.5), (-5.0, 284.6), (-4.7, 285.6), (4.9, 312.5), (5.6, 313.2), (5.0, 314.3), (-5.4, 326), (-4.8, 327.1)] { bells(on_land(river_x(q.y) + q.x, q.y), 1.0 + .5 * rnd(i, 1, 466), 300 + i) }
+  for q, i in [(3.7, 233.0, 3.0), (-3.9, 261, 3), (4.2, 279, 4), (-3.8, 296, 3), (3.9, 306.5, 3), (-4.4, 318, 4)] { cap_group(on_land(river_x(q.y) + q.x, q.y), .13, int(q.z), 5, 400 + 10 * i) }
+  // birches round the clearing
+  for i in 0..9 { let a = -20° + 25° * i; let x = clearing.x + 8.5 * cos(a); let z = clearing.z + 10.5 * sin(a); if camera_near(x, z) < 6 { continue } birch(on_land(x, z), 8 + 5 * rnd(i, 1, 467), 40 + i) }
+}
+
+// ---- 0:57 to 1:10: the lip. The bent pine leans out over the edge; a twig before the title was tried and left out: it swept through the picture while the words came to light
+thing pine_pad(c: vec3, r: float, id: int) { for k in 0..11 { let a = 137.5° * k; let u = (k + .5) / 11; bough(c + (0, .22 * r * (1 - u), 0), (cos(a), 0, sin(a)), r * mix(.5, 1, u) * (.8 + .4 * rnd(id, k, 470)), mix(-.42, -.04, u), 5, 2, Bough(id: 900 + id), rnd(id, k, 471)) } }
+let pine_way: [vec3] = [(6.9, 189.4, 366.4), (7.1, 190.8, 367.4), (7.5, 192.0, 369.0), (8.1, 192.8, 371.0), (8.6, 193.7, 372.8), (8.7, 195.2, 374.0)]
+thing lip_still() {
+  tube(pine_way, [.36, .30, .26, .21, .15, .07], 9, a_bole(0, 910))
+  for i in 0..8 { let a = 45° * i + 15°; let q = pine_way[0]; let long = 1.2 + 1.3 * rnd(i, 1, 472); let over = sin(a) > .3; tube([q + (0, .5, 0), q + (.45 * cos(a), .15, .45 * sin(a)), (q.x + long * cos(a), over ? 188.6 : height(q.x + long * cos(a), q.z + long * sin(a)) + .06, q.z + long * sin(a)), (q.x + 1.4 * long * cos(a), over ? 187.4 - i * .1 : height(q.x + 1.4 * long * cos(a), q.z + 1.4 * long * sin(a)) - .1, q.z + 1.25 * long * sin(a))], [.17, .13, .07, .02], 5, a_bole(0, 911 + i)) }
+  for q, i in [(9.3, 193.3, 372.0, 1.15), (7.6, 193.6, 373.3, 1.0), (9.5, 194.8, 373.4, 1.05), (8.6, 196.0, 374.3, .95), (7.4, 193.3, 370.6, .8), (8.9, 191.6, 371.6, .8)] { tube([pine_way[2 + i % 3], mix(pine_way[2 + i % 3], (q.x, q.y, q.z), .5) + (0, .12, 0), (q.x, q.y, q.z)], [.09, .06, .03], 5, a_bole(0, 920 + i)); pine_pad((q.x, q.y, q.z), q.w, i) }
+  // both banks before the edge: heather, alpine roses, grass that hangs over stone, small birches and pines
+  for i in 0..1500 { let z = 332 + 36.4 * rnd(i, 1, 473); let side = i & 1 == 0 ? -1 : 1; let x = river_x(z) + side * (river_wide(z) / 2 + .35 + 15 * pow(rnd(i, 2, 473), 1.5)); let near = camera_near(x, z); let p = on_land(x, z); let kind_ = noise(x / 4, z / 4, 474); if p.y < river_y(z) + .1 || rnd(i, 3, 473) > .35 + kind_ { continue }
+    if kind_ > .60 { low_bush(p, .30 + .45 * rnd(i, 4, 473), 8, 1200 + i, near < 8 ? 46 : 26) } else if kind_ > .45 { low_bush(p, .25 + .3 * rnd(i, 4, 473), 1, 1200 + i, 28) } else if kind_ > .28 { grass_tuft(p, .35 + .5 * rnd(i, 4, 473), 1200 + i, 7) }
+    else { lump(p + (0, .05, 0), .15 + .5 * pow(rnd(i, 4, 473), 2), an_under(0, 2700 + (i & 511)), squash: .65, rough: .45, seed: i, around: 8, down: 6) } }
+  for i in 0..14 { let z = 338 + 28 * rnd(i, 1, 475); let side = i & 1 == 0 ? -1 : 1; let x = river_x(z) + side * (river_wide(z) / 2 + 4.5 + 9 * rnd(i, 2, 475)); if camera_near(x, z) < 5 { continue } if i % 3 == 0 { birch(on_land(x, z), 4 + 4 * rnd(i, 3, 475), 60 + i, (.01, 0, .05)) } else { dwarf_pine(on_land(x, z), 1.3 + 1.0 * rnd(i, 3, 475), 940 + i) } }
+}
+
+// ---- woods on the slopes, on the ridge, along the plain; farther than 1200 m only the largest
+thing slopes_still() {
+  for c in cells(19, reach: 900, seed: 84) {
+    if c.z < 385 || c.z > 2750 || c.near < 28 { continue }
+    let y = height(c.x, c.z); let k = noise(c.x / 130, c.z / 130, 85); let id = c.a * 17 + c.b & 4095
+    if c.z < 1720 && y > 80 {
+      if k < .42 || ground_normal(c.x, c.z, 4).y < .72 || c.near > 520 && rnd(c.a, c.b, 86) < .5 { continue }
+      if c.near < 420 { far_fir((c.x, y - .6, c.z), 12 + 9 * rnd(c.a, c.b, 87), .10, id & 1023, c.near < 60 ? 15 : c.near < 110 ? 11 : c.near < 170 ? 7 : 5, c.near < 60 ? 14 : c.near < 110 ? 11 : c.near < 170 ? 8 : 6) } else { tree((c.x, y - .6, c.z), 12 + 9 * rnd(c.a, c.b, 87), Fir(id: id), seed: id, sides: 4) }
+    } else if c.near < 620 && y < 80 && rnd(c.a, c.b, 88) < (c.z > 1980 && c.z < 2740 ? .03 + .55 * smooth(.60, .66, k) : .13 + .25 * smooth(.55, .7, k)) {          // on the plain in groves, the fields between them free
+      if c.z < 960 && (c.x > -320 && c.x < 400) || hypot(c.x + 40, c.z - 1080) < 190 && c.z < 1130 || !far_from_water(c.x, c.z, 9) || c.z > 1560 && c.z < 1860 { continue }
+      if plain_busy(c.x, c.z) { continue }          // roads, canals, farms, the town (plain.onda)
+      round_tree(c.x, c.z, 3 + 3 * rnd(c.a, c.b, 89), 1.05, c.near, id)
+    }
+  }
+}
+// one of the valley's trees: near the camera's way with trunk, forks and tufts, else a mass
+thing round_tree(x, z, r, high, near: float, id: int) {
+  let y = height(x, z)
+  if near < 185 || near < 290 && z > 1890 && z < 2330 { leafy((x, y, z), r, high, Willow(id: id & 4095), id & 1023, near < 80 ? 90 : near < 140 ? 55 : 35) }
+  else { lump((x, y + r * high * .95, z), r, Willow(id: id & 4095), squash: high, rough: .34, seed: id, around: r > 2.4 ? 9 : 7, down: r > 2.4 ? 7 : 5) }
+}
+thing hedge_bit(x, z, r: float, id: int) {        // a piece of hedge: two bushes, twigs that stand out
+  let p = on_land(x, z) + (0, r * .6, 0); let part = Willow(id: id & 4095); lump(p, r, part, squash: .95, rough: .42, seed: id, around: 8, down: 5)
+  for j in 0..15 { let e = 137.5° * j; let y = 1 - 1.1 * (j + .5) / 15; let s = sqrt(1 - y * y); let out = (s * cos(e), y, s * sin(e)); let q = p + out * (.9 * r); let d = norm(cross(out, (.3, 1, .2))); tri(q - d * (.26 * r), q + out * (.45 * r) - (0, .1 * r, 0), q + d * (.26 * r), out, out, out, out, out, out, part) }
+}
+
+// ---- 1:16 to 1:25: round the plunge pool: alders that the fall's wind bends, butterbur, a trunk from last spring in the outflow
+thing pool_still() {
+  for i in 0..60 { let a = 360° * rnd(i, 1, 476); let far = 24.5 + 9 * rnd(i, 2, 476); let x = far * cos(a); let z = 401 + far * sin(a); if z < 380 || abs(x - river_x(max(z, 405))) < 10 && z > 405 { continue } let p = on_land(x, z)
+    for k in 0..3 { let e = 137.5° * k; let q = p + (.7 * cos(e), 0, .7 * sin(e)); let r = .45 + .45 * rnd(i, k, 477); let h = .5 + .5 * rnd(i, k, 478); let c = q + (0, h, 0); tube([q, c], [.03, .02], 4, a_bole(3, 500)); for m in 0..9 { let b = 40° * m; let d = b + 40°; let n = norm((.35 * cos(b), 1, .35 * sin(b))); let w = m == 0 ? .25 : 1.0; tri(c, c + (r * w * cos(b), .16 * r, r * w * sin(b)), c + (r * (m == 8 ? .25 : 1) * cos(d), .16 * r, r * (m == 8 ? .25 : 1) * sin(d)), n, n, n, (7, .3, .5), (7, .9, .4), (7, .9, .6), Herb(id: 500 + i)) } } }
+  for q, i in [(-31.0, 404.0, 3.0), (-33, 424, 3.6), (31, 420, 3.2), (-30, 446, 3.4), (35, 436, 3.8), (-37, 462, 3.0), (6, 470, 3.3), (-12, 492, 3.4), (45, 470, 3.7)] { if !far_from_water(q.x, q.y, 2) { continue } let away = norm((q.x, 0, q.y - 390)); leafy(on_land(q.x, q.y), q.z, 1.25, Willow(id: 3100 + i), 120 + i, 300, away * .22) }
+  let z = 452.0; let m = river_x(z); windfall((m - 7, 48.6, z - 6), (m + 6.5, 47.9, z + 9), .46, 20, true, false)
+}
+
+// ---- 1:25 to 1:36: the glide. Reeds, herons, horses, cattle at the water
+let ford = (river_x(884) + river_wide(884) / 2 + .5, 0, 884.0)
+thing glide_still() {
+  for i in 0..1900 { let z = 600 + 420 * rnd(i, 1, 480); let side = i & 1 == 0 ? -1 : 1; let x = river_x(z) + side * (river_wide(z) / 2 + 1.4 * rnd(i, 2, 480) - .3); if camera_near(x, z) > 100 || noise(z / 14, side * 4 + 9, 481) < .46 || abs(z - ford.z) < 9 { continue } grass_tuft((x, river_y(z) - .1, z), 1.5 + .9 * rnd(i, 3, 480), 1400 + i, 6, 9, .22) }
+  // the paddock: rails on posts, two brown horses
+  let c = (59.0, 0, 905.0); for i in 0..22 { let a = 360° * i / 22; let b = 360° * (i + 1) / 22; let p = on_land(c.x + 19 * cos(a), c.z + 14 * sin(a)); let q = on_land(c.x + 19 * cos(b), c.z + 14 * sin(b)); if bed_off(p.x, p.z) < 1 || bed_off(q.x, q.z) < 1 { continue }
+    box(p + (0, .55, 0), (.07, .65, .07), Wood(id: 1300 + i)); for h in [.55, 1.05] { tube([p + (0, h, 0), q + (0, h, 0)], [.045, .045], 4, a_bole(1, 600 + i)) } }
+  animal(on_land(c.x - 5, c.z + 2), 70°, 3, .9, 610); animal(on_land(c.x + 3, c.z - 3), 250°, 3, 0, 611)
+  // cattle, in the water to their knees and on the bank
+  for i in 0..9 { let wet_ = i < 5; let x = ford.x + (wet_ ? -.6 - 2.4 * rnd(i, 1, 482) : 2 + 7 * rnd(i, 1, 482)); let z = ford.z - 7 + 1.9 * i + rnd(i, 2, 482); animal((x, wet_ ? river_y(z) - .42 : height(x, z), z), 360° * rnd(i, 3, 482), 2, i % 3 == 0 ? .75 : wet_ ? .12 : 0, 620 + i) }
+}
+
+// ---- what moves: heads that lift, a heron that steps
+thing heron(p: vec3, yaw, down: float, id: int, step: float) {
+  let grey = a_bole(1, id); place (p, turn: yaw) {
+    for s in [-1, 1] { let up = s > 0 ? .20 * sin(180° * step) : 0; line((.05 * s, .62, 0), (.05 * s, .32 + up, .06 + up * .5), .022, wood.shade, Pen(min: .7)); line((.05 * s, .32 + up, .06 + up * .5), (.05 * s, up, up), .018, wood.shade, Pen(min: .7)) }
+    let neck = mix((0, 1.30, .22), (0, .55, .62), down)
+    tube([(0, .60, -.42), (0, .68, -.25), (0, .76, 0), (0, .86, .17), mix((0, 1.02, .10), (0, .84, .40), down), mix((0, 1.16, .24), (0, .70, .55), down), neck, neck + mix((0, .0, .10), (0, -.08, .06), down), neck + mix((0, -.04, .34), (0, -.30, .16), down)], [.02, .09, .13, .09, .045, .035, .045, .035, .004], 8, grey) }
+}
+thing growth_now() {
+  if t > 43 && t < 56.5 { stag_(); stag_splash() }          // stag.onda
+  eagle()                                         // eagle.onda
+  if t > 84 && t < 97 { for q, i in [(706.0, -.36, 40.0), (742, .34, 200), (790, -.32, 100)] { let x = river_x(q.x) + q.y * river_wide(q.x); let step = i == 1 ? clamp(t - 89.4, 0, 1) : 0.0; heron((x, water_level(q.x) - .16, q.x + .35 * step), q.z * 1°, i == 0 ? 1 : 0, 740 + i, step) } }
+}

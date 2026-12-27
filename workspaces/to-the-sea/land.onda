@@ -1,0 +1,330 @@
+// land.onda: the height of all land, its colours, painted shade. Fields with furrows, the shade of the wood, the gust in
+// the wheat. What overhangs or stands upright is a skin of its own: river.onda (the wall of the fall), gorge.onda, crag.onda
+
+fn ridges(x, z: float) -> float {                 // torn crests, 0 to 1 (from the train film)
+  var size = 1.0; var fine = 1.0; var total = 0.0; var weight = 1.0
+  for i in 0..5 {
+    let n = 1 - abs(2 * noise(x * fine + i * 17.3, z * fine - i * 9.1, 300 + i) - 1)
+    total += size * (n * n) * weight; weight = clamp(n * n * 1.6, 0, 1); size *= .52; fine *= 2.07
+  }
+  return total / 2.0
+}
+fn peak(x, z, px, pz, wide: float) -> float = exp(-1.9 * hypot(x - px, z - pz) / wide)
+fn cliff_top(x: float) -> float = 369 + 420 * smooth(320, 1150, abs(x)) + smooth(24, 95, abs(x)) * (46 * ridges(x / 170, 2.2) - 8)      // z of the edge: it bends west at both ends
+fn coast_z(x: float) -> float =                   // where the sea begins: the fan's edge, headland in the north, pale coast in the south
+  4050 - 430 * smooth(150, 1900, abs(x)) + 900 * smooth(360, 420, x) + 1700 * smooth(-1900, -3600, x) + 60 * (noise(x / 210, 1, 40) - .5)
+
+fn high_land(x, z: float) -> float {              // cirque, hanging valley, the range, the Horn
+  let r = river_at(min(z, 369)); let level = r.y + .012 * max(-6 - z, 0); let off = abs(x - r.x)
+  let half = keys_floor(z)
+  var h = level - .35 + bank_moss(z, off, r.z) + (x > 0 ? 70 : 120) * smooth(half, half + 190, off) * smooth(-170, 110, z)
+  let from = hypot(x, z + 275); let round = atan2(x, z + 275) / 1°      // round the middle of the cirque: 0 west, 90 north
+  let closed = round < 0 ? smooth(-44, -62, round) : smooth(64, 88, round)
+  if from > 380 && closed > 0 {
+    h = max(h, level + 840 * closed * smooth(400, 1010, from) * (.72 + .55 * ridges(x / 520, z / 520)))
+  }
+  if x < 0 { let most = 46 + 1.26 * (560 - z); h = min(h, most - 40 + 40 * ridges(x / 300, z / 300)) }        // its shadow at 10 o'clock ends before the title
+  if z < -1100 { h += smooth(-1100, -3600, z) * (500 + 900 * ridges(x / 1500, z / 1500)) }
+  let far = max(off - 420, 0)
+  if far > 0 { h += (150 * smooth(0, 900, far) + 260 * smooth(400, 2600, far)) * (.35 + .9 * ridges(x / 900 + 4, z / 900)) }
+  return h
+}
+fn keys_floor(z: float) -> float = 95 - 45 * smooth(-20, 70, z) + 14 * smooth(110, 160, z) - 30 * smooth(200, 250, z) + 40 * smooth(300, 360, z)
+fn bank_moss(z, off, wide: float) -> float {      // the canyon of moss at the top, a low bank farther down
+  let tall = 5.5 * smooth(2, 13, z) * smooth(62, 30, z) + 1.3
+  return tall * smooth(wide / 2 - .4, wide / 2 + 3.5 + tall * .8, off)
+}
+fn valley(x, z: float) -> float {                 // from the wall to the ridge
+  let r = river_at(max(z, 388)); let more = river_more(max(z, 388)); let off = abs(x - r.x)
+  let floor_ = r.y + more.w + .7 * more.w * (noise(x / 70, z / 70, 41) - .5) * smooth(980, 1130, z)
+  let pool = z < 455 ? smooth(30, 21, hypot(x, z - 401)) : 0
+  let bed = z < 1098 ? pool : smooth(r.z / 2 + 2.5, r.z / 2 - 2.5, off)          // the pond above the weir: pond.onda
+  var h = mix(floor_, r.y - r.w, bed)
+  if z > 405 && z < 1112 { h -= (more.w + 1.3) * smooth(1.5, -2, bed_off(x, z)) * smooth(1112, 1060, z) }      // the arms that write the title
+  h = mill_land(x, z, h)                          // yard, pond, weir and wheel's bay of the mill: pond.onda
+  let out = abs(x) + 60 * (noise(z / 240, x > 0 ? 1 : 2, 42) - .5) + smooth(560, 700, abs(x)) * (150 * (ridges(z / 260, x > 0 ? 3.1 : 5.7) - .45) + 40 * (noise(z / 45, x / 160, 84) - .5))
+  if z > 1230 && z < 1276 { h -= 2.4 * smooth(17, 8, hypot(x - hay_barn.x, z - hay_barn.y)) }
+  if z > 1330 && z < 1450 { h += knoll(x, z) + 4.2 * exp(-pow(hypot(x - farm_hill.x, z - farm_hill.y) / 24, 2)) }      // two mounds that the flood leaves
+  let side_valley = x < 0 ? smooth(170, 40, abs(z - 700)) : smooth(170, 40, abs(z - 1150))
+  h += 235 * smooth(610, 1130, out + 0.0) * (.86 + .3 * noise(x / 150, z / 150, 43)) * (1 - .62 * side_valley)
+  if out > 1000 { h += smooth(1000, 3200, out) * 330 * (.3 + ridges(x / 1100, z / 1100)) * smooth(2600, 1200, z) }
+  return h
+}
+fn knoll(x, z: float) -> float {                  // the sheep's: long, steep towards us, with a gnawed shore and a lower tongue
+  let dx = x - sheep_hill.x; let dz = z - sheep_hill.y; if abs(dx) > 48 || abs(dz) > 48 { return 0 }
+  let gnaw = 1 + .62 * (noise(x / 9.5 + 3, z / 9.5, 752) - .5) + .30 * (noise(x / 4.2, z / 4.2, 753) - .5); let d = hypot((dx + .25 * dz) / 21, dz / (dz < 0 ? 13 : 17)) / gnaw
+  return 5.9 * exp(-d * d) + 1.5 * exp(-pow(hypot(dx - 21, dz + 7) / (8 * gnaw), 2)) + .5 * (noise(x / 5, z / 5, 754) - .5) * exp(-d * d * .6)
+}
+fn ridge(x, z: float) -> float {                  // how high it stands above what is there: 0 beside it
+  let out = abs(x); let west = 1822 + 95 * smooth(290, 420, out)
+  // its face stands in buttresses with gullies between them, so that the morning light finds edges
+  let bays = smooth(50, 170, out) * (70 * (ridges(x / 190, 7.3) - .45) + 30 * (noise(x / 38, z / 90, 85) - .5))
+  let k = smooth(1572 + max(bays, -14), 1646 + 1.5 * bays, z) * smooth(west, west - 26, z)
+  if k <= 0 { return 0 }
+  // highest in the east, then a long slope to the bluff over the plain: from outside one sees over it (the rainbow, 3:12)
+  let slope = 1 - .50 * smooth(1655, 1812, z) * smooth(620, 340, out)
+  return k * (150 * slope + 60 * smooth(250, 620, out) + 40 * (ridges(x / 260, z / 260) - .4) * slope - 60 * smooth(900, 2200, out))
+}
+fn low_land(x, z: float) -> float {               // the plain, the town, the reeds, the delta
+  let r = river_at(z); let more = river_more(z); let off = abs(x - r.x)
+  let wave = (z < 2800 ? 5.5 : 1.0) * (noise(x / 150, z / 110, 44) - .42) * smooth(20, 130, off - r.z / 2)
+  var h = r.y + more.w + wave * smooth(4000, 2700, z)
+  h += 12 * exp(-pow(hypot(x + 190, z - 2520) / 62, 2))                // the church's hill
+  let far = max(abs(x) - 1100, 0); if far > 0 { h += 190 * smooth(0, 3200, far) * noise(x / 700, z / 700, 45) * smooth(4400, 2400, z) + 60 * smooth(0, 2500, far) * noise(x / 420, z / 420, 46) }
+  h += 230 * smooth(700, 1500, abs(x)) * smooth(2500, 1850, z) * noise(x / 480, 3, 47)
+  return mix(h, r.y - r.w, smooth(r.z / 2 + 3, r.z / 2 - 3, off))
+}
+// the headland with its cove: headland.onda
+ground {
+  z = 2400; size = 24576; bed = 100000
+  // No path: this is where the ground has no marks (its small dabs lie outside the "bed"). On the plain and in the delta they were the dashes that
+  // broke the fields up, and the chip goes through all of them in every picture of the film: 5 ms in 4K
+  fn path_x(z: float) -> float = z > 1700 && z < 4080 ? 0 : 1000000
+  fn height(x, z: float) -> float {
+    let edge = cliff_top(x)
+    var h = 0.0
+    if z < edge { h = high_land(x, z) }
+    else if z < 1700 {
+      h = valley(x, z)
+      if z < edge + 6 { h = mix(high_land(x, edge), h, (z - edge) / 6) }
+    } else { h = low_land(x, z) }
+    if z > 1572 && z < 1920 {                     // the ridge across, and the gorge through it
+      let up = ridge(x, z); let r = river_at(z); let off = abs(x - r.x)
+      let wall_ = .74 * smooth(r.z / 2 + 17, r.z / 2 + 29, off) + .26 * smooth(r.z / 2 + 28, r.z / 2 + 82, off)      // a wide slot: the walls that one sees are skins (gorge.onda); then a notch: light comes through it
+      h = up > 0 ? mix(r.y - r.w, max(h, r.y) + up, wall_) : h
+    }
+    if x > 0 && z > -200 && z < 2200 {             // open towards the Horn, as seen from the spring
+      let d = hypot(x, z); let k = smooth(24, 13, abs(atan2(x, z) / 1° - 64)) * smooth(9, 30, d); if k > 0 { h = mix(h, min(h, 262.6 + .045 * d), k) }
+    }
+    if x > 1500 && z > -1500 && z < 6000 {        // the Horn and its two neighbours
+      h += 1330 * peak(x, z, 3900, 1900, 830) * (.8 + .5 * ridges(x / 420, z / 420))
+        + 620 * peak(x, z, 4750, 700, 900) + 520 * peak(x, z, 3600, 3300, 800)
+    }
+    if z > 3300 {
+      let land = z - coast_z(x)
+      h = mix(h, -7, smooth(-26, 26, land))
+      if x > 270 && z > 4080 { h = mix(h, headland(x, z), smooth(270, 300, x) * smooth(4080, 4150, z) * smooth(1700, 1300, x)) }
+    }
+    if z > 1820 && z < 2780 { return z < 1860 ? rail_cut(x, z, h) : town_land(x, z, plain_land(x, z, h)) }                    // viaduct.onda, plain.onda, town.onda
+    return spring_land(x, z, h)                   // spring.onda: the beetle's world, z -34 to 112
+  }
+  fn hole(a, b, c, d: vec3, cell: float) -> bool = cell < 25 && floor_all(min(a.x, b.x, c.x, d.x) - 3.1, min(a.z, b.z, c.z, d.z) - 3.1, cell + 6.2) || mill_hole(a, b, c, d, cell)      // river.onda and pond.onda lay finer squares there
+  fn lie(here: Ink) -> Lie = here in [rock, foam] ? Lie() : Lie(length: .2, plain: true)
+  fn kind(p, n: vec3) -> Ink {
+    let patch = noise(p.x / 60, p.z / 60, 50) + .4 * (noise(p.x / 14, p.z / 14, 51) - .5)
+    if p.z > 4080 && p.x > 260 && p.x < 1600 { return n.y < .62 ? rock : p.y < 1.9 ? earth : patch > .62 ? leaf : grass }
+    if p.y > 700 { return n.y > .50 && p.y + 420 * (patch - .5) > 760 ? foam : rock }
+    if p.z > 1440 && p.z < 1604 && abs(p.x - river_at(p.z).x) < 90 && p.y < 90 { return grass }       // else two long strokes of rock stand there like poles, 1:31 to 1:56
+    if n.y < .66 { return rock }
+    if p.z < 380 && abs(p.x) < 1500 {             // up here: moss, meadow, wood
+      if p.z < 60 && abs(p.x) < 60 { return patch > .62 ? leaf : p.y < river_at(p.z).y ? earth : grass }
+      if n.y < .82 && patch < .55 { return rock }
+      if p.z > 212 && patch + smooth(212, 250, p.z) > .75 { return fir }
+      return patch > .74 ? crop : grass
+    }
+    if p.z < 1700 {
+      if p.y > 78 { return patch > .47 || p.y > 190 ? fir : grass }
+      return field_at(p.x, p.z)
+    }
+    if p.z < 1925 && p.y > 60 { return patch > .5 ? leaf : grass }
+    if p.z > 2380 && p.z < 2670 && abs(p.x + 110) < 270 { return patch > .6 ? wall : earth }
+    if p.z > 2780 { return p.z < 3420 ? (patch > .42 ? crop : leaf) : patch > .6 ? leaf : grass }
+    return p.y > 70 && patch > .5 ? fir : field_at(p.x, p.z)
+  }
+}
+// ---- the fields of the valleys. A net of long plots, bent by noise; about every second one is cut into two or three strips
+struct Plot { luck, way, edge, end: float; crop, seed: int }           // way: its furrows'; edge, end: metres to its long and short side
+fn plot_at(x, z: float) -> Plot {
+  // the field that is ploughed at noon (the rooks of wings.onda walk behind the plough there)
+  let px = 46 - abs(x - 102); let pz = 38 - abs(z - 1191); if px > 0 && pz > 0 { return Plot(.5, 80°, pz, px, 6, 4711) }
+  let a = x + 70 * (noise(x / 190, z / 190, 52) - .5) + .20 * z; let b = z + 64 * (noise(x / 210, z / 210, 53) - .5) - .16 * x
+  let v = b / 104; let row = int(floor(v)); let u = a / 56 + rnd(row, 1, 54); let column = int(floor(u)); let fu = u - column; let fv = v - row
+  let cut = 1 + int(2.6 * rnd(row, column, 55)); let part = int(floor(fu * cut)); let seed = hash(row, column, 60 + part) & 65535
+  let inside = fu * cut - part; let wide = 56.0 / cut
+  let luck = rnd(seed, 1, 56); let across = cut == 1 && rnd(row, column, 57) < .4
+  // what grows there. Beside the words (rows 6 and 7) only quiet greens
+  let crop_ = row in [6, 7] && abs(x) < 330 ? pick(luck, [1, 8, 1, 0, 8, 4]) : pick(luck, [1, 8, 0, 2, 1, 3, 8, 0, 4, 2, 8, 5, 1, 7, 3, 6])
+  return Plot(luck, across ? 80° : -10°, min(inside, 1 - inside) * wide, min(fv, 1 - fv) * 104, crop_, seed)
+}
+// how strokes lie: along the furrows. plot_at once more, but only what a course needs: the chip asks it for every stroke it
+// looks for (all of plot_at here cost 20 ms a picture in 4K)
+fn plot_course(p: vec3) -> Course {
+  if abs(p.x - 102) < 46 && abs(p.z - 1191) < 38 { return Course(s: p.x * .9848 + p.z * .1736, t: p.x * .1736 - p.z * .9848, along: (.9848, 0, .1736), across: (.1736, 0, -.9848)) }
+  let a = p.x + 70 * (noise(p.x / 190, p.z / 190, 52) - .5) + .20 * p.z; let b = p.z + 64 * (noise(p.x / 210, p.z / 210, 53) - .5) - .16 * p.x
+  let row = int(floor(b / 104)); let u = a / 56 + rnd(row, 1, 54); let column = int(floor(u)); let cut = 1 + int(2.6 * rnd(row, column, 55))
+  if cut == 1 && rnd(row, column, 57) < .4 { return Course(s: p.x * .9848 + p.z * .1736, t: p.x * .1736 - p.z * .9848, along: (.9848, 0, .1736), across: (.1736, 0, -.9848), seed: column & 7) }
+  return Course(s: p.z * .9848 - p.x * .1736, t: p.x * .9848 + p.z * .1736, along: (-.1736, 0, .9848), across: (.9848, 0, .1736), seed: column + 3 * int(floor((u - column) * cut)) & 15)
+}
+fn in_blue(c: colour) -> colour = rgb(.05 + .19 * c.r, .14 + .33 * c.g, .38 + .22 * c.b)         // a colour in morning's shade
+fn dim(p: vec3) -> bool = t > 62 && t < 128 ? in_shade(p) || thrown(p) || covered(p) > .5 + .3 * spot.luck : tone_now() == .shade          // hand of the mountain, thrown shadow, cloud
+fn plot_colour(q: Plot, p: vec3, dark: bool) -> colour {
+  let g = gust_ > 0 && q.edge > 1.8 ? gusty(p) * (q.crop in [2, 3] ? .5 : .22) : 0
+  let c = mix(near_crop(q, p, crop_colour(q, p)) * (.95 + .10 * rnd(q.seed, 2, 58) + .07 * spot.luck), wall.lit, g)
+  if rise > .15 && p.z > 1000 && p.z < 1600 {      // the storm has been here: corn lies, colours are drowned, water stands in the furrows
+    let wet = smooth(.15, .7, rise); let pools = noise(p.x / 13, p.z / 13, 725) + .5 * (noise(p.x / 3, p.z / 3, 726) - .5) + .12 * spot.luck
+    if hypot(p.x - farm_hill.x, p.z - farm_hill.y) < 26 || hypot(p.x - sheep_hill.x, p.z - sheep_hill.y) < 34 { return knoll_colour(p, mix(c, mix(earth.half, fir.half, .4), .6), wet) }
+    let mud = mix(mix(c, earth.half, .34), fir.half, .30); return mix(c, pools > .64 ? mix(sky[2], earth.half, .30) : pools > .57 ? earth.shade : mud * (.84 + .22 * noise(p.x / 5, p.z / 9, 727)), wet) }
+  if !dark { return c }
+  let blue = in_blue(c) * (.86 + .30 * rnd(q.seed, 3, 58)); return in_shade(p) || spot.shadow ? blue : mix(blue, c, .26)      // under a cloud the whole sky still shines
+}
+// what one sees of a field from less than 200 m: ruts, swaths, flowers, lodged corn, a wall of stones in place of a hedge
+fn near_crop(q: Plot, p: vec3, c: colour) -> colour {
+  if spot.dist > (p.z < 500 ? 300 : 200) { return c }
+  let k = spot.luck + .5; let u = p.x * cos(q.way) - p.z * sin(q.way); let v = p.x * sin(q.way) + p.z * cos(q.way); let patch = noise(p.x / 7, p.z / 7, 182)
+  if !has_hedge(q, p.x, p.z) && q.seed % 5 < 2 && q.edge < 1.1 { return q.edge < .3 ? mix(rock.shade, fir.shade, .4) : k > .45 ? mix(rock.lit, wall.half, .4) : rock.half }
+  if q.edge < 1 || q.end < 1.2 { return c }
+  if q.crop == 6 {                                // furrows, turned lighter where they have dried; a strip of stubble that is still to do
+    if q.edge < 9 { return mix(crop.half, earth.half, .35 + .4 * spot.luck) }
+    let f = abs((u / 2.6) % 1); return f < .30 ? mix(c, earth.shade, .45) : patch > .60 ? mix(c, wall.half, .22) : c
+  }
+  let rut = abs(abs(q.edge - 9.0) - .9); if q.seed % 3 == 0 && rut < .28 { return mix(c, earth.half, .45) }          // a cart went in and out
+  if q.crop in [2, 3] {
+    if q.edge < 3.4 + 2 * patch && k > .84 { return mix(c, patch > .5 ? red.lit : sky[5], .62) }                 // poppies, cornflowers at its edge
+    if patch > .74 { return mix(c, crop.lit, .35) }                                                                  // the wind has laid it down
+    return abs((v / 1.7) % 1) < .22 ? mix(c, crop.shade, .22) : c
+  }
+  if q.crop == 0 { let swath = abs((u / 3.4) % 1); return swath < .34 ? mix(c, wall.lit, .34) : swath < .46 ? mix(c, fir.half, .30) : c }
+  if q.crop == 4 { return k > .86 - .4 * patch ? mix(c, mix(red.half, foam.lit, .5), .50) : c }
+  if q.crop == 5 { return abs((u / 1.5) % 1) < .3 ? mix(c, earth.shade, .38) : k > .93 ? mix(c, foam.lit, .40) : c }
+  if q.crop in [1, 8] { return patch > .56 && k > .84 ? mix(c, noise(p.x / 24, p.z / 24, 183) > .5 ? foam.lit : crop.lit, .30 + .25 * smooth(.56, .75, patch)) : patch < .30 ? mix(c, fir.half, .24) : c }
+  return c
+}
+fn crop_colour(q: Plot, p: vec3) -> colour {
+  let hedge = has_hedge(q, p.x, p.z)
+  if q.edge < (hedge ? 1.8 : .7) || q.end < (hedge ? 2.2 : 1.0) { return hedge ? mix(fir.half, leaf.half, .4 + .5 * spot.luck) : mix(grass.half, leaf.half, .5) }
+  let t_ = p.x * cos(q.way) - p.z * sin(q.way); let row = abs((t_ / (4.5 + 2 * rnd(q.seed, 4, 58))) % 1) < .45
+  let kind_ = rnd(q.seed, 6, 58); let green = mix(mix(grass.half, fir.half, .42), mix(grass.half, crop.half, .50), kind_ * kind_ + .10 * spot.luck)
+  if q.crop == 0 { return mix(green, mix(grass.lit, wall.lit, .3), row ? .62 : .36) }                    // hay, in rows
+  if q.crop == 1 { return mix(green, fir.half, .30 + .2 * spot.luck) }                                   // pasture
+  if q.crop == 2 { return mix(crop.half, crop.lit, row ? .36 : .20) }                                    // wheat
+  if q.crop == 3 { return mix(green, mix(crop.half, wall.lit, .3), row ? .62 : .50) }                    // barley
+  if q.crop == 4 { return mix(green, rock.half, spot.luck > .25 ? .40 : .08) }                           // clover
+  if q.crop == 5 { return mix(fir.half, green, row ? .75 : .30) }                                        // potatoes
+  if q.crop == 6 { return mix(mix(earth.half, crop.half, .35), green, row ? .12 : .30) }                 // ploughed
+  if q.crop == 7 { return mix(green, sky[4], spot.luck > .1 ? .40 : .15) }                               // flax
+  return mix(green, grass.lit, .16 + .16 * spot.luck)                                                    // meadow
+}
+fn field_at(x, z: float) -> Ink {                 // the same as an ink, for whoever asks what stands there
+  let q = plot_at(x, z); return q.edge < 1.5 ? leaf : q.crop in [2, 3] ? crop : q.crop == 6 ? earth : q.crop in [1, 5] ? leaf : grass
+}
+fn on_fields(p, n: vec3) -> bool = p.z > 380 && p.z < 1700 && p.y < 78 && n.y > .8 || p.z >= 1925 && p.z < 2780 && p.y < 60 && !(p.z > 2380 && p.z < 2670 && abs(p.x + 110) < 270)
+fn land_course() -> Course {                      // on fields along the furrows, on slopes down the hill, beside the title's water along that
+  let p = spot.p; let n = spot.n; if spot.local.z > 20000 { return floor_course() }
+  if on_fields(p, n) { return plot_course(p) }
+  let side = abs(n.x) > abs(n.z)
+  if p.z > 2760 && p.z < 4040 && p.y < 60 { return Course(s: p.x, t: p.z, length: 9, along: (1, -n.x / n.y, 0), across: (0, -n.z / n.y, 1)) }                      // plain.onda
+  // along and across: one metre further on s and on t, on the slope. The engine would find them, but asks all this up to four times more for it
+  if n.y < .72 {
+    let long_ = p.z > 380 && p.z < 1830 ? 6 : 0
+    return side ? Course(s: p.y, t: p.z, length: long_, along: (-n.y / n.x, 1, 0), across: (-n.z / n.x, 0, 1)) : Course(s: p.y, t: p.x, length: long_, along: (0, 1, -n.y / n.z), across: (1, 0, -n.x / n.z))
+  }
+  let over_x = (1, -n.x / n.y, 0); let over_z = (0, -n.z / n.y, 1)
+  return side ? Course(s: p.x, t: p.z, along: over_x, across: over_z) : Course(s: p.z, t: p.x, along: over_z, across: over_x)
+}
+// the sides of the valley and the ridge across: wood below, bands of pale limestone above and beside the gate, meadows between
+// under the storm: vapour stands over the flood and hangs in rags on the slopes, so whatever is nearer stands dark before it
+// the last dry places. The flood gnaws at them; the grass lies as the wind has combed it, pale where it is turned over
+fn knoll_colour(p: vec3, c: colour, wet: float) -> colour {
+  let w = p.x * .28 - p.z * .96; let q = p.x * .96 + p.z * .28; let bend = noise(q / 7, w / 9, 748); let comb = noise(q / .55 + 3.5 * bend, w / 3.6, 749) + .14 * spot.luck; let tussock = noise(q / 2.3, w / 3.1, 750)
+  let dry = p.y - high_flood(p.z) - .55 + 1.1 * (tussock - .5) + .5 * (comb - .5); let gust = noise(q / 8, (w - 13 * t) / 7, 751)
+  let green = mix(mix(grass.half, fir.half, .55), grass.lit, .10 + .16 * smooth(1, 4, p.y - high_flood(p.z)))
+  if dry < 0 { return comb > .62 ? mix(green, earth.half, .45) : dry > -.45 ? mix(earth.half, earth.shade, .35 + .5 * tussock) : mix(earth.shade, c, .3) }          // washed out: roots and mud
+  let l = comb + .30 * (tussock - .5) + (gust > .56 ? .14 : 0)
+  return l > .70 ? mix(green, mix(crop.half, wall.half, .5), .62) : l > .54 ? mix(green, grass.lit, .30) : l > .36 ? green : tussock < .34 ? mix(green, earth.shade, .60) : mix(green, fir.shade, .55)
+}
+fn misty(c: colour, y, far: float) -> colour {
+  if rise < .2 { return c }
+  let p = spot.p; let rag = noise(p.x / 85 + .03 * t, y / 13 - .02 * t, 800) + .4 * (noise(p.x / 21 + .1 * t, y / 5, 801) - .5) + .10 * spot.luck
+  let k = .34 * smooth(44, 4, y + 20 * (rag - .5)) + (rag > .66 ? .22 : rag > .60 ? .11 : 0) * smooth(150, 60, y)
+  return mix(c, mix(sky[2], rgb(.50, .58, .62), .5), k * smooth(.2, .7, rise) * smooth(60, 300, far))
+}
+fn slope_colour(p: vec3) -> colour {
+  let c = slope_dry(p); if rise < .2 { return c }
+  let w = smooth(.2, .7, rise); return misty(mix(c, mix(fir.shade, c, .55 + .2 * spot.luck), .75 * w), p.y - 43, spot.dist)
+}
+fn slope_dry(p: vec3) -> colour = slope_tone(p, spot.n, p.z > 1500 ? smooth(330, 60, abs(p.x - river_x(p.z))) : 0)
+fn slope_tone(p, n: vec3, gate: float) -> colour {
+  let steep = smooth(.80, .55, n.y)
+  let wood = .72 * noise(p.x / 74 + p.z / 74, p.y / 34, 86) + .28 * noise(p.x / 21 + p.z / 21, p.y / 12, 87) + .14 * spot.luck
+  let bare = .48 - .34 * smooth(150, 80, p.y) * steep + .20 * steep * smooth(100, 170, p.y) + .30 * gate * steep - .12 * smooth(.8, .9, n.y)
+  let l = dot(n, sun_now) + .16 * spot.luck; let thrown_ = in_shade(p) || thrown(p) || covered(p) > .5 + .3 * spot.luck
+  if wood > bare {                                // crowns, one beside the other
+    let c = mix(mix(fir.half, leaf.half, .25 + .5 * noise(p.x / 34, p.z / 34 + p.y / 20, 88)), leaf.lit, l > .66 ? .26 : 0)
+    return thrown_ || l < .30 ? mix(in_blue(c), fir.shade, .25) : l < .48 ? mix(c, fir.shade, .28) : c
+  }
+  if steep < .4 { let c = mix(grass.half, grass.lit, .30 + .3 * noise(p.x / 40, p.z / 40, 89) + .2 * spot.luck); return thrown_ || l < .25 ? in_blue(c) : c }
+  let band = noise(p.y / 11 + 5 * noise(p.x / 90, p.z / 90, 90), p.x / 240 + p.z / 240, 91) + .16 * spot.luck
+  let grey = mix(rock.half, sky[4], .30); let c = band > .60 ? mix(grey, rock.lit, .78) : mix(grey, rock.lit, .52)
+  return thrown_ || l < .34 ? mix(rock.shade, grey, .30 + .3 * spot.luck) : l < .52 ? mix(grey, rock.lit, .12) : c
+}
+// ---- up here: the cirque, its meadow, the floor of the wood. In real size from z 100 on
+// the shade of the wood, thrown along the sun's rays: so a patch of light goes over floor, trunk and branch as one beam does
+fn wood_shade(p: vec3) -> bool {
+  if p.z < 206 || abs(p.x) > 300 { return false }
+  let high = p.y - river_y(p.z); let k = high / max(sun_now.y, .2); let x = p.x - sun_now.x * k; let z = p.z - sun_now.z * k
+  let open = .74 * noise(x / 8.5, z / 13, 175) + .26 * noise(x / 2.6, z / 3.6, 176) + .10 * spot.luck
+  return open < .60 * smooth(206, 236, p.z) - .16 * smooth(338, 356, p.z) - .22 * smooth(11, 24, high)
+}
+fn upland_colour(p: vec3) -> colour {
+  let n = spot.n; let l = dot(n, sun_now) + .16 * spot.luck; let sunny = in_sun(p) && !thrown(p) && covered(p) <= .5 + .3 * spot.luck
+  let patch = noise(p.x / 60, p.z / 60, 50) + .4 * (noise(p.x / 14, p.z / 14, 51) - .5)
+  if n.y < .70 || p.x > 1500 && p.y > 330 && n.y < .84 {        // limestone in layers, gullies in violet, snow in what is flat enough
+    let layer_ = noise(p.y / 26 + 5 * noise(p.x / 260, p.z / 260, 160), (p.x + p.z) / 520, 161) + .12 * spot.luck
+    if p.y > 560 && n.y > .42 && noise(p.x / 90, p.z / 90, 162) + .0006 * (p.y - 560) > .56 { return sunny && l > .1 ? foam.lit : l > -.2 ? foam.shade : mix(foam.shade, rock.shade, .5) }
+    let grey = mix(rock.half, sky[4], .22)
+    return !sunny || l < .10 ? mix(rock.shade, grey, layer_ > .55 ? .34 : .10) : l < .34 ? mix(grey, rock.shade, .25) : layer_ > .56 ? mix(rock.lit, wall.lit, .25) : mix(rock.lit, grey, .42)
+  }
+  if p.y > 700 {                                  // glacier and old snow, with blue cracks across the way that it flows
+    let crack = abs(noise(p.x / 34, p.y / 13 + p.z / 30, 163) - .5) < .035 && noise(p.x / 180, p.z / 180, 164) > .45
+    return crack ? mix(sky[5], water.half, .5) : sunny && l > .2 ? foam.lit : sunny ? foam.half : mix(foam.shade, sky[4], .2)
+  }
+  let c = p.z > 236 && abs(p.x) < 900 ? wood_floor(p) : meadow_colour(p, patch)
+  if sunny && l > .16 { return c }
+  let shade_ = mix(in_blue(c), rock.shade, .10); if p.z > 232 || abs(p.x) > 330 { return shade_ }
+  // the high meadow before the sun is there: still full of shapes. Hollows dark, backs lighter, dew where one looks along the grass, sheep's paths
+  let see = norm(p - cam.o); let back = .65 * noise(p.x / 19, p.z / 13, 186) + .35 * noise(p.x / 5, p.z / 4, 187) + .22 * spot.luck; let path_ = abs((p.y / 2.6 + .8 * noise(p.x / 26, p.z / 26, 188)) % 1 - .5) < .055 && n.y < .97
+  return path_ ? mix(shade_, rock.half, .42) : mix(shade_ * (.70 + .62 * back), sky[3], .34 * smooth(.42, .08, abs(dot(see, n))) * smooth(.42, .7, back))
+}
+fn meadow_colour(p: vec3, patch: float) -> colour {                    // flowers stand in patches, each kind for itself; stones and short grass above
+  let off = abs(p.x - river_x(p.z)) - river_wide(p.z) / 2; let near = p.z > 40 && p.z < 250 && abs(p.x) < 280
+  if near && off < 1.1 + spot.luck { return mix(rock.half, earth.half, .4 + .5 * spot.luck) }           // gravel at the brook
+  let green = mix(mix(grass.half, fir.half, .25), mix(grass.half, crop.half, .5), .8 * patch + .30 * spot.luck)
+  if near {
+    let kind_ = noise(p.x / 12, p.z / 12, 165); let k = spot.luck + .5; let dense = noise(p.x / 7, p.z / 7, 166)
+    if k < .34 * smooth(.40, .75, dense) { return kind_ > .60 ? foam.lit : kind_ > .47 ? crop.lit : kind_ > .34 ? mix(sky[5], rock.half, .35) : mix(red.lit, foam.lit, .45) }
+    if off < 5 && k > .75 { return leaf.lit }     // lush beside the water
+  }
+  if near && off > 9 {
+    let scrub = noise(p.x / 11, p.z / 11, 184) + .16 * spot.luck; if scrub > .73 { return mix(fir.half, fir.shade, spot.n.x < 0 ? .1 : .5) }
+    if spot.n.y < .95 && abs((p.y / 1.9 + .5 * noise(p.x / 20, p.z / 20, 185)) % 1) < .20 { return mix(green, earth.half, .55) }
+  }
+  if patch > .72 { return mix(rock.lit, green, .45) }                                                   // stony ground
+  return p.y > 420 ? mix(green, rock.half, .35) : green
+}
+fn wood_floor(p: vec3) -> colour {                // moss, needles, bilberries; and spots of sun that lie still
+  let off = abs(p.x - river_x(p.z)) - river_wide(p.z) / 2; let k = noise(p.x / 6, p.z / 6, 167) + .30 * spot.luck
+  if off < .9 + spot.luck { return mix(rock.half, earth.shade, .45) }
+  let c = k > .64 ? mix(leaf.half, leaf.lit, .30) : k > .42 ? mix(fir.half, leaf.half, .45) : mix(earth.half, fir.half, .40)
+  return tone_now() == .lit ? mix(c, crop.lit, .38) : c
+}
+// gusts run through what grows: bright bands that go with the wind (from 1:24 on)
+let gust_ = .5 * smooth(83, 92, t) * smooth(150, 130, t)
+fn gusty(p: vec3) -> float = gust_ * smooth(.52, .78, noise(p.x / 42 + .3 * sin(p.z / 40), p.z / 19 + .42 * t, 169))
+fn land_colour() -> colour {
+  let p = spot.p; if spot.local.z > 20000 { return floor_colour() }
+  if p.z > 2360 && in_streets(p.x, p.z) { return town_ground(p) }                                          // town.onda
+  if p.z > 1860 && p.z < 2790 && on_plain(p, spot.n) { return plain_colour(p) }          // plain.onda
+  if p.z > 1776 && p.z < 1960 && p.y > 26 && abs(p.x) < 1500 { return bluff_colour(p) }                     // plain.onda
+  if delta_far(p) { return delta_colour(p) }                                                               // plain.onda
+  if on_fields(p, spot.n) { return plot_colour(plot_at(p.x, p.z), p, dim(p)) }
+  if p.z > 380 && p.z < 1830 && p.y > 40 && p.x < 1500 { return slope_colour(p) }
+  if p.z < 380 || p.x > 1500 && p.y > 240 && p.z < 4000 { return upland_colour(p) }
+  if p.z > 4056 + 110 * (noise(p.x / 90, p.z / 60, 1042) - .5) + 14 * spot.luck && p.x > 260 && p.x < 1600 { return headland_colour(p, spot.n) }                   // headland.onda
+  let i = kind(p, spot.n); let c = shown(i)
+  return i == rock || i == foam ? c : c * (.93 + .14 * noise(p.x / 47, p.z / 61, 57))
+}
+// Shade that is painted: the mountain's shadow over the first valley, which the hand of the title takes away
+fn in_shade(p: vec3) -> bool {
+  if hand > 105 || p.y > 76 || p.z < 372 || p.z > 1640 { return false }
+  return atan2(p.x + 420, p.z - 60) / 1° + 1.2 * (noise(p.x / 9, p.z / 9, 58) - .5) > hand
+}

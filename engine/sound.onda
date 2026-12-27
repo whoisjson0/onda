@@ -1,0 +1,93 @@
+// sound.onda: has the film fill its sound and writes it as a 24 bit wav to standard output.
+use system
+
+let rate = 48000                                  // ONDA_SOUND_RATE
+let sample_bytes = 6                              // of one sample, left and right
+let largest_value = 8388607.0                     // that 24 bits hold
+
+fn put_number(var to: [byte], v, count: int) {
+  for i in 0..count { to += [byte(v >> 8 * i & 255)] }
+}
+fn put_text(var to: [byte], s: text) {
+  for i in 0..s.count { to += [s[i]] }
+}
+
+fn write_header(sound_bytes: int) {
+  var h: [byte] = []
+  put_text(&h, "RIFF"); put_number(&h, 36 + sound_bytes, 4)
+  put_text(&h, "WAVEfmt "); put_number(&h, 16, 4)                      // so long is the format
+  put_number(&h, 1, 2)                            // plain numbers
+  put_number(&h, 2, 2)                            // left and right
+  put_number(&h, rate, 4)
+  put_number(&h, rate * sample_bytes, 4)
+  put_number(&h, sample_bytes, 2)
+  put_number(&h, 24, 2)
+  put_text(&h, "data"); put_number(&h, sound_bytes, 4)
+  write_bytes(h)
+}
+
+fn moment(sample: int) -> text {
+  let ms = int(div(long(sample) * 1000, rate))
+  return "{div(ms, 60000)}:{div(ms, 1000) % 60:02}.{ms % 1000:03}"
+}
+
+// the sample that sounds when a frame of the film begins
+export fn first_sample(frame, frames_per_second: int) -> int =
+  int(div(long(frame) * rate + div(frames_per_second, 2), frames_per_second))
+
+// Room before and behind the track, for a sound function that writes beside it: that is told, and the
+// memory of others stays whole. This number changes with whatever is added to it.
+let room = 48000                                  // samples
+let untouched = bits(1.2345e-30)
+
+fn is_touched(all: [float], i: int) -> bool =
+  bits(all[2 * i]) != untouched || bits(all[2 * i + 1]) != untouched
+
+fn check_room(all: [float], n: int) {
+  var before = 0; var after = room
+  while before < room && !is_touched(all, before) { before += 1 }
+  while after > 0 && !is_touched(all, room + n + after - 1) { after -= 1 }
+  if before < room {
+    tell("the sound writes {room - before} samples before its beginning. track[0] is the first")
+  }
+  if after > 0 {
+    tell("the sound writes {after} samples past its end. track[n - 1] is the last, here track[{n - 1}]")
+  }
+  if before == 0 || after == room {
+    refuse(0, "that is so far beside the track that other memory may be spoiled")
+  }
+}
+
+// n: samples in the film; begins: where its shots begin, handed on
+export fn write_sound(begins: long, n: int) {
+  write_header(n * sample_bytes)                  // first: if the film ends the program, one sees what lacks
+  var all = [0.0 for i in 0..2 * (n + 2 * room)]  // left, right, left ..
+  for i in 0..2 * room {
+    all[i] = from_bits(untouched); all[2 * (room + n) + i] = from_bits(untouched)
+  }
+  fill_sound(all, 2 * room, n, begins)
+  check_room(all, n)
+  var out: [byte] = []
+  var bad = 0; var first_bad = 0; var loud = 0; var first_loud = 0; var most = 1.0
+  for i in 0..2 * n {
+    var x = all[2 * room + i]
+    if !is_number(x) {
+      if bad == 0 { first_bad = div(i, 2) }
+      bad += 1; x = 0
+    } else if abs(x) > 1 {
+      if loud == 0 { first_loud = div(i, 2) }
+      loud += 1; most = max(most, abs(x)); x = x > 0 ? 1 : -1
+    }
+    put_number(&out, whole(x * largest_value), 3)
+    if out.count == 16384 * sample_bytes || i == 2 * n - 1 { write_bytes(out); out = [] }
+  }
+  if bad > 0 {
+    let first = moment(first_bad)
+    tell("values of the sound that are no numbers: {bad}, the first at {first}. They are made silent")
+  }
+  if loud > 0 {
+    var what = "values of the sound beyond 1: {loud}, the first at {moment(first_loud)}, "
+    what += "the largest {most:.2}. They are cut off at 1"
+    tell(what)
+  }
+}

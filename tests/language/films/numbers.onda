@@ -1,0 +1,29 @@
+// What onda-language film --numbers puts into its table: numbers.txt beside this file.
+film "Numbers" { haze_range = Haze(near: 30, far: 400, most: .8) }
+ink earth, roof
+look day {
+  earth .5 .7 .3 | .3 .5 .3 | .1 .2 .4; roof #ff8040 | .6 .3 .2 | .2 .1 .3
+  sky .9 .9 .8 | .8 .8 .9 | .7 .8 1 | .6 .7 1 | .5 .6 1 | .4 .5 1 | .3 .4 .9
+  sun 1 1 .8; haze .7 .8 .9; under .4 .2 .3
+}
+let there = (-14, .5, 60)                            // a vector that is worked out nowhere
+let hours = [6.5, 12, 18]
+let far = 1.5                                         // no variable in C
+let count = 3                                         // whole: it stays
+fn swing(x: float) -> float = x - .5 * sin(-x + 90°)
+ground { size = 512; fn height(x, z: float) -> float = 2 * noise(x / 40, z / 40, 1) }
+material Ground 1 { ink = earth; gap = .3 }
+material Roof 2 (tilt: float) { ink = roof; gap = .4; along = (0, .8, .6); across = (1, 0, 0)
+  traits = [.casts]; paint = mix(roof.lit, #102030, tilt * .5); fade = tilt * .25 }
+scenery { for i in 0..count { box((i * 6 - 6, 1, 10), (1, 1.25, 1), Roof(.3, id: i)) } }
+world {
+  let last = swing(t) * far
+  for i in 0..4 { line((i, 3, 9), (i, 4, 9), .1, #ffffff) }
+  for i in 0..3 { line((hours[i], 3, 9), (i, 4, 9), .1, #000000) }        // as many as the list has: it stays
+  line(there * .1, (last, hours[1] - 9, 20), .2, #abc123)
+}
+shot "One" 2s {
+  let near = -9.5
+  camera = Camera(from: (0, 4, near), to: (0, 1, 10) ~> (2, 1, 10), angle: 50° ~> 45°)
+  sun = (.3, .6, -.4)
+}

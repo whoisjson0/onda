@@ -1,0 +1,193 @@
+// plain.onda: the land from the viaduct to the town, 3:04 to 3:32, after the storm: wet fields that mirror the sky, laid corn, sunflowers,
+// canals with pumping mills, avenues, farms, the rock behind the viaduct. People and beasts: folk.onda.
+
+// ---- its lines: canals (each piece with its water's level) and roads
+struct Reach_ { a, b: vec2; y: float }
+let canals: [[vec2]] = [[(-112, 2134), (-250, 2152), (-470, 2205), (-760, 2290), (-1350, 2440)], [(-470, 2205), (-456, 2330), (-480, 2470), (-540, 2640), (-590, 2860)], [(-50, 2076), (90, 2058), (300, 2088), (560, 2060), (1100, 2110)]]
+let canal_y: [float] = [16.9, 14.3, 17.6]
+let canal_half = 6.0
+let roads: [[vec2]] = [[(92, 1822), (92, 1846), (84, 1890), (90, 1942), (114, 2012), (128, 2058), (112, 2170), (66, 2290), (30, 2392)], [(114, 2012), (300, 1984), (620, 1962), (1200, 1930)], [(-232, 2392), (-318, 2300), (-372, 2182), (-410, 2050), (-560, 1965), (-1100, 1925)], [(-318, 2300), (-620, 2352), (-1200, 2520)]]
+let canal_ways = [curve(c, 5) for c in canals]
+let road_ways = [curve(r, 7) for r in roads]
+fn pieces_of(ways: [[vec2]], y: [float]) -> [Reach_] { var all: [Reach_] = []; for w, i in ways { for k in 1..w.count { all += [Reach_(w[k - 1], w[k], i < y.count ? y[i] : 0)] } } return all }
+let canal_bits = pieces_of(canal_ways, canal_y); let road_bits = pieces_of(road_ways, [0.0])
+fn to_line(p: vec2, q: Reach_) -> float { let w = q.b - q.a; let k = clamp(dot(p - q.a, w) / dot(w, w), 0, 1); return len(p - q.a - w * k) }
+// The chip asks this for every point of the land, so no loop: 1 and 3 run across the valley (z for each 5 m of x), 2 along it (x for each 5 m of z)
+fn cut_at(w: [vec2], v: float, turned: bool) -> float { for k in 1..w.count { let a = turned ? (w[k - 1].y, w[k - 1].x) : w[k - 1]; let b = turned ? (w[k].y, w[k].x) : w[k]; if (v - a.x) * (v - b.x) <= 0 { return mix(a.y, b.y, (v - a.x) / (b.x - a.x)) } } let e = v < min(w[0].x, w[w.count - 1].x) && !turned ? (w[0].x < w[w.count - 1].x ? w[0] : w[w.count - 1]) : w[w.count - 1]; return turned ? e.x : e.y }
+let canal_1 = [cut_at(canal_ways[0], -1350.0 + 5 * i, false) for i in 0..248]; let canal_2 = [cut_at(canal_ways[1], 2205.0 + 5 * i, true) for i in 0..132]; let canal_3 = [cut_at(canal_ways[2], -50.0 + 5 * i, false) for i in 0..231]
+fn canal_off(x, z: float) -> vec2 {                // metres to the middle of the nearest canal, its level
+  if z < 2000 || z > 2920 { return (999, 0) }
+  if x > -80 { let u = clamp((x + 50) / 5, 0, 229.9); let m = mix(canal_3, u); let e = (mix(canal_3, min(u + .5, 230)) - m) / 2.5; return (hypot((z - m) / sqrt(1 + e * e), max(max(-50 - x, x - 1100), 0)), canal_y[2]) }
+  let u = clamp((x + 1350) / 5, 0, 246.9); let m = mix(canal_1, u); let e = (mix(canal_1, min(u + .5, 247)) - m) / 2.5; let a = hypot((z - m) / sqrt(1 + e * e), max(max(-1350 - x, x + 112), 0))
+  let v = clamp((z - 2205) / 5, 0, 130.9); let n = mix(canal_2, v); let f = (mix(canal_2, min(v + .5, 131)) - n) / 2.5; let b = hypot((x - n) / sqrt(1 + f * f), max(max(2205 - z, z - 2860), 0)); return b < a ? (b, canal_y[1]) : (a, canal_y[0])
+}
+fn road_off(x, z: float) -> float { var best = 999.0; if z < 1815 || z > 2560 { return best } for q in road_bits { best = min(best, to_line((x, z), q)) } return best }
+fn plain_land(x, z, h: float) -> float {          // land.onda asks this
+  if z < 2000 || z > 2920 || abs(x) > 1500 { return h }
+  let c = canal_off(x, z); if c.x > 48 || abs(x - river_x(z)) < river_wide(z) / 2 + 8 { return h }
+  let dyke = c.y + 1.0; return c.x < 9 ? mix(c.y - .7, dyke, smooth(6.4, 9, c.x)) : mix(dyke, h, smooth(13, 46, c.x))
+}
+fn on_plain(p, n: vec3) -> bool = p.y < 40 && n.y > .8          // asked after in_streets
+fn plain_busy(x, z: float) -> bool = z > 1850 && z < 2760 && (road_off(x, z) < 7 || canal_off(x, z).x < 14 || in_streets(x, z) || in_sunflowers(x, z) > -3 || farm_near(x, z) < 24 || z < 1966 && x > 44 && x < 128)          // growth.onda plants nothing there
+// ---- fields after the storm. Sunflowers stand in blocks of their own, their faces to the west
+let suns: [vec4; 5] = [(133, 1922, 24, 32), (-258, 2084, 58, 34), (230, 2022, 44, 22), (-560, 2120, 70, 40), (-330, 2245, 34, 26)]          // (x, z, half wide, half deep)
+fn in_sunflowers(x, z: float) -> float { if z < 1885 || z > 2275 || x < -640 || x > 280 { return -99 } var best = -99.0; for s in suns { best = max(best, min(s.z - abs(x - s.x), s.w - abs(z - s.y))) } return best }
+fn sky_in(p: vec3) -> colour { let v = norm(p - cam.o); let way = norm((v.x + .03 * spot.luck, max(-v.y, .02), v.z)); return dot(way, sun_now) > .988 - .02 * (spot.luck + .5) && sun_power > (t > 200 ? .04 + .56 * (spot.luck + .5) : .1) ? mix(sun_colour, foam.lit, .35) : mix(sky_at(way), foam.half, .10) }
+fn after_rain(q: Plot, p: vec3, c0: colour, dark: bool) -> colour {
+  let s = in_sunflowers(p.x, p.z); let k = spot.luck + .5; let u = p.x * cos(q.way) - p.z * sin(q.way); let l = lit_by_day()
+  if s > 0 { let row = abs((p.x / 1.1) % 1); let head = noise(p.x / .75, p.z / .8, 900); if s < 1.2 { return mix(leaf.half, earth.half, .4) } if row < .25 { return dark ? fir.shade : mix(fir.half, earth.half, .4) } return dark ? mix(in_blue(crop.half), fir.shade, .3) : head > .50 ? (head > .72 ? crop.lit : mix(crop.lit, roof.lit, .22)) : head > .40 ? mix(earth.half, roof.half, .4) : mix(leaf.half, fir.half, .4) }
+  let arm = old_arm(p) + 1.4 * (noise(p.x / 6, p.z / 6, 1003) - .5); if arm > 1.2 { return mix(sky_in(p), water.shade, .12) } if arm > -.8 { return dark ? mix(fir.shade, leaf.shade, .4) : mix(leaf.half, crop.half, .35 + .5 * k) }
+  var c = c0
+  // laid corn: pale swirls that all lean one way
+  if q.crop in [2, 3] && q.edge > 2 { let laid = noise(p.x / 17 + .4 * noise(p.x / 5, p.z / 5, 901), p.z / 11, 902); if laid > .52 { let comb = noise(p.x / 2.2 + 2 * laid, p.z / .7, 903); c = mix(c, comb > .5 ? mix(crop.lit, wall.lit, .35) : crop.half, dark ? .25 : .62) } }
+  // water stands in the furrows, in the ruts, in every hollow
+  let low = noise(p.x / 23, p.z / 23, 904) + .35 * (noise(p.x / 6, p.z / 6, 905) - .5); let furrow = abs((u / 3.1) % 1) < .34
+  let pool = low > .76 || low > .62 && furrow && q.edge > 1.5 || q.edge < 2.6 && q.edge > 1.4 && low > .50
+  if pool { return mix(sky_in(p), dark ? water.shade : earth.half, .16) }
+  if low > .56 { c = mix(c, earth.shade, .30) }
+  return k > .93 && low > .4 ? mix(c, sky_in(p), .5) : c      // drops that catch the light
+}
+// From far a field is one calm sheet, larger than it is (a grid of 230 by 120 m, bent), one tone, water in a few of them whole. No rows, no
+// pools, hardly a shadow: all that broke up into dashes there. From 220 m on the real plots come through it
+fn plain_colour(p: vec3) -> colour {
+  let sheet = plain_sheet(p); let k = smooth(220, 80, spot.dist); if k <= 0 { return sheet }
+  let q = plot_at(p.x, p.z); let dark = dim(p); return mix(sheet, after_rain(q, p, plot_colour(q, p, dark), dark), k)
+}
+fn plain_sheet(p: vec3) -> colour {
+  if in_sunflowers(p.x, p.z) > 0 { return mix(crop.lit, earth.half, .22 + .3 * spot.luck) } if old_arm(p) > .5 { return mix(sky_in(p), water.shade, .12) }
+  let a = p.x + 90 * (noise(p.x / 260, p.z / 260, 921) - .5) + .20 * p.z; let b = p.z + 70 * (noise(p.x / 290, p.z / 290, 922) - .5) - .16 * p.x
+  let v = b / 120; let row = int(floor(v)); let u = a / 230 + rnd(row, 1, 923); let column = int(floor(u)); let k = rnd(row, column, 924); let edge = min((v - row) * 120, (u - column) * 230)
+  if edge < 3.2 { return mix(fir.half, sky[6], .25) }                                                             // the hedge, one line
+  if k < .13 { return mix(sky_in(p), earth.half, .22) }                                                           // under water
+  let green = mix(grass.half, crop.half, .34); let c = k < .36 ? mix(green, leaf.half, .35) : k < .58 ? green : k < .76 ? mix(crop.half, green, .30) : k < .90 ? mix(crop.half, crop.lit, .45) : mix(earth.half, crop.half, .55)
+  let soft = c * (.97 + .06 * noise(p.x / 60, p.z / 60, 925) + .05 * spot.luck); return spot.shadow && near_map(p) ? mix(soft, in_blue(soft), .45) : soft
+}
+// ---- the face of the ridge behind the viaduct: pale beds, gullies, ledges with grass, black wet streaks, white threads of water
+// It stays behind the bridge: in the ridge's own shade, cooler with the haze between, in few large marks
+fn bluff_colour(p: vec3) -> colour {
+  let n = spot.n; let u = abs(n.x) > abs(n.z) ? p.z : p.x; let l0 = lit_by_day(); let veil_ = mix(sky[4], sky[3], .55); let air = .16 + .22 * smooth(70, 380, spot.dist)
+  if n.y > .74 {                                  // meadow and scrub on top and at the foot
+    let scrub = noise(p.x / 12, p.z / 12, 911) + .12 * spot.luck; let c = scrub > .62 ? mix(leaf.half, fir.half, .4 + .4 * spot.luck) : mix(grass.half, crop.half, .35 * noise(p.x / 24, p.z / 24, 913)); return l0 > .10 ? (scrub > .62 ? mix(c, leaf.lit, .30) : mix(c, grass.lit, .45 + .3 * spot.luck)) : in_blue(c) }
+  let rib = noise(u / 31, p.y / 120 + 3, 906); let rib2 = noise(u / 31 + .22, p.y / 120 + 3, 906); let warp = p.y + 13 * noise(u / 95, 1, 908) + .10 * u; let bed = noise(warp / 13, u / 260, 910); let l = (l0 > -.02 ? .12 : -.22) + 2.6 * (rib2 - rib) + .30 * (bed - .5) + .09 * spot.luck
+  let ledge = abs((warp / 21) % 1) < .085 && noise(u / 26, floor(warp / 21) * 3.1, 914) > .50; if ledge { return mix(l0 > .1 ? mix(leaf.half, fir.half, .45) : mix(fir.shade, leaf.shade, .5), veil_, .8 * air) }
+  let wet = noise(u / 4.6, p.y / 90, 915); let base = mix(rock.half, wall.half, bed > .55 ? .55 : .22)
+  let c = l > .16 ? mix(base, rock.lit, .30) : l > -.04 ? base : l > -.22 ? mix(rock.half, rock.shade, .58) : mix(rock.shade, sky[6], .25)
+  return mix(wet > .80 ? mix(c, rock.shade, .35) : c, veil_, air)
+}
+// ---- the low land between the town and the coast, seen over the roofs from 3:27 on: long bands, veins of water, reeds along them, tree lines
+fn delta_band(x, z: float) -> float = noise(x / 420 + .5 * noise(x / 150, z / 190, 964), z / 118, 965)          // near .5: a vein of water
+fn delta_colour(p: vec3) -> colour {
+  let dark = dim(p); let v = abs(delta_band(p.x, p.z) - .5); let band = noise(p.x / 620, p.z / 125, 966) + .04 * spot.luck; let l = dark ? -.1 : .4
+  if v < .016 { return mix(sky_in(p), foam.lit, .12) }
+  if v < .034 { return dark ? mix(fir.shade, earth.shade, .5) : mix(crop.half, earth.half, .55) }          // reeds
+  let c = band > .66 ? mix(crop.lit, sun_colour, .25) : band > .52 ? crop.half : band > .40 ? mix(grass.half, crop.half, .5) : band > .28 ? mix(leaf.half, grass.half, .5) : mix(earth.half, crop.half, .3)
+  return dark ? in_blue(c) : mix(c, haze, .16 * smooth(500, 1500, spot.dist))
+}
+fn delta_far(p: vec3) -> bool = p.z > 2726 && p.z < 4040 && p.y < 60 && smooth(170, 430, spot.dist) > spot.luck + .5
+// ---- water and roads, laid on the land
+material Canal_ 237 { haze = .999; ink = water; traits = [.local, .lifts, .noedge, .nocrease]; gap = 0; nib = 7; paint = canal_colour() }
+fn canal_colour() -> colour { let q = spot.local; let edge = canal_half - abs(q.x) + .8 * (noise(q.y / 3, q.x, 916) - .5); if edge < .7 { return lit_by_day() > .1 ? mix(leaf.half, earth.half, .4) : mix(fir.shade, earth.shade, .4) } let m = mirrored(spot.p, .05); let still_ = noise(q.x / 2, q.y / 14, 917); let c = edge < 1.6 ? mix(m, fir.shade, .55) : still_ > .72 ? mix(m, water.half, .5) : mix(m, water.shade, .10); return mix(c, mix(water.shade, leaf.half, .5), .42 * smooth(140, 420, spot.dist)) }          // far away quieter than the river, which is the line to the town
+material Road_ 238 { haze = .999; ink = earth; traits = [.local, .lifts, .noedge, .nocrease]; gap = 0; nib = 6; paint = road_colour() }
+fn road_colour() -> colour {
+  let q = spot.local; let off = abs(q.x); let k = noise(q.x / .8, q.y / 2.4, 918) + .22 * spot.luck; let l = lit_by_day(); let rut = abs(off - .85) < .30; let pool = noise(q.x / 2, q.y / 7, 919) + (rut ? .20 : 0)
+  if off > 2.1 + .5 * k { return l > .1 ? mix(grass.half, leaf.lit, .4 + spot.luck) : in_blue(grass.half) } if pool > .70 { return sky_in(spot.p) }
+  let c = off < .35 ? mix(grass.half, earth.half, .45) : rut ? mix(earth.half, earth.shade, .4) : k > .7 ? wall.half : mix(earth.half, crop.half, .5); return l > .1 ? mix(c, wall.lit, .22) : mix(in_blue(c), earth.shade, .3)
+}
+thing plain_lines() {
+  for w, i in canal_ways { ribbon([(p.x, canal_y[i], p.y) for p in w], 2 * canal_half + 1.6, Canal_(grain: .y, id: i)) }
+  for w, i in road_ways { let fine = curve([w[min(j * 2, w.count - 1)] for j in 0..=div(w.count, 2)], 5); ribbon([(p.x, height(p.x, p.y) + (canal_off(p.x, p.y).x < 9 ? 2.7 : .16), p.y) for p in fine], 5.4, Road_(grain: .y, id: i)) }
+}
+// a small arched bridge where a road goes over a canal, a lock, sluices
+thing canal_bridge(x, z, y, turn: float, id: int) { place ((x, y, z), turn: turn) { var rim: [vec2] = [(-11, -1.6)]; for k in 0..=10 { let a = 180° * k / 10; rim += [(-5.4 * cos(a), -.5 + 2.7 * sin(a))] } rim += [(11, -1.6), (11, 1.2), (5, 2.75), (0, 3.1), (-5, 2.75), (-11, 1.2)]
+  for s in [-1, 1] { plate((0, 0, 3.0 * s), rim, -.35, .35, Quay_(id: 110 + id), Quay_(id: 112), axis: (0, 0, -1)); for k in 0..6 { slab((-8.4 + 3.4 * k, 1.9 + 1.5 * sin(180° * (k + .5) / 6), 3.0 * s), (1.75, .12 * (2.5 - k), 0), (0, .42, 0), (0, 0, .22), Quay_(id: 114)) } } plate((0, 0, 0), rim, -2.7, 2.7, Quay_(id: 116), Quay_(id: 117), axis: (0, 0, -1)) } }
+// ---- trees of the plain. A poplar: one flame of leaves; a pollard willow: a thick head with rods
+material Leaves_ 239 { haze = .999; ink = leaf; traits = [.soft, .lifts, .noedge, .nocrease]; gap = 0; nib = 7; length = 4; outline = .85; paint = green_colour() }
+thing poplar_(p: vec3, tall: float, id: int) {
+  tube([p - (0, .3, 0), p + (0, .3 * tall, 0)], [.045 * tall * .5, .03 * tall * .5], 5, a_bole(3, 3300 + (id & 255))); let r = tall * .115; let part = Leaves_(id: 3400 + (id & 511)); let lean = (.02 * tall * (rnd(id, 1, 920) - .5), 0, -.03 * tall)
+  for i in 0..5 { let u = i / 5.0; let c = p + (0, tall * (.22 + .66 * u), 0) + lean * u; lump(c + (r * .25 * cos(2.4 * i), 0, r * .25 * sin(2.4 * i)), r * [.85, 1.0, .92, .72, .42][i], part, squash: 1.75, rough: .4, seed: id + i, around: 8, down: 6) }
+  for j in 0..46 { let y = (j + .5) / 46; let a = 137.5° * j + id; let w = r * 1.02 * sin(180° * pow(.06 + .93 * y, .72)); let c = p + (w * cos(a), tall * (.12 + .87 * y), w * sin(a)) + lean * y; let d = (cos(a), .9, sin(a)); let s = (-sin(a), 0, cos(a)) * (.11 * r + .16); tri(c - s, c + d * (.42 * r), c + s, d, d, d, d, d, d, part) }
+}
+thing pollard(p: vec3, tall: float, id: int) {
+  let head = p + (.1 * (rnd(id, 1, 921) - .5) * tall, tall * .5, 0); tube([p - (0, .3, 0), mix(p, head, .5), head, head + (0, .25, 0)], [.34, .27, .33, .20], 7, a_bole(3, 3600 + (id & 255))); for i in 0..4 { let a = 90° * i + id; lump(head + (.45 * cos(a), .55 + .2 * (i % 2), .45 * sin(a)), .62, Leaves_(id: 3700 + (id & 255)), rough: .5, seed: id + i, around: 7, down: 5) }
+  for i in 0..26 { let a = 137.5° * i; let out = .35 + .55 * rnd(id, i, 922); let d = (cos(a) * out, 1, sin(a) * out); let e = head + d * (tall * (.34 + .24 * rnd(id, i, 923))); let s = (-sin(a), 0, cos(a)) * .10; let n = norm((cos(a), .6, sin(a))); tri(head - s, e, head + s, n, n, n, n, n, n, Leaves_(id: 3700 + (id & 255))) }
+}
+thing plain_trees() {
+  for w, i in road_ways { if i == 0 { continue } var gone = 0.0; for k in 1..w.count { let a = w[k - 1]; let b = w[k]; let long = len(b - a); let d = (b - a) / long; while gone < long { let q = a + d * gone; let id = 40 * i + k * 7 + int(gone); for s in [-1, 1] { let x = q.x - d.y * 5.2 * s; let z = q.y + d.x * 5.2 * s; if canal_off(x, z).x < 11 || rnd(id, s + 2, 924) < .13 || in_streets(x, z) || camera_near(x, z) > 900 && rnd(id, 5, 924) < .5 { continue } poplar_(on_land(x, z), 13 + 5 * rnd(id, s + 3, 924), id + s) } gone += 11 } gone -= long } }
+  for w, i in canal_ways { var gone = 0.0; for k in 1..w.count { let a = w[k - 1]; let b = w[k]; let long = len(b - a); let d = (b - a) / long; while gone < long { let q = a + d * gone; let id = 300 + 60 * i + k * 9 + int(gone); let s = i == 2 ? 1.0 : -1.0; let x = q.x - d.y * 10.5 * s; let z = q.y + d.x * 10.5 * s; if rnd(id, 1, 925) > .16 && road_off(x, z) > 6 && abs(x - river_x(z)) > 50 && camera_near(x, z) < 900 { pollard(on_land(x, z), 4.6 + 1.6 * rnd(id, 2, 925), id) } gone += 9.5 } gone -= long } }
+  // tree lines on the low land behind the town
+  for i in 0..9 { let z0 = 2850 + 95.0 * i; let side = i % 2 == 0 ? -1.0 : 1.0; let x0 = river_x(z0) + side * (river_wide(z0) / 2 + 70 + 210 * rnd(i, 1, 969)); for k in 0..15 { let x = x0 + side * 15.5 * k; let z = z0 + 26 * sin(k * 14° + 60° * i) + 5 * rnd(i, k, 970); if rnd(i, k + 20, 970) < .14 || camera_near(x, z) < 60 { continue } let r = 4.4 + 3.4 * rnd(i, k + 40, 970); let y = height(x, z); if y < .5 { continue } lump((x, y + r * .8, z), r, Leaves_(id: 3900 + i), squash: .85 + .7 * rnd(i, k + 60, 970), rough: .4, seed: 20 * i + k, around: 7, down: 5) } }
+  // what holds on in the rock behind the viaduct
+  for i in 0..120 { let x = 660 * (rnd(i, 1, 926) - .5); let z = 1784 + 46 * rnd(i, 2, 926); let y = height(x, z); if abs(x - river_x(z)) < 36 || y < 30 || y > 118 || noise(x / 26, y / 13, 927) < .42 { continue } if i % 3 == 0 { far_fir((x, y - .8, z), 5 + 6 * rnd(i, 3, 926), .08, i, 7, 7) } else { shrub((x, y + .5, z), 1.1 + 1.5 * rnd(i, 3, 926), (0, .1, .4), 36, 2300 + i) } }
+}
+// ---- pumping mills: a round tower of brick, whitewashed, a cap of boards, four sails with cloth on their bars
+struct Mill_ { x, z, turn, pace: float }
+let mills: [Mill_] = [Mill_(-216, 2132, 200°, 41°), Mill_(-610, 2262, 215°, 37°), Mill_(262, 2098, 190°, 44°), Mill_(-470, 2352, 210°, 34°), Mill_(690, 2090, 185°, 39°), Mill_(-930, 2326, 205°, 36°)]
+thing mill_tower(m: Mill_, i: int) { let y = height(m.x, m.z); shaft_round((m.x, y - 1, m.z), 13.0, i); place ((m.x, y + 12, m.z), turn: 180° - 12°) { revolve((0, 0, 0), [(2.75, 0), (2.6, 1.0), (1.7, 2.4), (0, 2.9)], Slate_(id: 40 + i), sides: 12); box((0, 1.0, -2.9), (.28, .28, .9), Timber_(id: 60 + i)); slab((0, -2.4, 5.2), (.14, 0, 0), (0, 3.7, 2.7), (0, .12, -.16), Timber_(id: 61)) } }
+thing shaft_round(p: vec3, tall: float, i: int) { revolve(p, [(3.9, 0), (3.5, 4), (3.5, 4), (3.3, 6.4), (3.3, 6.4), (2.6, tall)], Whitened(id: 1 + i), sides: 14); revolve(p + (0, 4.0, 0), [(3.55, 0), (4.6, .1), (4.6, .3), (3.4, .3)], Timber_(id: 62), sides: 14); for k in 0..14 { let a = 360° * k / 14; box(p + (4.5 * cos(a), 4.75, 4.5 * sin(a)), (.05, .5, .05), Timber_(id: 63)) } }
+material Whitened 240 { haze = .999; ink = wall; traits = [.lifts, .casts]; gap = 0; nib = 6; length = 5; paint = whitened_colour() }
+fn whitened_colour() -> colour { let q = spot.local; let l = lit_by_day(); let a = atan2(q.x, q.z) / 60° + 10; let f = a - floor(a); let k = noise(a * 6, q.y / 1.1, 928); if f > .42 && f < .58 && (q.y > 1.3 && q.y < 2.8 || q.y > 7.4 && q.y < 8.6) { return t > 200 && int(a) % 2 == 0 ? rgb(1, .80, .40) : mix(water.shade, wood.shade, .5) } return k > .74 ? mix(by_tone(roof, l), by_tone(wall, l), .3) : mix(by_tone(wall, l + .14 * (k - .5)), by_tone(earth, l), k < .25 ? .3 : .04) }
+thing mill_sails() {
+  for m, i in mills { let y = height(m.x, m.z) + 13.0; let c = (m.x, y, m.z); if !seen(c, 13) { continue }
+    place (c, turn: 180° - 12°) { place ((0, 0, -3.9), turn: m.pace * t + 40° * i, axis: (0, 0, 1)) { box((0, 0, 0), (.32, .32, .3), Timber_(id: 64)); for k in 0..4 { place ((0, 0, 0), turn: 90° * k, axis: (0, 0, 1)) { box((0, 4.9, 0), (.10, 4.9, .08), Timber_(id: 65)); quad((.12, 1.6, .02), (1.75, 1.7, .32), (1.65, 9.6, .20), (.12, 9.7, .02), (.1, 0, -1), part_of(k == 1 ? 7 : 0, 40 + k)); for j in 0..9 { slab((.9, 1.7 + .98 * j, .10), (.85, 0, .14), (0, .035, 0), (0, 0, .03), Timber_(id: 66)) } box((1.72, 5.65, .27), (.035, 3.95, .03), Timber_(id: 66)) } } } } }
+}
+// ---- farms: a long house, a barn, a shed round a yard; stacks, a pond, a dunghill that steams. Their houses come out of the town's workshop
+struct Farm_ { x, z, turn: float }
+let farms: [Farm_] = [Farm_(196, 1962, 200°), Farm_(-268, 2020, 150°), Farm_(-405, 2118, 95°), Farm_(236, 2150, 210°), Farm_(-560, 2030, 170°), Farm_(-300, 2350, 60°), Farm_(470, 2010, 190°), Farm_(-700, 2210, 130°), Farm_(-640, 2420, 80°), Farm_(120, 2330, 240°), Farm_(-900, 2060, 150°)]
+fn farm_near(x, z: float) -> float { var best = 999.0; for f in farms { best = min(best, hypot(x - f.x, z - f.z)) } return best }
+let farm_houses: [House_] = {
+  var all: [House_] = []
+  for f, i in farms { for q, k in [[0.0, 9.0, 0.0, 15.0, 7.6, 3.5], [-15.0, -3.0, 90.0, 13.0, 8.0, 4.0], [12.5, -5.0, -90.0, 9.0, 5.5, 2.7]] { let a = f.turn; let x = f.x + q[0] * cos(a) + q[1] * sin(a); let z = f.z - q[0] * sin(a) + q[1] * cos(a) + later
+    all += [House_((x, height(x, z), z), a + q[2] * 1°, q[3], q[4], q[5], q[4] * (k == 1 ? .62 : .5), 1, 0, k == 0 && i < 4 ? 2 : 1, 340 + 3 * i + k, k == 0 ? [0, 1, 4, 2][i % 4] : k == 1 ? 5 : 3, i % 5, 2)] } }
+  return all
+}
+thing farm_yard(f: Farm_, i: int) {
+  let near = camera_near(f.x, f.z) < 260
+  for k in 0..5 { let a = 72° * k + 50° * i; let r = 21 + 5 * rnd(i, k, 929); let x = f.x + r * cos(a); let z = f.z + r * sin(a); if road_off(x, z) < 6 || canal_off(x, z).x < 12 { continue } if k % 2 == 0 { leafy(on_land(x, z), 3 + 1.6 * rnd(i, k, 930), 1.05, Leaves_(id: 3900 + 5 * i + k), 40 + 5 * i + k, near ? 90 : 35) } else { poplar_(on_land(x, z), 12 + 5 * rnd(i, k, 930), 900 + 5 * i + k) } }
+  let c = cos(f.turn); let s = sin(f.turn); for k in 0..3 { let u = -4.0 + 7 * k; let v = -14.0 - 2 * (k % 2); let x = f.x + u * c + v * s; let z = f.z - u * s + v * c; revolve(on_land(x, z) - (0, .3, 0), [(2.0, 0), (2.4, 1.6), (2.1, 2.9), (.3, 4.6), (0, 4.7)], Stack_(id: 5 * i + k), sides: 11) }
+  if near { for k in 0..14 { let x = f.x + (-22.0 + 3.2 * k) * c - 19 * s; let z = f.z - (-22.0 + 3.2 * k) * s - 19 * c; let p = on_land(x, z); if k in [6, 7] { continue } box(p + (0, .5, 0), (.07, .65, .07), Timber_(id: 70)); for h in [.45, .95] { slab(p + (1.6 * c, h, -1.6 * s), (1.62 * c, 0, -1.62 * s), (0, .05, 0), (.03 * s, 0, .03 * c), Timber_(id: 71)) } } }
+}
+material Stack_ 241 { haze = .999; ink = crop; traits = [.soft, .lifts, .casts]; gap = 0; nib = 6; length = 6; paint = { let l = lit_by_day() + .2 * (noise(spot.p.x * 3, spot.p.y * 2 + spot.p.z * 3, 931) - .5); return l > .36 ? mix(crop.lit, wall.lit, .2) : l > .05 ? crop.half : mix(crop.shade, earth.shade, .3) } }
+// ---- the sunflowers one passes near by, 3:06 to 3:11: stalks, leaves, heads that look west, some laid over by the hail
+material Flower_ 242 { haze = .999; ink = crop; traits = [.lifts, .soft, .noedge, .nocrease]; gap = 0; nib = 5; length = 4; paint = flower_colour() }
+fn flower_colour() -> colour { let k = spot.local.x; let l = lit_by_day() + .1 * spot.luck; let see = norm(spot.p - cam.o); let through = pow(max(dot(see, sun_now), 0), 3) * .5; let v = l + through; return k > 1.5 ? (v > .25 ? leaf.lit : v > .0 ? mix(leaf.half, fir.half, .3) : fir.shade) : k > .52 ? (v > .20 ? crop.lit : v > -.05 ? mix(crop.half, roof.lit, .3) : mix(crop.half, roof.shade, .5)) : v > .2 ? mix(earth.half, roof.half, .3) : mix(earth.shade, wood.shade, .5) }
+thing sunflower_field() {
+  let s = suns[0]; for i in 0..1500 { let gx = i % 42; let gz = div(i, 42); let x = s.x - s.z + 1.0 + 1.14 * gx + .25 * rnd(i, 1, 932); let z = s.y - s.w + 1 + 1.76 * gz + .5 * rnd(i, 2, 932); if gz > 35 || road_off(x, z) < 4 { continue } let p = on_land(x, z); let laid = noise(x / 9, z / 9, 933) > .66; let h = (laid ? .7 : 1.75) + .5 * rnd(i, 3, 932); let top = p + (laid ? 1.1 : .12, h, -.10); let part = Flower_(id: i & 1023)
+    let n = (0, 0, 1); tri(p - (.05, 0, 0), top, p + (.05, 0, 0), n, n, n, (2, 0, 0), (2, 0, 0), (2, 0, 0), part)
+    for k in 0..3 { let a = 137° * k + i; let m = mix(p, top, .30 + .2 * k); let d = (cos(a), -.25, sin(a)); let w = (-sin(a), 0, cos(a)) * .17; let nn = norm((d.x * .3, 1, d.z * .3)); tri(m - w, m + d * .55, m + w, nn, nn, nn, (2, 0, 0), (2, 0, 0), (2, 0, 0), part) }
+    let f = norm((.10 * (rnd(i, 4, 932) - .5), -.18, 1)); let r_ = norm(cross((0, 1, 0), f)); let u_ = cross(f, r_); let r = .30 + .07 * rnd(i, 5, 932); let c = top + f * .06; for k in 0..7 { let a = 51.4° * k; let b = a + 51.4°; tri(c + f * .04, c + r_ * (r * cos(a)) + u_ * (r * sin(a)), c + r_ * (r * cos(b)) + u_ * (r * sin(b)), f, f, f, (0, 0, 0), (1, 0, 0), (1, 0, 0), part) } }
+}
+// ---- close to our way, 3:05 to 3:10: the field gate, a wall, the tree that the storm has broken, the line walker's hut below the viaduct
+let field_gate = (72.0, 1908.0)
+thing near_way() {
+  for i in 0..15 { let z = 1880 + 5.6 * i; let x = field_gate.x - 1.2 * sin(z / 14); if abs(z - field_gate.y) < 2.6 || i == 10 || i == 11 { continue } let p = on_land(x, z); let q = on_land(field_gate.x - 1.2 * sin((z + 5.6) / 14), z + 5.6); box(p + (0, .5, 0), (.09, .75, .09), Timber_(id: 80 + i)); if abs(z + 2.8 - field_gate.y) < 3 { continue } for h in [.35, .75, 1.12] { slab((p + q) / 2 + (0, h + .05 * (rnd(i, int(h * 9), 934) - .5), 0), (.03, 0, 0), (0, .055, 0), (q - p) / 2, Timber_(id: 90 + i)) } }
+  let g = on_land(field_gate.x, field_gate.y); for s in [-1, 1] { box(g + (0, .75, 1.9 * s), (.13, 1.0, .13), Timber_(id: 100)) } for h in [.3, .6, .9, 1.2] { box(g + (0, h, 0), (.035, .05, 1.75), Timber_(id: 101)) } slab(g + (0, .75, 0), (.03, 0, 0), (0, .45, 1.7), (0, .05, -.02), Timber_(id: 102))
+  // an oak: half of it stands, half lies over the fence, white where it is torn
+  let o = on_land(60, 1938); tube([o - (0, .4, 0), o + (.1, 1.6, 0), o + (.3, 3.4, .2), o + (-.1, 5.2, .5)], [1.0, .78, .70, .32], 10, a_bole(3, 3800)); tri(o + (.95, 3.0, .1), o + (.3, 5.6, .3), o + (.2, 2.2, -.7), (1, .3, -.3), (1, .3, -.3), (1, .3, -.3), (0, 0, 0), (0, 0, 0), (0, 0, 0), part_of(4, 90)); tri(o + (.95, 3.0, .1), o + (.3, 5.6, .3), o + (.4, 2.4, .8), (1, .3, .4), (1, .3, .4), (1, .3, .4), (0, 0, 0), (0, 0, 0), (0, 0, 0), part_of(4, 91))
+  for i in 0..5 { let a = 200° + 40° * i; let e = o + (-.1 + 2.6 * cos(a), 6.6 + .8 * (i % 2), .5 + 2.6 * sin(a)); tube([o + (-.1, 4.8, .4), mix(o + (0, 5, .4), e, .6) + (0, .5, 0), e], [.26, .17, .06], 5, a_bole(3, 3801 + i)); shrub(e + (0, .5, 0), 1.7, (0, .1, 0), 70, 2600 + i) }
+  let f = on_land(70, 1941); tube([o + (.9, 3.2, .1), mix(o, f, .45) + (0, 1.7, 0), f + (0, .8, 0), on_land(76, 1944) + (0, .9, 0)], [.60, .48, .34, .12], 8, a_bole(3, 3810)); for i in 0..9 { let k = .45 + .062 * i; let q = mix(o, on_land(78, 1944), k); let a = 137.5° * i; let e = q + (1.4 * cos(a) + 1, 1.0 + 1.2 * rnd(i, 1, 935), 2.8 * sin(a)); tube([q + (0, 1.0, 0), e], [.14, .04], 4, a_bole(3, 3811 + i)); shrub(e, 1.1 + .5 * rnd(i, 2, 935), (0, .1, 0), 50, 2610 + i) }
+  for i in 0..40 { let x = 62 + 20 * rnd(i, 1, 936); let z = 1928 + 24 * rnd(i, 2, 936); let p = on_land(x, z) + (0, .08, 0); let a = 360° * rnd(i, 3, 936); slab(p, (cos(a), 0, sin(a)) * (.3 + .7 * rnd(i, 4, 936)), (0, .04, 0), (-sin(a), 0, cos(a)) * .05, Timber_(id: 110 + i % 9)) }
+  // hut, bench, a barrow for sleepers, a stack of them, the ladder of steps up the bank
+  place (on_land(107, 1872), turn: 215°) { for i in 0..5 { box((-3.4, .16 + .3 * i, 2.0 + .1 * (i % 2)), (.14, .13, 1.3), Timber_(id: 130 + i)); box((-3.75, .16 + .3 * i, 2.0), (.14, .13, 1.3), Timber_(id: 135 + i)) } box((1.6, .45, -.55), (.9, .04, .2), Timber_(id: 140)); for s in [-1, 1] { box((1.6 + .7 * s, .22, -.55), (.05, .22, .16), Timber_(id: 141)) } }
+}
+let hut_house = House_((107, height(107, 1872), 1872), 215°, 5.0, 3.8, 2.9, 1.6, 1, 0, 2, 380, 1, 2, 1)
+let all_marks: [vec4] = { var all = [(0.0, 1.0, 2.0, 0.0) for i in 0..400]; for h in town_list + farm_houses + [hut_house] { all[min(h.id, 399)] = (h.tint + .1 * h.shut, float(h.floors), float(windows_of(h.wide)), h.door + 10 * h.kind + .5 * (h.fine > 1 ? 1 : 0)) } return all }
+thing plain_still() { plain_lines(); plain_trees(); for m, i in mills { mill_tower(m, i) } for h in farm_houses { town_house_(h) } for f, i in farms { farm_yard(f, i) } brought_down(); sunflower_field(); near_way(); town_house_(hut_house)
+  canal_bridge(-372, 2181, 17.0, atan2(1, .24) - 90°, 1); canal_bridge(127, 2062, 17.6, 4°, 2) }
+// mist in the ditches after the rain; it comes while we look back at the storm: long thin strokes that lie on the water and creep over its banks
+thing ditch_mist() {
+  let on = smooth(194, 198, t); if on <= 0 || t > 226 { return }
+  for q, i in canal_bits { if i % 2 == 1 { continue } for k in 0..7 { let u = rnd(i, k, 937); let m = mix(q.a, q.b, u); let s = 16 * (rnd(i, k, 938) - .5) + 1.2 * sin(.4 * t + i + k); let d = norm(q.b - q.a); let p = (m.x - d.y * s + .5 * (t - 210) * d.x, q.y + .5 + 1.3 * rnd(i, k, 939), m.y + d.x * s); let half = 9 + 13 * rnd(i, k, 940); if len(p - cam.o) < 60 || !seen(p, half) { continue } line(p - (d.x * half, 0, d.y * half), p + (d.x * half, .2, d.y * half), .8 + 1.0 * rnd(i, k, 941), mix(foam.half, haze, .45), Pen(min: .8, taper: true, fade: 1 - .34 * on)) } }
+}
+
+// ---- what the flood has brought down from the mill and laid here, 3:07 to 3:24: hay bales in a row along the line of straw, a sheet of the
+// washing in a willow; and what lives here again: sheep on the dyke
+let bale_row = [(-66.0 - 11.5 * i - 5 * rnd(i, 1, 1001), 2098 + 7 * sin(i * 40°) + 3 * rnd(i, 2, 1001)) for i in 0..13]
+thing brought_down() {
+  for q, i in bale_row { if canal_off(q.x, q.y).x < 9 { continue } let p = on_land(q.x, q.y); let a = 360° * rnd(i, 3, 1001); revolve(p + (0, .62, 0) - (cos(a), 0, sin(a)) * .65, [(0, 0), (.66, 0), (.72, .1), (.72, 1.2), (.66, 1.3), (0, 1.3)], Stack_(id: 100 + i), axis: (cos(a), 0, sin(a)), sides: 12) }
+  let one = on_land(80, 1899); revolve(one + (0, .6, -.6), [(0, 0), (.66, 0), (.72, .1), (.72, 1.2), (.66, 1.3), (0, 1.3)], Stack_(id: 120), axis: (0, 0, 1), sides: 14)
+  let w = on_land(-126, 2147); pollard(w, 6.2, 977); for i in 0..4 { for k in 0..3 { let a = sheet_at(i / 4.0, k / 3.0); let b = sheet_at((i + 1) / 4.0, k / 3.0); let c = sheet_at((i + 1) / 4.0, (k + 1) / 3.0); let e = sheet_at(i / 4.0, (k + 1) / 3.0); if i == 3 && k == 2 { continue } quad(w + a, w + b, w + c, w + e, norm((.3, .2, -1)), part_of(0, 5)) } }
+  for i in 0..34 { let u = rnd(i, 1, 1002); let x = -300 + 150 * u; let z = 2172 + 30 * rnd(i, 2, 1002) - 12 * u; if canal_off(x, z).x < 10 || road_off(x, z) < 5 { continue } let p = on_land(x, z); let a = 360° * rnd(i, 3, 1002); let f = (sin(a), 0, cos(a)); lump(p + (0, .72, 0), .52, part_of(0, 6), squash: .85, rough: .25, seed: i, around: 8, down: 5); lump(p + (0, .72, 0) - f * .38, .44, part_of(0, 6), squash: .85, rough: .25, seed: i + 50, around: 7, down: 5); lump(p + (0, i % 3 == 0 ? .95 : .42, 0) + f * .62, .18, part_of(9, 6), around: 6, down: 4); for s in [-1, 1] { box(p + (0, .18, 0) + f * (.25 * s), (.12, .2, .05), part_of(9, 6)) } }
+}
+fn sheet_at(u, v: float) -> vec3 = (-1.3 + 2.5 * u + .3 * v, 5.6 - 1.7 * v + .35 * sin(6.0 * u) + .5 * u, -.9 - .5 * sin(3.2 * v + 2 * u))
+// two old arms of the river, left lying as sickles
+fn old_arm(p: vec3) -> float { let a = hypot((p.x + 232) / 1.5, p.z - 2262); let b = hypot(p.x + 178, (p.z - 2205) / .8); return max(p.x > -262 ? 6.5 - abs(a - 31) : -9, p.z > 2192 ? 5.0 - abs(b - 22) : -9) }

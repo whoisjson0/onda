@@ -1,0 +1,87 @@
+// Six boats: they float, touch the ground when the water falls, lean over slowly, and rise again
+struct Pose { o, x, y, z: vec3 }                // how a boat lies: its place; x ahead, y up, z aside
+fn put(b: Pose, v: vec3) -> vec3 = b.o + b.x * v.x + b.y * v.y + b.z * v.z      // where v of the boat is
+thing face(b: Pose, p, q, r, s: vec3, part: Part) {             // a piece of its skin between four corners
+  let n = norm(cross(q - p, s - p)); let w = b.x * n.x + b.y * n.y + b.z * n.z
+  tri(put(b, p), put(b, q), put(b, r), w, w, w, p, q, r, part)  // p, q, r: with .local strokes stick to it
+  tri(put(b, p), put(b, r), put(b, s), w, w, w, p, r, s, part)
+}
+
+struct Boat { x, z, yaw, size, side: float; c: colour }         // side: to which it leans, 1 or -1
+let boats = [
+  Boat(-34, -318, 24°, 1.25, 1, rgb(.98, .30, .22)), Boat(-92, -262, -28°, 1.1, -1, rgb(.16, .52, .80)),
+  Boat(66, -292, 158°, 1.15, 1, rgb(1, .74, .20)), Boat(-176, -236, 12°, 1.2, 1, rgb(.12, .56, .50)),
+  Boat(-8, -196, 200°, 1.1, -1, rgb(1, .94, .84)), Boat(140, -196, 40°, 1.1, 1, rgb(.92, .36, .30))]
+
+// ---- the hull, between three lines that run from the stern to the bow, one below the other ----
+enum Level { edge, bilge, keel }
+let rows = 8                                    // pieces from the stern to the bow
+fn hull(i: int, level: Level, side: float = 1) -> vec3 {        // a corner of it; side: 1 or -1
+  let u = 2.0 * i / rows - 1; let bow = max(u, 0)               // u: -1 at the stern, 1 at the bow
+  let wide = 2.3 * (u > 0 ? 1 - pow(u, 2.3) : 1 - .3 * u * u) * side
+  if level == .edge { return (6.4 * u, 1.5 + .95 * u * u + .5 * bow, wide) }
+  if level == .bilge { return (6 * u, .1 + .5 * bow * u, .8 * wide) }
+  return (5.4 * u, pow(bow, 3) - 1.1, 0)
+}
+
+// ---- how the boats lie in this moment. It follows from the hour and the tide alone, not from before ----
+fn boat_pose(b: Boat, i: int) -> Pose {
+  let sand = height(b.x, b.z); let draught = 1.1 * b.size; let ebb = now < 8
+  // lying: 0 upright, 1 on its side. In the ebb it leans once it touches; the flood has to lift it first
+  let lying = ebb ? smooth(sand + draught, sand + draught - 2.4, tide)
+    : smooth(sand + draught * 1.1, sand + .25, tide)
+  let free = smooth(sand + draught, sand + draught + .9, tide)  // 1: nothing holds it, so it rocks
+  let lean = b.side * 21° * lying
+  var low = 0.0                                 // how far below its middle the lowest point is when it leans
+  for k in 0..=rows { for level in [Level.edge, Level.bilge, Level.keel] {
+    let v = hull(k, level) * b.size; low = min(low, v.y * cos(lean) - abs(v.z * sin(lean)))
+  } }
+  // the current turns it as long as it floats. At midnight both give 60°: a day begins as the last one ended
+  let swing = ebb ? 60° * smooth(sand + draught + .3, 5.4, tide)
+    : 95° * smooth(sand + draught * 1.1, sand + draught + 1.9, tide) - 35° * smooth(14.2, 16, now)
+  let yaw = b.yaw + swing * (.8 + .4 * rnd(i, 0, 91)) + free * 4° * sin(turn(i, 4))
+  let roll = lean + free * 3.5° * sin(turn(i * 2.3, 11)); let nod = free * 2° * sin(turn(i * 1.1, 8))
+  let ahead = (cos(yaw), 0, sin(yaw)); let aside = (-sin(yaw), 0, cos(yaw)); let up = (0, 1, 0)
+  let x = ahead * cos(nod) + up * sin(nod); let y = up * cos(nod) - ahead * sin(nod)
+  let floats = tide + free * .16 * sin(turn(i * 1.7, 9)); let lies = sand - low - .12
+  return Pose((b.x, max(floats, lies), b.z), x * b.size, (y * cos(roll) - aside * sin(roll)) * b.size,
+    (aside * cos(roll) + y * sin(roll)) * b.size)
+}
+let poses = [boat_pose(b, i) for b, i in boats] // once a frame; the water asks for them, too
+let boat_lamps = [put(p, (.9, 9.6, 0)) for p in poses]          // at the mast
+
+thing fleet() { for b, i in poses { boat(b, boats[i].c, i) } }
+thing boat(b: Pose, c: colour, i: int) {
+  let skin = Hull(c, id: i); let down = (0, -.35, 0)
+  for k in 0..rows {
+    for s in [-1.0, 1.0] {
+      face(b, hull(k, .edge, s), hull(k + 1, .edge, s), hull(k + 1, .bilge, s), hull(k, .bilge, s), skin)
+      face(b, hull(k, .bilge, s), hull(k + 1, .bilge, s), hull(k + 1, .keel), hull(k, .keel), skin)
+    }
+    face(b, hull(k, .edge) + down, hull(k, .edge, -1) + down, hull(k + 1, .edge, -1) + down,
+      hull(k + 1, .edge) + down, Deck(id: 16 + i))
+  }
+  face(b, hull(0, .edge), hull(0, .bilge), hull(0, .bilge, -1), hull(0, .edge, -1), skin)       // the stern
+  face(b, hull(0, .bilge), hull(0, .keel), hull(0, .keel), hull(0, .bilge, -1), skin)
+  slab(put(b, (.9, 7.2, 0)), b.x * .13, b.y * 6.2, b.z * .13, Spar(id: 32 + i)) // mast
+  slab(put(b, (-1.9, 3.1, 0)), b.x * 2.7 + b.y * .12, b.y * .1, b.z * .1, Spar(id: 48 + i))     // boom
+  slab(put(b, (-1.8, 3.45, 0)), b.x * 2.4 + b.y * .12, b.y * .32, b.z * .3, Canvas(id: 64 + i)) // sail
+  slab(put(b, (-3.3, 1.9, 0)), b.x * 1.3, b.y * .75, b.z * 1.15, Cabin(id: 80 + i))
+  for foot in [(6.4, 2.9, 0), (-6.2, 2.4, 0)] { // ropes from the mast to bow and stern
+    line(put(b, (.9, 13.2, 0)), put(b, foot), .1, rgb(.2, .14, .36), Pen(min: .8))
+  }
+  lump(boat_lamps[i] + b.z * .4, .42, Glow(id: 100 + i))
+}
+
+fn hull_now(c: colour) -> colour {              // tar below, the boat's colour, a white edge
+  let u = spot.local.x / 6.4
+  if spot.local.y < .15 { return wood[spot.tone] }
+  return (spot.local.y > 1.08 + .95 * u * u ? rgb(1, .96, .88) : c) * wall[spot.tone]
+}
+material Hull    20 (c: colour) {               // each boat brings its own colour
+  ink = wood; traits = [.local, .casts, .nocrease]; nib = 8; paint = hull_now(c)
+}
+material Deck    21 { ink = wood; traits = [.local, .casts]; nib = 8 }
+material Spar    22 { ink = wood; traits = [.casts]; nib = 6 }
+material Canvas  23 { ink = wall; traits = [.casts]; nib = 7 }
+material Cabin   24 { ink = wall; traits = [.casts]; nib = 7 }

@@ -1,0 +1,88 @@
+// write_views.onda: a list that keeps its length in a loop is looked at there through a variable of its own:
+//   L_float near_1_ = v_near;
+// For all that C knows, a whole number that is stored somewhere, or a function of C, may change where v_near
+// lies and how long it is; it would read both again and again, and could not work out several things at once.
+use system
+
+struct CLoop {                    // one that is being written
+  node: int
+  before: int                     // the line behind which its views go,
+  deep: int                       // and how far they are indented
+}
+struct CView {
+  list: int                       // its node
+  name: text                      // "": it has none
+  loops: int                      // while at least so many loops are open
+}
+var c_loops: [CLoop] = []
+var c_views: [CView] = []
+
+fn write_loop_begins(n: int) {    // before anything of the loop is written
+  c_loops += [CLoop(n, c_here, c_deep)]
+  write_mark()
+}
+fn write_loop_ends() {
+  c_loops = c_loops[0..c_loops.count - 1]
+  c_views = [v for v in c_views if v.loops <= c_loops.count]
+}
+fn c_looked_at(n: int) -> CValue {                     // a list whose things or whose count somebody wants
+  let name = c_view(n)
+  if name == "" { return c_seen(n) }
+  return CValue(c_says_sure ? "SURE_VIEW_({name}, ({c_seen(n).text}), {c_where(n)})" : name, twice: true)
+}
+fn c_view(n: int) -> text {       // the name of the variable for it, "": there is none
+  let t = nodes[n].type
+  let is_list = types[t].form in [.list, .text] && nodes[n].wanted == t
+  if c_loops.count == 0 || c_on_chip || !is_list || !c_has_place(n) || c_length(n) >= 0 { return "" }
+  if nodes[n].kind == .name && nodes[n].means == .local && c_is_near(nodes[n].decl) { return "" }
+  var loop = c_there_from(n)
+  for v in c_views {
+    if !c_same_place(v.list, n) { continue }
+    if v.name != "" { return v.name }
+    loop = max(loop, v.loops)     // the loops up to there have been looked at
+  }
+  while loop < c_loops.count && !c_is_worth_a_view(c_loops[loop].node, n) { loop += 1 }
+  let name = loop < c_loops.count ? write_view(n, loop) : ""
+  c_views += [CView(n, name, name == "" ? c_loops.count : loop + 1)]
+  return name
+}
+fn c_is_near(l: int) -> bool = c_locals[l].view && c_locals[l].form == .plain         // it is such a variable
+fn c_is_worth_a_view(loop, n: int) -> bool {
+  if !c_does(loop) || c_may_resize([loop], n) { return false }
+  for k in c_all_below(loop) {
+    let node = nodes[k]; let f = c_called_function(k)
+    if node.kind == .lend || node.kind == .set && c_may_seem_a_count(node.a) { return true }
+    if f >= 0 && (c_functions[f].changes.count > 0 || c_functions[f].talks) { return true }
+  }
+  return false
+}
+fn c_may_seem_a_count(place: int) -> bool {            // for C, when something is stored there
+  let node = nodes[place]
+  if node.kind == .name && !(node.means == .local && c_locals[node.decl].form == .lent) { return false }
+  return !(types[node.type].form in [.fraction, .vector, .colour])
+}
+fn write_view(n, loop: int) -> text {                  // before that loop
+  var p = n
+  while nodes[p].kind == .place { p = nodes[p].a }
+  let list = c_seen(n).text; let name = c_made_up_name(c_name(nodes[p].word))
+  let here = c_here; let deep = c_deep
+  c_here = c_loops[loop].before; c_deep = c_loops[loop].deep
+  write_line("{c_type(nodes[n].type)} {name} = {list};")
+  c_loops[loop].before = c_here
+  c_here = here; c_deep = deep
+  return name
+}
+// How many loops have to be open for all that the way to a list needs: for rows[y] that round y.
+fn c_there_from(n: int) -> int {
+  var p = n; var loops = 0
+  while nodes[p].kind in [.field, .place] {
+    if nodes[p].kind == .place {
+      let b = nodes[p].b
+      if b in c_are_there || !c_is_place_in(b, nodes[p].a) { return c_loops.count }   // it is checked there
+      let i = nodes[nodes[p].b]
+      if i.kind == .name { loops = max(loops, c_locals[i.decl].loops) }
+    }
+    p = nodes[p].a
+  }
+  return nodes[p].means == .local ? max(loops, c_locals[nodes[p].decl].loops) : loops
+}

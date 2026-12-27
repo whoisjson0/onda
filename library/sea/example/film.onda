@@ -1,0 +1,55 @@
+film "Sea" { haze_range = Haze(near: 200, far: 4000, most: .8) }
+use sea
+use wind
+ink grass, stone, wood
+
+ground {
+  size = 12288
+  fn height(x, z: float) -> float {
+    let shore = x - 34 - .16 * z + 40 * (noise(z / 70, x / 90, 1) - .5)  // metres inland
+    return -7 + 34 * smooth(-12, 90, shore) + 420 * smooth(500, 1700, z) * noise(x / 330, z / 330, 9)
+  }
+  fn kind(p, n: vec3) -> Ink = p.y < 2 || n.y < .75 || p.y > 130 ? stone : grass
+}
+material Ground 1 {
+  ink = grass
+  traits = [.soft, .lifts]
+  gap = 0
+}
+material Rock 2 {
+  ink = stone
+  traits = [.lifts, .facets]
+  gap = 0
+}
+let rock = (-13, 0, 34)
+material Wood {
+  ink = wood
+  traits = [.lifts]
+  gap = 0
+}
+
+scenery { lump(rock, 8, Rock(id: 1), squash: .9, rough: .6, seed: 3, around: 12, down: 8) }
+
+look day {
+  grass .60 .72 .36 | .34 .54 .38 | .16 .30 .40
+  stone .86 .76 .66 | .58 .50 .54 | .32 .28 .44
+  wood .50 .40 .32 | .34 .28 .28 | .22 .18 .24
+  sky .84 .88 .90 | .74 .84 .90 | .62 .77 .88 | .52 .70 .86 | .44 .63 .83 | .38 .57 .79 | .32 .51 .75
+  sun 1 .97 .90
+  haze .74 .84 .90
+  under .24 .28 .46
+}
+
+world {
+  sea()
+  let y = sea_height(4, 8)
+  box((4, y + .3, 8), (1.6, .6, 3), Wood(id: 1))
+}
+
+shot "Sea" 8s {
+  wind = (5, 0, 4)
+  sea_rocks = [SeaRock(rock, 8), SeaRock((4, 0, 8), 1.4)]
+  camera = Camera(from: (-4 + .3 * t, 5, -20), to: (4, 4, 40), angle: 46°)
+  sun = (-.7, .5, -.3)
+  clouds = true
+}

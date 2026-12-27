@@ -1,0 +1,46 @@
+// Two shots, for tests of onda ask.
+film "Asked" { let calm = .25 }
+ink grass, leaf
+look day {
+  grass  .68 .80 .32 | .30 .62 .38 | .12 .32 .50
+  leaf   .50 .72 .26 | .22 .52 .34 | .08 .26 .42
+  sky    .14 .42 .82 | .28 .58 .90 | .44 .70 .92 | .62 .80 .92 | .80 .88 .86 | .96 .90 .74 | 1 .86 .60
+  sun    1 .94 .74
+  haze   .66 .80 .90
+  under  .16 .22 .44
+}
+look dusk { rest from day; sun 1 .6 .4 }
+material Ground 1 { ink = grass }
+material Leaf 2 { ink = leaf; traits = [.soft] }
+ground {
+  fn height(x, z: float) -> float = 2 * sin(x * .1) + z * .01
+}
+dial gust: float = .5
+enum Wind { calm_air, breeze, storm }
+struct Boat { p: vec3; wind: Wind; crew: [text]; speed: float = 2 }
+let boat = Boat((t, height(t, 0), 0), t > 1 ? .storm : .breeze, ["Ann", "Bo \"the\" \{2}"])
+let many = [i * i for i in 0..100]
+let rows = [[i + k for k in 0..9] for i in 0..3]
+let ages = { var m: [text: int] = [:]; m["Ann"] = 31; m["Bo"] = 4; return m }
+let held = round(plan.cams[0].o.y * 10)            // waits for the way of the camera
+fn wind_at(p: vec3) -> vec3 = (p.x * gust, 0, t)
+fn first_over(all: [int], least: int) -> int? {
+  for x in all { if x > least { return x } }
+  return none("all are small")
+}
+mood evening(k: float) { let deep = k * 2; look = mix(day, dusk, k); gust = .5 + deep }
+thing bird(p: vec3) { let wing = 3 * t; lump(p, 1 + wing, Leaf()) }
+shot "One" 2s {
+  let sail = 3.0 + t
+  use evening(.25)
+  camera = Camera(from: (0, 4, -9 + t), to: (0, 1, 0), angle: 40°)
+  world { bird((0, 1, 0)) }
+}
+shot "Two" 2s {
+  let mast = sail_of(t)
+  look = day
+  gust = 7
+  hold = 2
+  camera = Camera(from: (0, 4, -9), to: (0, 1, 0))
+}
+fn sail_of(x: float) -> float = x * 10

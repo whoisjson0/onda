@@ -1,0 +1,10 @@
+// posts.onda: for tests/what.sh, which looks for the words behind // in these files
+export ink posts_ink = #CC4D33 | #803333 | #4D1A4D
+material Stake 1 { ink = posts_ink; traits = [.casts] }
+
+thing stake(foot: vec3) {
+  box(foot + (0, 3, 0), (.6, 3, .6), Stake(id: 4))                     // MADE IN THE LIBRARY
+}
+export thing post(foot: vec3) {
+  stake(foot)
+}

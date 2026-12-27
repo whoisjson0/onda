@@ -1,0 +1,768 @@
+// read.onda: tokens become the tree: values, statements, types. The grammar stands in LANGUAGE.md.
+//
+// After a mistake "lost" is set. Then nothing more is told and every function returns at once, until the
+// statement or declaration is over; there reading goes on. A function that cannot read its thing returns 0.
+use system
+
+var next = 0                                      // the token that comes next
+var lost = false
+var nested = 0                                    // how deep values and blocks stand in each other
+let deepest = 200
+
+// ---- the token that comes next ----
+fn is_shape(shape: Shape, ahead: int = 0) -> bool = tokens[min(next + ahead, tokens.count - 1)].shape == shape
+fn is_sign(w: Word, ahead: int = 0) -> bool = is_shape(.sign, ahead) && tokens[next + ahead].word == int(w)
+fn is_word(w: Word, ahead: int = 0) -> bool = is_shape(.name, ahead) && tokens[next + ahead].word == int(w)
+fn is_semicolon() -> bool = is_shape(.line_end) && tokens[next].word == int(Word.semicolon)
+fn is_reserved(word: int) -> bool = spelled[int(as_word(word))].sort == .reserved
+fn step() -> int {                                // takes it, and gives its number
+  if !is_shape(.file_end) { next += 1; return next - 1 }
+  return next
+}
+fn skip_line_ends() { while is_shape(.line_end) { next += 1 } }
+fn seen() -> text {                               // how a message names it
+  let t = tokens[next]
+  if t.shape == .line_end { return is_semicolon() ? ";" : "the end of the line" }
+  if t.shape == .file_end { return "the end of the file" }
+  if t.shape == .letters { return "a text" }
+  return files[t.file].text[t.start..t.end]
+}
+
+// ---- mistakes ----
+fn fail(from: int, what: text) { fail_over(from, from, what) }
+fn fail_over(from, to: int, what: text) {         // marks all from one token to another
+  if !is_silent(from) { tell(tokens[from].file, tokens[from].start, tokens[to].end, what) }
+  lost = true
+}
+fn is_silent(from: int) -> bool = lost || tokens[next].shape == .wrong || is_unclear(from) || is_unclear(next)
+fn fail_without_block(what: text) {               // a \{ is missing here
+  if !is_silent(next) { take_back_stray(next) }
+  fail(next, what)
+}
+fn expect(w: Word, why: text = "") {
+  if is_sign(w) { next += 1; return }
+  let foreign_ = foreign_here()
+  fail(next, foreign_ != "" ? foreign_ : "{spelled_as(w)} should stand here{why}, not {seen()}")
+}
+fn expect_next(closer: Word) {                    // , or the end of a row
+  if begins_value() { fail(next, missing_comma()) }
+  expect(.comma, ", or {spelled_as(closer)}")
+}
+fn missing_comma() -> text = "a comma is missing before {seen()}"
+fn begins_value() -> bool {                       // does a value begin here, as if a new one?
+  if is_shape(.name) {
+    return foreign_here() == "" && !(as_word(tokens[next].word) in [.in_, .at_, .for_, .else_])
+  }
+  return is_shape(.number) || is_shape(.hex) || is_shape(.letters) || is_sign(.open_round) || is_sign(.dot)
+}
+fn expect_word(w: Word) {
+  if is_word(w) { next += 1 } else { fail(next, "{spelled_as(w)} should stand here, not {seen()}") }
+}
+// ---- let a = 1 +, and the next line begins something else: what is missing is missing there, not here ----
+fn is_missing(what: text, more: text = "") -> bool {                   // tells it
+  let ends = is_shape(.file_end) || is_shape(.line_end) && !is_semicolon()
+  let last = max(next - (is_shape(.line_end, -1) ? 2 : 1), 0)          // a ? may end a line, too
+  if !ends && !(needs_more(last) && stands_first(next) && begins_anew()) { return false }
+  let t = tokens[last]
+  fail(last, "after {files[t.file].text[t.start..t.end]} {what} is missing{more}")
+  return true
+}
+fn needs_more(token: int) -> bool {               // can nothing end with it?
+  let t = tokens[token]; let w = as_word(t.word)
+  if t.shape == .sign { return !(w in [.open_curly, .close_curly, .close_round, .close_square]) }
+  return t.shape == .name && w in [.in_, .at_]
+}
+fn stands_first(token: int) -> bool {             // in its line
+  let t = tokens[token]; var i = t.start - 1
+  while i >= 0 && is_space(files[t.file].text[i]) { i -= 1 }
+  return i < 0 || is_line_end(files[t.file].text[i])
+}
+// Words like light and over are names, too: behind them right code goes on with a sign or one of these words,
+// and with a block in the heads of if, while and for.
+fn begins_anew() -> bool {                        // another statement, or the end of the block?
+  let w = is_shape(.name) ? as_word(tokens[next].word) : .no_word
+  if is_sign(.close_curly) || is_word_of_statement(w) { return true }
+  let after = tokens[next + 1].word
+  let goes_on = is_reserved(after) || as_word(after) in [.by, .on, .leans, .stroke]
+  let named = is_shape(.letters, 1) || is_shape(.name, 1) && !goes_on
+  return (named || is_sign(.open_curly, 1) && !in_head)
+    && (w in [.fn_, .thing_] || int(w) in int(Word.film)..=int(Word.fields))
+}
+fn is_word_of_statement(w: Word) -> bool =
+  w in [.let_, .var_, .for_, .while_, .return_, .break_, .continue_]
+fn read_name(what: text = "a name") -> int {      // the token
+  if is_missing(what) { return 0 }
+  if !is_shape(.name) { fail(next, "{what} should stand here, not {seen()}"); return 0 }
+  if is_word(.thrown) {
+    fail(next, "{seen()} stands for what is thrown away, and here {what} is needed")
+    return 0
+  }
+  if is_reserved(tokens[next].word) {
+    fail(next, "{seen()} is a word of the language and cannot be {what}")
+    return 0
+  }
+  return step()
+}
+fn name_at(token: int) -> text = words[tokens[token].word]
+
+var in_head = false                               // is a value being read that a block follows?
+fn read_head() -> int {
+  in_head = true
+  let e = read_value()
+  in_head = false
+  return e
+}
+var depths = [0]                                  // of each node: how deep the tree is below it
+
+fn make(n: Node, parts: [int] = []) -> int {      // a node that ends with the token that was read last
+  var depth = max(depths[n.a], max(depths[n.b], depths[n.c]))
+  for k in parts { depth = max(depth, depths[k]) }
+  if depth > 2 * deepest { fail(n.token, n.kind == .if_ ? too_many_ifs() : too_deep) }
+  depths += [depth + 1]
+  nodes += [n]
+  let me = nodes.count - 1
+  if n.from == 0 { nodes[me].from = n.token }
+  nodes[me].to = max(next - 1, nodes[me].from)
+  nodes[me].first = kids.count; nodes[me].count = parts.count
+  kids += parts
+  return me
+}
+
+// ======== values ========
+
+fn read_value() -> int {
+  var e = read_choice()
+  while !lost && is_word(.at_) {
+    let k = step(); let time = read_choice()
+    e = make(Node(.moment, k, nodes[e].from, a: time, b: e))
+  }
+  return e
+}
+fn read_value_or_body() -> int {
+  if is_sign(.open_curly) { return read_body() }
+  if is_shape(.name) && is_word_of_statement(as_word(tokens[next].word)) {
+    let lines = ". One of several lines stands in \{ }"
+    if !is_silent(next) { take_back_stray(next) }
+    if !is_missing("a value", lines) { fail(next, "a value should stand here, not {seen()}{lines}") }
+  }
+  return read_value()
+}
+
+let choice_in_text = "in a text a choice goes into brackets: \{(c ? a : b)}"
+struct Asked { sign, c, yes: int }                // c ? yes, and its ?
+fn read_choice() -> int {                         // a ? b : c ? d : e  is a row, however long, and no nest
+  var row: [Asked] = []; var e = read_operators(3)
+  while !lost && is_sign(.ask) {
+    let k = step()
+    skip_line_ends()
+    let yes = read_deeper(read_choice, too_deep)
+    if is_shape(.hole_end) { fail_over(nodes[e].from, next, choice_in_text) }
+    expect(.colon, ", between the two values of c {spelled_as(.ask)} a {spelled_as(.colon)} b")
+    row += [Asked(k, e, yes)]
+    e = read_operators(3)
+  }
+  for i in 1..=row.count {
+    let one = row[row.count - i]
+    e = make(Node(.choice, one.sign, nodes[one.c].from, a: one.c, b: one.yes, c: e))
+  }
+  return e
+}
+
+fn level_here() -> int = is_shape(.sign) || is_word(.in_) ? spelled[tokens[next].word].level : 0
+fn read_operators(least: int) -> int {            // a value whose operators bind at least so tightly
+  var left = read_operand()
+  while !lost {
+    let level = level_here()
+    if level < max(least, 3) { return left }
+    let k = step(); let sign = as_word(tokens[k].word)
+    if sign == .modulo { refuse_percent(k) }
+    let right = read_operators(level + 1)
+    let kind = sign in [.up_to, .up_to_and] ? Kind.range : sign in [.soft, .evenly] ? Kind.glide : Kind.two
+    let part = kind == .glide && (is_word(.from) || is_word(.to)) ? read_part_of_shot() : 0
+    left = make(Node(kind, k, nodes[left].from, sign: sign, a: left, b: right, c: part))
+    if level in 5..=7 && level_here() == level { fail_over(nodes[left].from, next, no_chain(level)) }
+  }
+  return left
+}
+fn read_part_of_shot() -> int {                   // from 10% to 80%   from 1s to gone + .5s
+  let k = next; let from = is_word(.from) && step() > 0 ? read_share_or_seconds() : 0
+  if !lost && (from == 0 || !is_word(.to)) { fail(next, "a part of the shot has two ends: {how_to_part()}") }
+  if !lost { next += 1 }
+  return make(Node(.part_of_shot, k, k, a: from, b: read_share_or_seconds()))
+}
+fn how_to_part() -> text {
+  let percent = spelled_as(.modulo)
+  return "{spelled_as(.from)} 10{percent} {spelled_as(.to)} 80{percent}"
+}
+fn refuse_percent(k: int) {                       // 10% elsewhere, with nothing behind it
+  let digits = name_at(k - 1); let is_near = is_shape(.number, k - 1 - next)
+  if begins_value() || is_sign(.minus) || !is_near || tokens[k - 1].end != tokens[k].start { return }
+  fail_over(k - 1, k, "{digits}{spelled_as(.modulo)} is a share of the shot and stands only in a glide: \
+    a {spelled_as(.soft)} b {how_to_part()}. As a number it is {number_from(digits) / 100}")
+}
+fn read_share_or_seconds() -> int {
+  let k = next
+  if !is_share_here() { return read_operators(8) }                     // what binds more tightly than ~>
+  next += 2
+  let share = make(Node(.number, k, word: tokens[k].word, sign: .modulo))
+  if level_here() >= 8 {
+    let percent = spelled_as(.modulo)
+    fail_over(k, next, "a share of the shot stands alone: 10{percent}. What is worked out is in seconds: \
+      {spelled_as(.shot)}.{spelled_as(.length)} * .1 + 1{spelled_as(.seconds)}")
+  }
+  return share
+}
+fn is_share_here() -> bool {                      // 10% right behind the number, and no value after it
+  if !is_shape(.number) || tokens[next].unit != .no_word || !is_sign(.modulo, 1) { return false }
+  if tokens[next + 1].start != tokens[next].end { return false }
+  next += 2
+  let ends = is_word(.to) || !begins_value()
+  next -= 2
+  return ends
+}
+fn no_chain(level: int) -> text {
+  if level == 5 { return "comparisons do not chain: write a < b {spelled_as(.both)} b < c" }
+  if level == 6 { return "a range has two ends: a{spelled_as(.up_to)}b" }
+  return "a glide has two ends: a {spelled_as(.soft)} b"
+}
+
+let too_deep = "this is nested too deeply. Work a part of it out before: {spelled_as(.let_)} x = ..."
+fn read_deeper(read: fn() -> int, what: text) -> int {                 // what stands inside something else
+  nested += 1
+  if nested > deepest { fail(next, what) }
+  let e = lost ? 0 : read()
+  nested -= 1
+  return e
+}
+fn read_operand() -> int = read_deeper(read_signed, too_deep)
+fn read_signed() -> int {
+  let kind = is_sign(.minus) ? Kind.minus : is_sign(.not_sign) ? Kind.not_
+    : is_sign(.bits_and) ? Kind.lend : Kind.wrong
+  if kind != .wrong {
+    let k = step(); let e = read_operand()
+    return make(Node(kind, k, k, a: e))
+  }
+  if is_sign(.times, -1) && is_sign(.times) { fail(next, "a power is written {spelled_as(.pow)}(a, b)") }
+  if is_sign(.times) && is_shape(.name, 1) && !is_after_operator() {
+    fail(next, "there are no pointers: a name is the thing itself")
+  }
+  var e = read_first()
+  while !lost {
+    if is_sign(.dot) {
+      next += 1
+      let k = read_name()
+      if !lost { e = make(Node(.field, k, nodes[e].from, word: tokens[k].word, a: e)) }
+    } else if is_sign(.open_round) {
+      e = read_call(e, [])
+    } else if is_sign(.open_square) {
+      e = read_place(e)
+    } else {
+      break
+    }
+  }
+  if is_struct_in_braces(e) {
+    fail(next, "a value of a struct is made with ( ): {words[nodes[e].word]}({name_at(next + 1)}: ...)")
+  }
+  return e
+}
+fn is_after_operator() -> bool = tokens[next - 1].shape == .sign && spelled[tokens[next - 1].word].level > 2
+fn is_struct_in_braces(e: int) -> bool {          // Bird { p: ... }
+  if nodes[e].kind != .name || !is_sign(.open_curly) || !is_shape(.name, 1) { return false }
+  return begins_big(nodes[e].word) && (is_sign(.colon, 2) || is_sign(.becomes, 2))
+}
+fn begins_big(word: int) -> bool = words[word].count > 0 && words[word][0] in "A"..="Z"
+
+fn read_call(f: int, counts: [int]) -> int {
+  next += 1
+  let given = read_arguments()
+  return make(Node(.call, nodes[f].token, nodes[f].from, number: counts.count, a: f), counts + given)
+}
+fn read_arguments() -> [int] {                    // up to the closing )
+  var all: [int] = []
+  skip_line_ends()
+  while !lost && !is_sign(.close_round) {
+    all += [read_argument()]
+    skip_line_ends()
+    if begins_value() && nodes[nodes[all[all.count - 1]].b].kind == .name {
+      fail(next, "a {spelled_as(.colon)} or a comma is missing before {seen()}")
+    }
+    if !is_sign(.close_round) { expect_next(.close_round); skip_line_ends() }
+  }
+  expect(.close_round)
+  return all
+}
+fn read_argument() -> int {
+  let k = next; let is_named = is_shape(.name) && is_sign(.colon, 1)
+  let named = is_shape(.name) && is_sign(.becomes, 1) ? 0
+    : is_sign(.dot) && is_shape(.name, 1) && is_sign(.becomes, 2) ? 1 : -1
+  if named >= 0 {
+    fail_over(k, k + named + 1, "a named value is written {name_at(k + named)}{spelled_as(.colon)} value")
+  }
+  if is_named { next += 2 }
+  let e = read_value()
+  return make(Node(.argument, k, k, word: is_named ? tokens[k].word : 0, b: e))
+}
+fn read_place(list: int) -> int {                 // list[i], or name[w, h](...) of a pass
+  let k = step()
+  let some = "a part of a list is written xs[1{spelled_as(.up_to)}xs.{spelled_as(.count)}], \
+    from place 1 to the end"
+  if is_sign(.colon) { fail(next, some) }
+  var all = [read_value()]
+  while !lost && is_sign(.comma) { next += 1; all += [read_value()] }
+  if is_sign(.colon) { fail(next, some) }
+  expect(.close_square)
+  if !lost && is_sign(.open_round) {
+    return read_call(list, [make(Node(.argument, nodes[e].token, nodes[e].from, b: e)) for e in all])
+  }
+  if all.count > 1 {
+    fail_over(k, next - 1,
+      "a place in a list is one number: xs[i][k] in a list of lists. A pass is called with ( ): name[w, h]()")
+  }
+  return make(Node(.place, k, nodes[list].from, a: list, b: all[0]))
+}
+
+// ---- the smallest values ----
+fn has_one_end() -> text {                        // for i in 0.. \{   xs[1..]   ~> 3   no value stands here
+  if is_sign(.close_square) && is_sign(.up_to, -1) {
+    return "a range has two ends: 1{spelled_as(.up_to)}xs.{spelled_as(.count)}"
+  }
+  let last = tokens[next - 1]; let level = last.shape == .sign ? spelled[last.word].level : 0
+  if level in [6, 7] { return no_chain(level) }                        // a range or a glide
+  return level_here() in [6, 7] ? no_chain(level_here()) : ""
+}
+fn read_first() -> int {
+  if is_missing("a value") { return 0 }
+  let k = next; let t = tokens[k]
+  if t.shape == .number { return make(Node(.number, step(), word: t.word, sign: t.unit)) }
+  if t.shape == .hex { return make(Node(.hex, step(), word: t.word, number: hex_value(words[t.word]))) }
+  if t.shape == .letters { return read_text() }
+  if t.shape == .name { return read_name_value() }
+  if is_sign(.dot) { next += 1; let n = read_name(); return make(Node(.dot, n, k, word: tokens[n].word)) }
+  if is_sign(.open_round) { return read_round() }
+  if is_sign(.open_square) { return read_list() }
+  let foreign_ = foreign_here(); let one_end = has_one_end()
+  fail(k, foreign_ != "" ? foreign_ : one_end != "" ? one_end
+    : is_sign(.open_curly)
+    ? "a \{ here begins nothing. A list is [a, b], a vector (x, y, z), a struct Name(a: 1)"
+    : "a value should stand here, not {seen()}")
+  return 0
+}
+fn hex_value(digits: text) -> int {
+  var n = 0
+  for i in 0..digits.count { n = n * 16 + digit_value(digits[i]) }
+  return n
+}
+fn digit_value(c: byte) -> int = c - "0" - (is_digit(c) ? 0 : c in "a"..="f" ? 39 : 7)       // a: 10. A: 10
+fn no_function_here() -> text =
+  "a function has a name and stands at the top of the file: {spelled_as(.fn_)} \
+    f(x: {spelled_as(.float)}) {spelled_as(.evenly)} {spelled_as(.float)} {spelled_as(.becomes)} ..."
+fn read_name_value() -> int {
+  let w = as_word(tokens[next].word)
+  if w == .fn_ { fail(next, no_function_here()) }
+  if seen() == "new" && is_shape(.name, 1) { fail(next, "there is no new: write {name_at(next + 1)}(...)") }
+  if w == .true_ || w == .false_ { return make(Node(.name, step(), word: int(w))) }
+  if w == .thrown {
+    let let__ = "{spelled_as(.let_)} {seen()} {spelled_as(.becomes)} ..."
+    fail(next, is_sign(.becomes, 1) ? "a value is thrown away with {let__}"
+      : "{seen()} stands for what was thrown away and cannot be read. \
+        Give it a name: {spelled_as(.let_)} x = ...")
+  }
+  if w == .if_ {
+    fail(next, "an {spelled_as(w)} gives no value: write c {spelled_as(.ask)} a {spelled_as(.colon)} b")
+  }
+  if seen() in ["and", "or", "not"] { fail(next, "write {sign_for(seen())}") }
+  let k = read_name()
+  return make(Node(.name, k, word: tokens[k].word))
+}
+fn sign_for(name: text) -> text =                 // of what other languages write as a word
+  spelled_as(name == "and" ? .both : name == "or" ? .either : .not_sign)
+fn read_round() -> int {                          // (a) or (x, y, z)
+  let k = step()
+  var all = [read_value()]
+  while !lost && !is_sign(.close_round) { expect_next(.close_round); all += [read_value()] }
+  expect(.close_round)
+  let word = nodes[all[0]].kind == .name ? as_word(nodes[all[0]].word) : .no_word
+  if all.count == 1 && int(word) in int(Word.int)..=int(Word.colour) && begins_value() {
+    fail_over(k, next - 1, "a value becomes another kind of value by a function: {spelled_as(word)}(...)")
+  }
+  if all.count > 1 {
+    if all.count > 4 {
+      fail_over(k, next - 1,
+        "a vector has 2 to 4 numbers. Several values together are a list [a, b] or a struct")
+    }
+    return make(Node(.vector, k, k), all)
+  }
+  nodes[all[0]].round = true
+  if !lost { nodes[all[0]].from = k; nodes[all[0]].to = next - 1 }
+  return all[0]
+}
+fn read_list() -> int {                           // [a, b] [] [:] [e; n] [e for x in xs] [e for x in xs if c]
+  let k = step()
+  if !is_semicolon() { skip_line_ends() }
+  if is_sign(.close_square) { next += 1; return make(Node(.list, k, k)) }
+  if is_sign(.colon) && is_sign(.close_square, 1) { next += 2; return make(Node(.empty_table, k, k)) }
+  var all = [read_value()]
+  if !lost && is_word(.for_) { return read_each(k, all[0]) }
+  let end = tokens[k].partner
+  if !lost && is_word(.if_) && follows(.for_, end) && !follows(.else_, end) { fail(next, how_to_filter()) }
+  if is_sign(.colon) {
+    fail(next, "a table begins empty, with [:], and is filled after that: m[\"a\"] {spelled_as(.becomes)} 1")
+  }
+  if !lost && is_semicolon() {
+    next += 1
+    let count = read_value()
+    expect(.close_square)
+    return make(Node(.filled, k, k, a: all[0], b: count))
+  }
+  while !lost && !is_sign(.close_square) {
+    expect_next(.close_square)
+    if !is_sign(.close_square) { all += [read_value()] }
+  }
+  expect(.close_square)
+  return make(Node(.list, k, k), all)
+}
+fn how_to_filter() -> text {
+  let for_ = spelled_as(.for_)
+  return "a list leaves some out with {spelled_as(.if_)}: \
+    [x {for_} x {spelled_as(.in_)} xs {spelled_as(.if_)} x > 0]"
+}
+fn follows(w: Word, end: int) -> bool {            // before the token end
+  for t in tokens[next..end] { if t.shape == .name && t.word == int(w) { return true } }
+  return false
+}
+fn read_each(k, value: int) -> int {
+  next += 1
+  let names = read_loop_names(); let over = read_value(); var b = value; let for_ = spelled_as(.for_)
+  if has_step(over) { next += 1; add_step(over, read_value()) }
+  let in_ = spelled_as(.in_)
+  if !lost && is_shape(.name) && seen() in ["where", "when"] {
+    fail(next, how_to_filter())
+  }
+  if !lost && is_word(.if_) { let i = step(); b = make(Node(.only, i, i, a: read_value(), b: value)) }
+  if !lost && is_word(.else_) {
+    let choice = "c {spelled_as(.ask)} a {spelled_as(.colon)} b"
+    fail(next, "one of two values is chosen before the {for_}: [{choice} {for_} x {in_} xs]")
+  }
+  expect(.close_square)
+  return make(Node(.each, k, k, a: over, b: b), names)
+}
+fn read_loop_names() -> [int] {                   // x in, or x, i in: what stands there, and its place
+  var names = [read_new_name()]
+  if is_sign(.comma) { next += 1; names += [read_new_name()] }
+  expect_word(.in_)
+  return names
+}
+fn read_new_name() -> int {
+  let k = is_word(.thrown) ? step() : read_name()
+  return make(Node(.new_name, k, word: tokens[k].word))
+}
+fn read_text() -> int {
+  let k = next
+  var parts = [read_letters()]
+  while !lost && is_shape(.hole) {
+    let hole = step(); let e = read_value()
+    if nodes[e].kind == .choice && !nodes[e].round { fail_over(nodes[e].from, nodes[e].to, choice_in_text) }
+    if !is_shape(.hole_end) {
+      fail(next, "between \{ } in a text stands one value, and here follows {seen()}")
+    } else {
+      let end = step()
+      parts += [make(Node(.hole, hole, hole, word: tokens[end].word, b: e)), read_letters()]
+    }
+  }
+  return make(Node(.text, k, k), parts)
+}
+fn read_letters() -> int { let k = step(); return make(Node(.letters, k, word: tokens[k].word)) }
+
+// ======== types ========
+
+fn read_type() -> int = read_deeper(read_one_type, "this type is nested too deeply")
+var in_struct_of_c = false                        // there a field may lead elsewhere: scene: &Scene
+fn read_one_type() -> int {
+  let k = next
+  if in_struct_of_c && is_sign(.bits_and) { return make(Node(.lend, step(), k, a: read_type_name())) }
+  var t = is_sign(.open_square) ? read_list_type()
+    : is_word(.fn_) || is_word(.thing_) ? read_function_type() : read_type_name()
+  if !lost && is_sign(.ask) { t = make(Node(.type_maybe, step(), k, a: t)) }
+  return t
+}
+fn read_type_name() -> int {
+  let k = read_name("a type")
+  return make(Node(.type_name, k, word: tokens[k].word))
+}
+fn read_list_type() -> int {                      // [T]  [T; 3]  [text: T]
+  let k = step(); let of = read_type()
+  var kind = Kind.type_list; var more = 0
+  if is_sign(.colon) { next += 1; kind = .type_table; more = read_type() }
+  else if is_semicolon() { next += 1; kind = .type_fixed; more = read_value() }
+  expect(.close_square)
+  return make(Node(kind, k, k, a: of, b: more))
+}
+fn read_function_type() -> int {                  // fn(float, float) -> bool; its parameters may have names
+  let k = step(); var takes: [int] = []; var gives = 0
+  expect(.open_round)
+  while !lost && !is_sign(.close_round) {
+    if is_shape(.name) && is_sign(.colon, 1) { next += 2 }
+    takes += [read_type()]
+    if !is_sign(.close_round) { expect(.comma) }
+  }
+  expect(.close_round)
+  if is_sign(.evenly) { next += 1; gives = read_type() }
+  return make(Node(.type_function, k, k, sign: as_word(tokens[k].word), a: gives), takes)
+}
+
+// ======== statements ========
+
+fn read_body() -> int {
+  let k = next; let all = read_block(read_line)
+  return make(Node(.body, k), all)
+}
+fn read_line() -> [int] = [read_statement()]
+
+// A block { }: each line gives some nodes. A line that cannot be read gives 0, but a let is kept without its
+// value, so that nobody misses its name.
+fn read_block(read_line: fn() -> [int]) -> [int] {
+  var all: [int] = []
+  if is_shape(.line_end) && is_curly_next() { tell_token(next, no_block()); skip_line_ends() }
+  if !is_sign(.open_curly) { fail_without_block(no_block()) }
+  if nested > deepest - 2 {                       // inside not even a value would have room
+    fail(next, "these blocks are nested too deeply. Make a function of the inner ones")
+  }
+  if lost { return all }
+  nested += 1; next += 1
+  skip_line_ends()
+  while !is_sign(.close_curly) && !is_shape(.file_end) {
+    let from = next; let found = read_line()
+    end_statement(from)
+    if lost { all += without_value(found); go_on_after(from) } else { all += found }
+    skip_line_ends()
+  }
+  nested -= 1
+  expect(.close_curly)
+  return all
+}
+fn is_curly_next() -> bool {                      // in the next line that has something
+  var k = next
+  while tokens[k].shape == .line_end { k += 1 }
+  return tokens[k].shape == .sign && tokens[k].word == int(Word.open_curly)
+}
+fn without_value(found: [int]) -> [int] {
+  var all: [int] = []
+  for n in found {
+    if nodes[n].kind in [.let_, .var_] { nodes[n].b = 0; nodes[n].c = 0; all += [n] }
+    if nodes[n].kind == .wrong && nodes[n].word > 0 { all += [n] }
+  }
+  return all.count > 0 ? all : [0]
+}
+fn go_on_after(from: int) {                       // the statement that began there, with its else
+  next = from; lost = false
+  while !is_shape(.file_end) && !is_sign(.close_curly) {
+    if is_shape(.line_end) {
+      let back = next
+      skip_line_ends()
+      if !is_word(.else_) { next = back; return }
+    }
+    next = max(next, is_opening(next) ? tokens[next].partner : 0) + 1
+  }
+}
+fn is_opening(token: int) -> bool =
+  tokens[token].shape == .sign && as_word(tokens[token].word) in [.open_round, .open_square, .open_curly]
+fn is_name_before(shape: Shape) -> bool = is_shape(.name, -1) && is_shape(shape)
+fn end_statement(from: int) {                     // the statement that began there
+  let after_block = tokens[max(next - 1, 0)].shape == .sign && tokens[next - 1].word == int(Word.close_curly)
+  if lost || is_shape(.line_end) || is_shape(.file_end) || is_sign(.close_curly) { return }
+  if after_block && is_shape(.name) && !is_word(.else_) { return }     // } ends a statement, too
+  if is_sign(.becomes) { fail(next, is_sign(.above, 1) ? no_function_here() : "a value cannot be put here") }
+  if is_sign(.comma) && next == from + 1 && tokens[from - 1].shape == .sign && is_opening(from - 1) {
+    fail(from - 1, "a list is written [a, b], a vector (x, y, z). In \{ } stand statements")
+  }
+  if is_sign(.comma) {
+    fail(next, "one statement ends here. \
+      Two on one line are separated by ; ({spelled_as(.let_)} a = 1; {spelled_as(.let_)} b = 2)")
+  }
+  if is_word(.else_) {
+    fail(next, "{seen()} follows the \{ } of an {spelled_as(.if_)}, or a value that may fail: \
+      {spelled_as(.let_)} x = f() {spelled_as(.else_)} \{ {spelled_as(.return_)} }")
+  }
+  let foreign_ = foreign_here(); let habit = next == from + 1 ? habit_at(from) : ""
+  if habit != "" { fail(from, habit) }
+  if is_name_before(.letters) || is_name_before(.number)
+        || is_name_before(.name) && is_always(tokens[next - 1].word) {
+    fail(next - 1, "a function has its values in brackets: {name_at(next - 1)}(...)")
+  }
+  fail(next, foreign_ != "" ? foreign_ : "the statement should end before {seen()}")
+}
+
+fn read_statement() -> int {
+  let w = is_shape(.name) ? as_word(tokens[next].word) : .no_word
+  if w == .let_ || w == .var_ { return read_let() }
+  if w == .if_ { return read_if() }
+  if w == .for_ { return read_for() }
+  if w == .while_ {
+    let k = step(); let c = read_head(); let b = read_body()
+    return make(Node(.while_, k, a: c, b: b))
+  }
+  if w == .return_ { return read_return() }
+  if w == .break_ { return make(Node(.break_, step())) }
+  if w == .continue_ { return make(Node(.continue_, step())) }
+  if w == .use && is_shape(.name, 1) {
+    let k = step(); let e = read_value()
+    return make(Node(.use, k, b: e))
+  }
+  if w == .group && has_block() { return read_group() }
+  if w == .place && has_block() { return read_stands() }
+  if w == .layer && is_layer() { return read_layer() }
+  if w in [.world, .casters, .scenery] && (is_sign(.open_curly, 1) || is_shape(.name, 1)) {
+    let k = step(); let b = read_body()
+    return make(Node(.draws, k, sign: w, b: b))
+  }
+  if (w == .fn_ || w == .thing_) && is_shape(.name, 1) {
+    fail(next, "{with_a(seen())} stands at the top of the file, not inside another block")
+  }
+  if w == .else_ { fail(next, "this {seen()} belongs to no {spelled_as(.if_)}") }
+  return read_other_statement()
+}
+fn read_other_statement() -> int {                // place = value, or a call
+  let k = next; let e = read_value(); let sign = is_shape(.sign) ? as_word(tokens[next].word) : .no_word
+  if !(sign in [.becomes, .adds, .takes, .multiplies, .divides, .keeps_rest]) {
+    let or_else = read_else()
+    return make(Node(.do_, nodes[e].token, k, b: e, c: or_else))
+  }
+  let token = step(); let value = read_value_or_body()
+  return make(Node(.set, token, k, sign: sign, a: e, b: value))
+}
+fn read_let() -> int {
+  let k = step(); let word = name_at(k)
+  let is_let = tokens[k].word == int(Word.let_); var type = 0
+  if is_word(.thrown) && !is_let {
+    fail(k, "what is thrown away does not change: {spelled_as(.let_)} {seen()} = ...")
+  }
+  let name = is_word(.thrown) ? step() : read_name()
+  if is_shape(.name) {                            // let mut x, var int x
+    let which = name_at(name) == "mut"
+      ? "what changes is declared with {spelled_as(.var_)}: {spelled_as(.var_)} {seen()} = ..."
+      : "the name comes first, then its type: {word} {seen()}: {name_at(name)} = ..."
+    fail(name, which)
+  }
+  if is_sign(.comma) { fail(next, "one name for each {word}: {word} a = 1; {word} b = 2") }
+  if !lost && is_sign(.colon) { next += 1; type = read_type() }
+  if !is_sign(.becomes) { fail(next, "{word} {name_at(name)} needs a value: {word} {name_at(name)} = ...") }
+  if !lost { next += 1 }
+  let value = lost ? 0 : read_value_or_body(); let or_else = read_else()
+  if name == 0 { return 0 }
+  return make(Node(is_let ? .let_ : .var_, name, k, word: tokens[name].word, a: type, b: value, c: or_else))
+}
+fn read_else() -> int {                           // else why { }, also on the next line
+  let back = next
+  skip_line_ends()
+  if lost || !is_word(.else_) { next = back; return 0 }
+  let k = step()
+  let why = is_shape(.name) ? [read_new_name()] : []
+  let b = read_body()
+  return make(Node(.else_, k, k, b: b), why)
+}
+fn read_if() -> int {                             // else if ... else if ...  is a row, too
+  var row: [Asked] = []; var no = 0; var goes_on = true
+  while goes_on {
+    let k = step(); let c = read_head()
+    let yes = read_body(); let back = next
+    row += [Asked(k, c, yes)]
+    skip_line_ends()
+    goes_on = !lost && is_word(.else_)
+    if !goes_on { next = back; break }
+    next += 1
+    goes_on = is_word(.if_)
+    if !goes_on { no = read_body() }
+  }
+  for i in 1..=row.count {
+    let one = row[row.count - i]
+    no = make(Node(.if_, one.sign, a: one.c, b: one.yes, c: no))
+  }
+  return no
+}
+fn too_many_ifs() -> text =
+  "so many {spelled_as(.else_)} {spelled_as(.if_)} in a row are too deep. \
+    Put the cases into a list, or some into a function"
+fn read_for() -> int {
+  let k = step()
+  if is_sign(.open_round) {
+    fail(next, "a loop is written {spelled_as(.for_)} i {spelled_as(.in_)} 0{spelled_as(.up_to)}n \{ }")
+  }
+  let names = read_loop_names(); let over = read_head()
+  if has_step(over) { next += 1; add_step(over, read_head()) }
+  let b = read_body()
+  return make(Node(.for_, k, a: over, b: b), names)
+}
+fn has_step(over: int) -> bool {                  // for z in 0..90 by 10
+  let is_by = is_word(.by); let up_to_ = spelled_as(.up_to); let by_ = spelled_as(.by)
+  if lost || !is_by && !(is_shape(.name) && seen() in ["step", "steps"]) { return false }
+  if !is_by { fail(next, "a step is said with {by_}: 0{up_to_}10 {by_} 2") }
+  if nodes[over].kind != .range {
+    fail(next, "only a range goes in steps: {spelled_as(.for_)} i {spelled_as(.in_)} \
+      0{up_to_}xs.{spelled_as(.count)} {by_} 2, and xs[i]")
+  }
+  return !lost
+}
+fn add_step(range, by: int) {
+  nodes[range].c = by
+  nodes[range].to = next - 1
+  depths[range] = max(depths[range], depths[by] + 1)
+}
+fn has_block() -> bool {                          // group (x, z) { ... }; else a function of the film's own
+  if is_sign(.open_curly, 1) { return true }
+  if !is_sign(.open_round, 1) { return false }
+  var k = tokens[next + 1].partner + 1
+  while tokens[k].shape == .line_end { k += 1 }
+  return tokens[k].shape == .sign && tokens[k].word == int(Word.open_curly)
+}
+fn read_group() -> int {
+  let k = step()
+  if !is_sign(.open_round) { fail(next, "a group says where it stands: {how_to_group()}") }
+  let place = lost ? 0 : read_round(); let b = read_body()
+  return make(Node(.group, k, a: place, b: b))
+}
+fn how_to_group() -> text = "{spelled_as(.group)} (x, z) \{ ... }"
+fn read_stands() -> int {                         // place (p, turn: a) { ... }
+  let k = step(); let name = make(Node(.name, k, k, word: tokens[k].word))
+  if !is_sign(.open_round) { fail(next, "a {name_at(k)} says where it is: {how_to_place()}") }
+  let call = lost ? 0 : read_call(name, []); let b = read_body()
+  return make(Node(.stands, k, a: call, b: b))
+}
+fn how_to_place() -> text = "{spelled_as(.place)} ((x, y, z)) \{ ... }"
+// layer -1 { ... }; else a name of the film's own: layer = 2, layer(3), layer[0] += 1
+fn is_layer() -> bool {
+  if is_sign(.open_curly, 1) || is_sign(.minus, 1) || is_shape(.number, 1) { return true }
+  if is_shape(.name, 1) { return !is_reserved(tokens[next + 1].word) }
+  if !is_sign(.open_round, 1) && !is_sign(.open_square, 1) { return false }
+  var k = next + 1                                // layer (k % 3) - 1 { ... }: is there a \{ before the statement ends?
+  while tokens[k].shape != .file_end {
+    let word = as_word(tokens[k].word)
+    if is_opening(k) && word != .open_curly {
+      if tokens[k].partner == 0 { return false }
+      k = tokens[k].partner
+    } else if tokens[k].shape == .line_end {
+      while tokens[k].shape == .line_end { k += 1 }
+      return tokens[k].shape == .sign && tokens[k].word == int(Word.open_curly)
+    } else if tokens[k].shape == .sign {
+      if word == .open_curly { return true }
+      if word in [.becomes, .adds, .takes, .multiplies, .divides, .keeps_rest, .comma, .close_curly] { return false }
+    } else if word == .else_ { return false }
+    k += 1
+  }
+  return false
+}
+fn read_layer() -> int {
+  let k = step()
+  if is_sign(.open_curly) { fail(next, "a {name_at(k)} says which one it is: {how_to_layer()}") }
+  let which = lost ? 0 : read_head()
+  if !lost && !is_sign(.open_curly) && !(is_shape(.line_end) && is_curly_next()) {
+    fail(k, "the \{ } with what lies in this {name_at(k)} is missing: {how_to_layer()}")
+  }
+  let b = lost ? 0 : read_body()
+  return make(Node(.layer, k, a: which, b: b))
+}
+fn how_to_layer() -> text = "{spelled_as(.layer)} -1 \{ ... }"
+fn read_return() -> int {
+  let k = step()
+  let e = is_shape(.line_end) || is_sign(.close_curly) || is_shape(.file_end) ? 0 : read_value()
+  return make(Node(.return_, k, b: e))
+}

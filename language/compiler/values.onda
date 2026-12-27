@@ -1,0 +1,930 @@
+// values.onda: what type a value has, and whether it fits where it stands.
+//
+// value() works out the type of a node and what it means; want() asks for a type besides. 0, wrong_type,
+// means that something in it is wrong and told already; it fits everywhere, so nothing more is said about it.
+use system
+
+var inside = 0                                    // so many values are looked at now, one in the other
+
+fn value(n: int, wanted: int = 0) -> int {
+  if n == 0 { return wrong_type }
+  inside += 1
+  let t = value_type(n, wanted)
+  inside -= 1
+  nodes[n].type = t; nodes[n].wanted = t
+  return t
+}
+fn visit(n: int) { let _ = value(n) }              // for what is wrong in it; its type is of no interest
+fn value_type(n, wanted: int) -> int {
+  let kind = nodes[n].kind
+  if kind == .name { return name_type(n, wanted) }
+  if kind == .number { return nodes[n].mark == .text ? byte_type : number_type(n) }
+  if kind == .call { return call_type(n, wanted) }
+  if kind == .field { return field_type(n) }
+  if kind == .two { return two_type(n, wanted) }
+  if kind == .vector { return vector_type(n, wanted) }
+  if kind == .place { return place_type(n) }
+  if kind == .minus { return minus_type(n, wanted) }
+  if kind == .dot { return dot_type(n, wanted) }
+  if kind == .choice { return choice_type(n, wanted) }
+  if kind == .glide { return glide_type(n) }
+  if kind == .list { return list_type(n, wanted) }
+  if kind == .each { return each_type(n, wanted) }
+  if kind == .filled { return filled_type(n, wanted) }
+  if kind == .text { return wanted == byte_type && becomes_number(n) ? byte_type : holes_type(n) }
+  if kind == .moment { return moment_type(n, wanted) }
+  if kind == .hex { return colour_type }
+  if kind == .not_ { return want(nodes[n].a, bool_type, spelled_as(.not_sign)) }
+  if kind == .range { check_range(n, wanted); return range_type }
+  if kind == .body { return body_type(n, wanted) }
+  if kind == .empty_table {
+    if form_of(wanted) == .table { return wanted }
+    tell_node(n, "an empty table needs its type: {spelled_as(.let_)} name: \
+      [{spelled_as(.text)}: {spelled_as(.int)}] = [:]")
+  }
+  if kind == .lend {
+    tell_node(n, "{spelled_as(.bits_and)} hands a {spelled_as(.var_)} to a function that changes it. \
+      It stands only before an argument")
+  }
+  return wrong_type
+}
+
+// ---- does it fit? ----
+fn want(n, t: int, what: text) -> int {           // what: in the message, "seed of lump"
+  return n == 0 ? wrong_type : fit(n, value(n, t), t, what)
+}
+fn need(n, t: int, what: text) {
+  if t == wrong_type && nodes[n].kind == .empty_table { return }       // its type is told already
+  let _ = want(n, t, what)
+}
+fn fit(n, type, t: int, what: text) -> int {      // n has a type already
+  let x = t == long_type && type == int_type ? widen(n) : type
+  if goes_into(n, x, t) { settle(n, t); return x }
+  tell_node(n, misfit(n, x, t, what))
+  return wrong_type
+}
+fn settle(n, t: int) {                            // n stands where t is wanted, and fits. [] is a list of it
+  let d = nodes[n]
+  if t == wrong_type || d.type == never_type { return }
+  nodes[n].wanted = t
+  if d.type != empty_list_type { return }
+  nodes[n].type = t
+  if d.kind == .choice { settle(d.b, t); settle(d.c, t) }              // a ? [] : []
+  if d.kind == .two { settle(d.a, t); settle(d.b, t) }                 // [] + []
+}
+fn goes_into(n, type, t: int) -> bool =
+  fits(type, t) || is_small(t) && is_whole(type) && fits_small(n, t)
+fn fits_small(n, t: int) -> bool {                // a number that is known and goes into a byte
+  let k = known_whole(n)
+  return k.known && k.whole >= 0 && k.whole <= most_of(t)
+}
+fn how_to_fix(n, t: int) -> text {                // a list that shall have the fixed length of t
+  let d = nodes[n]; let count = types[t].count
+  if d.kind == .name && known_length(n) == count {
+    let from = nodes[d.means == .local ? locals[d.decl].node : node_of(d.decl)]
+    if from.kind in [.let_, .top_let] && from.a == 0 {
+      return "write {spelled_as(.let_)} {name_of(d.word)}: {shown_type(t)} = ..."
+    }
+  }
+  let short = is_named(n); let some = short ? shown_place(n, "x") : "x"
+  let all = "[{some}[i] {spelled_as(.for_)} i {spelled_as(.in_)} 0{spelled_as(.up_to)}{count}]"
+  return short ? "write {all}" : "write {spelled_as(.let_)} x = ... before, and here {all}"
+}
+fn is_named(n: int) -> bool =                     // a.b.c
+  nodes[n].kind == .name || nodes[n].kind == .field && is_named(nodes[n].a)
+fn misfit(n, x, t: int, what: text) -> text {
+  let int_ = spelled_as(.int)
+  if is_small(t) && is_whole(x) {
+    let why = known_whole(n).known ? " that does not fit" : ": write {shown_type(t)}(...)"
+    return "{what} wants a {shown_type(t)}, 0 to {most_of(t)}, and this is {a_type(x)}{why}"
+  }
+  if t == int_type && x == long_type {
+    return "{what} wants {a_type(t)}, and this is {shown_type(x)}: write {int_}(...)"
+  }
+  if t == byte_type && is_plain_text(n) { return "{what}: {no_sign(n, 0)}" }
+  if x == float_type && is_whole(t) {
+    return "{what} wants a whole number ({int_}), and this may have a fraction ({shown_type(x)}): \
+      {spelled_as(.floor)}(x), {spelled_as(.round)}(x) or {int_}(x)"
+  }
+  if t == colour_type && nodes[n].kind == .number && is_hex_number(words[nodes[n].word]) {
+    let digits = words[nodes[n].word]
+    return "{what} wants a colour, and that is written #{digits[2..digits.count]}"
+  }
+  if x == vec3_type && t == colour_type {
+    return "{what} wants a colour, and this is a place: write {spelled_as(.rgb)}(...) or #ADCC52"
+  }
+  if x == ink_type && t == colour_type {
+    return "{what} wants one colour, and an ink has three: \
+      name.{spelled_as(.lit)}, name.{spelled_as(.half)} or name.{spelled_as(.shade)}"
+  }
+  if t == bool_type && is_numeric(x) {
+    return "{what} wants a yes or no ({shown_type(t)}), and this is a number: write x {spelled_as(.other)} 0"
+  }
+  if x == material_type && is_struct(t, .part_type) {
+    let name = nodes[n].kind == .name ? name_of(nodes[n].word) : "Name"
+    return "{what} wants a part made of this material: write {name}() or {name}({spelled_as(.id)}: 1)"
+  }
+  if form_of(t) == .list && fits(x, types[t].of) || t == traits_type && is_struct(x, .trait_type) {
+    return "{what} wants a list: write [ ] round it"
+  }
+  if form_of(x) == .maybe { return can_fail() }
+  if form_of(x) == .list && form_of(t) == .fixed && types[x].of == types[t].of {
+    let count = known_length(n)
+    if count >= 0 && count != types[t].count { return "{what} wants {a_type(t)}, and this list has {count}" }
+    return "{what} wants {a_type(t)}, and this is {a_type(x)}, which may have any length: {how_to_fix(n, t)}"
+  }
+  if form_of(x) == .function && form_of(t) == .function {
+    return "{what} wants {shown_type(t)}, and this is {shown_type(x)}"
+  }
+  if a_type(t) == a_type(x) && is_engines(t) != is_engines(x) {
+    return is_engines(t) ? "{what} wants the engine's {shown_type(t)}, and this is your own"
+      : "{what} wants your own {shown_type(t)}, and this is the engine's"
+  }
+  if x == never_type { return "{what} wants {a_type(t)}, and this never comes back" }
+  return "{what} wants {a_type(t)}, and this is {a_type(x)}"
+}
+fn is_engines(t: int) -> bool =                   // or what the list holds
+  form_of(t) in [.struct_, .enum_] ? decls[types[t].decl].own
+    : t == traits_type || types[t].of > 0 && is_engines(types[t].of)
+fn can_fail() -> text =
+  "this can fail. Take it apart first: {spelled_as(.let_)} x = ... {spelled_as(.else_)} why \{ ... }"
+
+// A whole number stands where a long is wanted. What is written out is a long then, and what was worked out
+// in 32 bits may not go there, for it may have lost something.
+fn widen(n: int) -> int {
+  let kind = nodes[n].kind; let a = nodes[n].a
+  let b = nodes[n].b; let sign = nodes[n].sign
+  if nodes[n].type != int_type { return nodes[n].type }
+  var t = int_type
+  if kind == .number { t = long_type }
+  if kind == .minus { t = widen(a) }
+  if kind == .choice {
+    t = widen(b) == wrong_type || widen(nodes[n].c) == wrong_type ? wrong_type : long_type
+  }
+  if kind == .two { t = widen_two(n, a, b, sign) }
+  if kind == .call && nodes[n].means == .always { t = widen_call(n, sign) }
+  if t != int_type { nodes[n].type = t; nodes[n].wanted = t }
+  if t == long_type && kind == .choice { settle(b, t); settle(nodes[n].c, t) }
+  return t
+}
+fn widen_two(n, a, b: int, sign: Word) -> int {
+  if !(sign in [.plus, .minus, .times, .modulo, .bits_and, .bits_or, .bits_xor, .shift_left, .shift_right]) {
+    return int_type
+  }
+  let shifts = sign in [.shift_left, .shift_right]
+  let x = widen(a); let y = shifts ? int_type : widen(b)
+  if x == wrong_type || y == wrong_type { return wrong_type }
+  if x == long_type || y == long_type {
+    nodes[a].wanted = long_type
+    if !shifts { nodes[b].wanted = long_type }
+    return long_type
+  }
+  if !(sign in [.plus, .minus, .times, .shift_left]) { return int_type }
+  tell_node(n, "this is worked out in 32 bits, and a {spelled_as(.long)} is wanted: \
+    write {spelled_as(.long)}({shown_place(a, "n")}) {spelled_as(sign)} ...")
+  return wrong_type
+}
+
+fn widen_call(n: int, w: Word) -> int {           // max(a, b): what is worked out inside has 32 bits, too
+  if !(w in [.min, .max, .abs, .clamp, .div, .sum]) { return int_type }
+  if is_listed(nodes[argument(n, 0)].type) {
+    if w != .sum { return int_type }              // one that is there already
+    let long_ = spelled_as(.long); let sum_ = spelled_as(w)
+    tell_node(n, "this is added in 32 bits, and a {long_} is wanted: \
+      {sum_}([{long_}(x) {spelled_as(.for_)} x {spelled_as(.in_)} ...])")
+    return wrong_type
+  }
+  for k in kids_of(n) { if widen(nodes[k].b) == wrong_type { return wrong_type } }
+  for k in kids_of(n) { nodes[nodes[k].b].wanted = long_type }
+  return long_type
+}
+
+// ---- the smallest values ----
+fn number_type(n: int, after_minus: bool = false) -> int {
+  let digits = words[nodes[n].word]; let unit = nodes[n].sign
+  if unit != .no_word {
+    if film.system && !(unit in [.seconds, .milliseconds, .degrees]) {
+      tell_node(n, "{spelled_as(unit)} belongs to films")
+    }
+    return float_type
+  }
+  if is_fraction(digits) {
+    if number_from(digits) - number_from(digits) == 0 { return float_type }
+    tell_node(n, "the largest number is 3.4e38")
+    return wrong_type
+  }
+  let whole = whole_from(digits)
+  if whole >= 0 && whole <= 2147483647 || after_minus && whole == 2147483648 { return int_type }
+  if is_hex_number(digits) && whole >= 0 && whole <= 0xffffffff { return int_type }
+  if whole >= 0 && film.system { return long_type }
+  tell_node(n, is_hex_number(digits) ? "this number is too large" : "the largest whole number is 2147483647")
+  return wrong_type
+}
+fn is_fraction(digits: text) -> bool {             // 2.5 and 1e-6
+  for i in 0..digits.count {
+    if digits[i] == "." || digits[i] == "e" && !is_hex_number(digits) { return true }
+  }
+  return false
+}
+fn holes_type(n: int) -> int {                    // "a {b} c"
+  no_chip(n, "a text is used")
+  for i in 0..nodes[n].count {
+    let hole = kid(n, i)
+    if nodes[hole].kind != .hole { continue }
+    let t = value(nodes[hole].b); let digits = words[nodes[hole].word]
+    if !(form_of(t) in [.wrong, .whole, .fraction, .yes_no, .text, .byte, .short, .long, .vector, .colour,
+          .enum_]) {
+      tell_node(hole, form_of(t) == .maybe ? can_fail() : "{a_type(t)} cannot be written into a text")
+    } else if digits.count > 0 && digits[0] == "."
+          && !(form_of(t) in [.fraction, .vector, .colour, .wrong]) {
+      tell_node(hole, "digits after the point are for numbers with a fraction")
+    } else if digits.count > 3 || digits.count == 3 && !(digits[0] in [".", "0"]) {
+      tell_node(hole, "at most 99 places can be written: \{n:03}, \{x:.2}")
+    }
+  }
+  return text_type
+}
+// ---- signs: beside a byte, and where a byte is wanted, ";" is 59 ----
+fn is_plain_text(n: int) -> bool =                // with nothing to fill in
+  nodes[n].kind == .text && (nodes[n].count == 0 || nodes[n].count == 1 && nodes[kid(n, 0)].kind == .letters)
+fn is_sign_of_text(n: int) -> bool =              // a text of one byte
+  is_plain_text(n) && nodes[n].count == 1 && words[nodes[kid(n, 0)].word].count == 1
+fn has_sign(n: int) -> bool =                     // also c ? "<" : ">"
+  is_sign_of_text(n) || nodes[n].kind == .choice && (has_sign(nodes[n].b) || has_sign(nodes[n].c))
+fn becomes_number(n: int) -> bool {
+  if !is_sign_of_text(n) { return false }
+  let c = words[nodes[kid(n, 0)].word][0]
+  nodes[n].kind = .number; nodes[n].word = word_number("{c}"); nodes[n].mark = .text; nodes[n].count = 0
+  return true
+}
+fn has_signs(n: int) -> bool {                    // [";", ","] and "0"..="9"
+  let d = nodes[n]
+  if d.kind == .range { return is_sign_of_text(d.a) || is_sign_of_text(d.b) }
+  if d.kind == .list { for e in kids_of(n) { if is_sign_of_text(e) { return true } } }
+  return false
+}
+// The text n stands where only a byte can stand; beside: what it is compared with, or 0
+fn no_sign(n, beside: int) -> text {
+  let all = nodes[n].count == 1 ? words[nodes[kid(n, 0)].word] : ""
+  let what = all == "" ? "is empty" : "has {all.count} bytes"
+  let part = nodes[beside]; let is_place = part.kind == .place; let i = known_whole(is_place ? part.b : 0)
+  let of = is_place ? shown_place(part.a, "text") : "text"
+  let from = i.known ? "{i.whole}" : is_place ? shown_place(part.b, "i") : "i"
+  let to = i.known ? "{i.whole + all.count}" : "{from} + {all.count}"
+  let longer = beside == 0 || all == "" ? ""
+    : ". Longer ones are compared as a part: {of}[{from}{spelled_as(.up_to)}{to}]"
+  return "a byte is one plain letter, digit or sign, as \";\", and this text {what}{longer}"
+}
+fn number_of_sign(a, b: int) -> text {            // how to write it beside what is no byte
+  let is_hint = film.system && (is_sign_of_text(a) || is_sign_of_text(b))
+  return is_hint ? ". The number of a sign is {spelled_as(.byte)}(\"#\")" : ""
+}
+fn vector_type(n, wanted: int) -> int {
+  if wanted == colour_type {
+    for e in kids_of(n) { visit(e) }
+    tell_node(n,
+      "a colour is written {spelled_as(.rgb)}({join([shown_number(k) for k in kids_of(n)], ", ")})")
+    return wrong_type
+  }
+  var good = true
+  for i in 0..nodes[n].count {
+    let e = kid(n, i); let t = value(e)
+    if t == wrong_type { good = false }
+    else if fits(t, float_type) { nodes[e].wanted = float_type }
+    else if i == 1 && nodes[n].count == 2 && stop_of(t) > 0 { return good ? stop_of(t) : wrong_type }
+    else if good { tell_node(e, "a vector is made of numbers, and this is {a_type(t)}"); good = false }
+  }
+  return good ? vector_of(nodes[n].count) : wrong_type
+}
+fn shown_number(n: int) -> text = nodes[n].kind == .number ? words[nodes[n].word] : ".."
+fn minus_type(n, wanted: int) -> int {
+  let a = nodes[n].a; var t = wrong_type
+  if nodes[a].kind == .number && !nodes[a].round {
+    t = number_type(a, true)
+    nodes[a].type = t; nodes[a].wanted = t
+  } else { t = value(a, wanted == byte_type ? 0 : wanted) }
+  if t == wrong_type || t in [int_type, float_type, long_type, colour_type] || is_vector(t) { return t }
+  if is_small(t) { nodes[a].wanted = int_type; return int_type }
+  tell_node(n, "minus needs a number or a vector, and this is {a_type(t)}")
+  return wrong_type
+}
+fn dot_type(n, wanted: int) -> int {              // .soft
+  let word = nodes[n].word; let name = name_of(word)
+  let place = form_of(wanted) == .maybe ? types[wanted].of : wanted
+  if form_of(place) == .enum_ { return member_type(n, types[place].decl) }
+  var found = [i for d, i in decls if d.kind == .enum_ && is_seen(i) && member(i, word) >= 0]
+  if found.count > 1 && !now.own { found = nearest_ones(found) }
+  if found.count == 1 { return member_type(n, found[0]) }
+  if found.count > 1 {
+    let names = [name_of(decls[d].word) for d in found]
+    tell_node(n, ".{name} could be of {join(names, " or ")}: write {names[0]}.{name}")
+  } else if !is_lost(.enum_) {
+    let near = nearest(name, all_members())
+    tell_node(n, "no enum has a name .{name}{(near == "" ? "" : ". Do you mean .{near}?")}")
+  }
+  return wrong_type
+}
+fn nearest_ones(found: [int]) -> [int] {          // those declared here before all others, those of Onda last
+  let mine = [d for d in found if !decls[d].own && decls[d].library == now.library]
+  let others = mine.count > 0 ? mine : [d for d in found if !decls[d].own]
+  return others.count == 1 ? others : found
+}
+fn member(d, word: int) -> int {                  // which name of the enum it is, from 0; -1: none
+  let e = decls[d].node
+  for i in 0..nodes[e].count { if nodes[kid(e, i)].word == word { return i } }
+  return -1
+}
+fn members_of(d: int) -> [text] = [name_of(nodes[k].word) for k in kids_of(decls[d].node)]
+fn all_members() -> [text] {
+  var all: [text] = []
+  for d, i in decls { if d.kind == .enum_ && is_seen(i) { all += members_of(i) } }
+  return all
+}
+fn member_type(n, d: int) -> int {                // the name word of the enum d
+  let name = name_of(nodes[n].word); let which = member(d, nodes[n].word)
+  if which >= 0 {
+    nodes[n].means = .member; nodes[n].decl = d; nodes[n].which = which
+    return decls[d].type
+  }
+  let near = nearest(name, members_of(d)); let enum_name = name_of(decls[d].word)
+  let more = near != "" ? "Do you mean .{near}?" : "It has {join([".{m}" for m in members_of(d)], " ")}"
+  tell_node(n, "{enum_name} has no .{name}. {more}")
+  return wrong_type
+}
+fn is_lost(sign: Word) -> bool {                  // is there a declaration like this that could not be read?
+  for n in tops { if nodes[n].kind == .wrong && nodes[n].sign == sign { return true } }
+  return false
+}
+
+// ---- names ----
+fn name_type(n, wanted: int) -> int {
+  let word = nodes[n].word; let w = as_word(word); let l = local_of(word)
+  let calls = form_of(wanted) == .function
+  if w == .true_ || w == .false_ {
+    nodes[n].means = .yes_no; nodes[n].which = w == .true_ ? 1 : 0
+    return bool_type
+  }
+  if l > 0 {
+    nodes[n].means = .local; nodes[n].decl = l
+    note_local(n, l)
+    if now.fixed && is_of_one_part(l) {
+      tell_node(n,
+        "this field of a material is the same for all its parts; {name_of(word)} belongs to one part. \
+          Only {spelled_as(.paint)}, {spelled_as(.glow)}, {spelled_as(.plain)} and {spelled_as(.fade)} \
+          can read it")
+    }
+    return locals[l].type
+  }
+  let d = find(word, calls)
+  if d == 0 {
+    let near = wanted == ink_type ? nearest(name_of(word), names_of_inks()) : ""
+    if w == .none {
+      tell_node(n, "{name_of(word)} says why there is no value: {name_of(word)}(\"too small\")")
+    } else if is_always(word) {
+      tell_node(n, "{name_of(word)} is a function: call it with ( )")
+    } else if near != "" || word in no_inks {
+      tell_no_ink(n, nearest(name_of(word), names_of_inks()))
+    } else {
+      tell_unknown(n, false)
+    }
+    return wrong_type
+  }
+  nodes[n].means = .top; nodes[n].decl = d
+  return top_type(n, d, calls)
+}
+fn top_type(n, d: int, calls: bool) -> int {      // of a name that is declared at the top
+  let kind = decls[d].kind; let name = name_of(decls[d].word)
+  if kind == .wrong { return wrong_type }
+  if kind == .material && params_of(d) > 0 { bare_materials += [n] }
+  if kind in [.ink_name, .look, .material] { return decls[d].type }
+  if kind == .dial {
+    note_dial(d, n)
+    if is_given(d, .shot) { note_dial(find(int(Word.t), false), n) }
+    know_head(d)
+    return decls[d].type
+  }
+  if kind == .top_let || kind == .top_var { note_call(d, n); return let_type(d) }
+  if kind == .function {
+    if nodes[decls[d].node].sign == .pass {
+      tell_node(n, "{name} is a pass: it is started with {name}[...](...)")
+      return wrong_type
+    }
+    for p in kids_of(decls[d].node) {
+      if !calls || nodes[p].mark != .var_ { continue }
+      tell_node(n,
+        "{name} changes its {name_of(nodes[p].word)}, and a function that is handed over only takes values")
+      return wrong_type
+    }
+    if calls { know_head(d); note_call(d, n); return decls[d].type }
+    tell_node(n, is_of_question(n) && nodes[decls[d].node].sign == .thing_ ? thing_asked(d)
+      : "{name} is a function: call it with ( )")
+    return wrong_type
+  }
+  let what = kind == .struct_ ? "a struct" : kind == .enum_ ? "an enum" : "a mood"
+  tell_node(n, "{name} is {what} and no value")
+  return wrong_type
+}
+// A part made from the bare name of a material that brings values along would lack them: Part(material:
+// Lamp). So such a name is only good to compare with.
+var bare_materials: [int] = []
+var compared: [int] = []
+fn tell_bare_materials() {
+  for n in bare_materials {
+    if n in compared { continue }
+    let d = nodes[n].decl; let name = name_of(decls[d].word)
+    tell_node(n, "{name} has values of its own, so a part of it is made with them: \
+      {name}({join(fields_of(d), ", ")}, {spelled_as(.id)}: ...)")
+  }
+}
+fn is_given(d: int, name: Word) -> bool = decls[d].own && decls[d].word == int(name)  // t, spot ...
+fn note_local(n, l: int) {
+  nodes[n].loops = now.loops
+  if belongs_to_settings(l) {
+    if !(l in pieces[now.piece].locals) { pieces[now.piece].locals += [l] }
+  } else { locals[l].last = now.loops > locals[l].loops ? 0 : n }
+  if !is_let_of_material(l) { return }
+  let p = nodes[locals[l].node].piece             // what that let reads counts here
+  if !(p in pieces[now.piece].inner) { pieces[now.piece].inner += [p] }
+}
+fn belongs_to_settings(l: int) -> bool =          // a let of film, mood or shot, or what a mood was handed
+  nodes[locals[l].owner].kind in [.film, .mood, .shot] && nodes[locals[l].node].kind in [.let_, .param]
+fn note_dial(d, n: int) {
+  if d == 0 { return }
+  for r in pieces[now.piece].dials { if r.what == d { return } }
+  pieces[now.piece].dials += [Read(d, n)]
+}
+fn note_call(d, n: int) {
+  for r in pieces[now.piece].calls { if r.what == d { return } }
+  pieces[now.piece].calls += [Read(d, n)]
+}
+fn no_chip(n: int, why: text) { pieces[now.piece].not_on_chip += [Reason(why, n)] }
+
+fn not_in_ground(w: Word) -> text =
+  "{spelled_as(w)} is asked of the ground, and this film has none with it: \
+    {spelled_as(.ground)} \{ {spelled_as(.fn_)} {ground_head(w)} ... }"
+fn tell_unknown(n: int, called: bool) {
+  let name = name_of(nodes[n].word)
+  if is_enough() { return }
+  if name in ["self", "this"] { tell_node(n, "there are no methods and no {name}"); return }
+  if name in ["null", "None", "nil", "NULL"] {
+    tell_node(n, "there is no {name}: every value is there. \
+      What can fail has the type T? and is taken apart with {spelled_as(.else_)}")
+    return
+  }
+  for d, i in decls {
+    if d.kind == .enum_ && is_seen(i) && member(i, nodes[n].word) >= 0 {
+      tell_node(n, "a name of an enum is written with a point: .{name} or {name_of(d.word)}.{name}")
+      return
+    }
+  }
+  let is_ground = as_word(nodes[n].word) in [.height, .kind, .lie, .hole, .path_x, .path_y] && !film.system
+  if is_ground && ground_is_misspelled { return }
+  if is_ground { tell_node(n, not_in_ground(as_word(nodes[n].word))); return }
+  for s in kids_of(nodes[now.top].b) {
+    if nodes[s].kind in [.let_, .var_] && nodes[s].word == nodes[n].word && nodes[s].token > nodes[n].token {
+      tell_node(n, "{name} is made only in line {place_of(nodes[s].token).line}, and what uses it \
+        stands below that")
+      return
+    }
+  }
+  if is_of_question(n) && tell_elsewhere(n) { return }
+  let known = foreign_name(name); let me = unknown_name(nodes[n].word)
+  if me.owner == 0 {
+    unknown_names += [Unknown(now.owner, nodes[n].word,
+      known != "" ? known : nearest(name, names_here(called)))]
+    tell_unknown(n, called)
+    return
+  }
+  tell_node(n, "nothing here is called {name}{hint_here(nodes[n].word, me.near)}")
+}
+struct Unknown { owner, word: int = 0; near: text = "" }  // told alike in all of this owner
+var unknown_names: [Unknown] = []
+fn unknown_name(word: int) -> Unknown {
+  for u in unknown_names { if u.owner == now.owner && u.word == word { return u } }
+  return Unknown()
+}
+fn names_here(called: bool) -> [text] {           // all that could stand here
+  let kinds = [Kind.function, .struct_, .material]
+  var all = [name_of(x.word) for x in all_names_here() if !called || decls[x.decl].kind in kinds]
+  if called { for w in int(Word.int)..=int(Word.long) { all += [spelled[w].text] }
+    for w in int(Word.min)..=int(Word.fma) { all += [spelled[w].text] } }
+  else { for l in scope { all += [name_of(locals[l].word)] } }
+  return all
+}
+
+// ---- operators that choose or go between ----
+fn choice_type(n, wanted: int) -> int {           // a ? b : c
+  let b = nodes[n].b; let c = nodes[n].c
+  need(nodes[n].a, bool_type, "what stands before {spelled_as(.ask)}")
+  let late = wanted == 0 && nodes[b].kind == .dot && nodes[c].kind != .dot  // a ? .left : side
+  now.perhaps += 1
+  let first = late ? side_type(c) : side_type(b, wanted)
+  let hint = wanted > 0 ? wanted : form_of(first) == .enum_ ? first : 0
+  let second = late ? side_type(b, first) : side_type(c, hint)
+  now.perhaps -= 1
+  var x = late ? second : first; var y = late ? first : second
+  if x == wrong_type || y == wrong_type { return wrong_type }
+  if x == range_type || y == range_type { tell_range(n); return wrong_type }
+  if x == never_type || y == never_type { return only_side(n, x == never_type ? c : b, wanted) }
+  if form_of(x) == .function { no_chip(n, "a function is chosen while the film runs") }
+  if (wanted == long_type || y == long_type) && x == int_type { x = widen(b) }
+  if (wanted == long_type || x == long_type) && y == int_type { y = widen(c) }
+  let is_wanted = wanted > 0 && goes_into(b, x, wanted) && goes_into(c, y, wanted)    // i < n ? s[i] : 0
+  let one = is_wanted && form_of(wanted) != .list ? wanted
+    : fits(y, x) ? x : fits(x, y) ? y : wrong_type
+  let long = x == text_type ? b : c               // ? "a" : "bc"
+  if one == wrong_type && wanted == byte_type && text_type in [x, y] && is_plain_text(long) {
+    tell_node(long, no_sign(long, 0))
+  } else if one == wrong_type && x != wrong_type && y != wrong_type {
+    tell_node(n, "one side of the {spelled_as(.colon)} is {a_type(x)}, the other {a_type(y)}")
+  }
+  settle(b, one); settle(c, one)
+  return one
+}
+fn side_type(n: int, wanted: int = 0) -> int { now.alone = n; return value(n, wanted) }    // may be stop(...)
+fn only_side(n, gives, wanted: int) -> int {      // ok ? a : stop("..."): only one of the two gives a value
+  let t = nodes[gives].type
+  if t == never_type {
+    tell_node(n, "neither side of the {spelled_as(.colon)} gives a value: \
+      write {spelled_as(.if_)} ... \{ } {spelled_as(.else_)} \{ }")
+    return wrong_type
+  }
+  let x = t == int_type && wanted == long_type ? widen(gives) : t
+  let one = wanted > 0 && goes_into(gives, x, wanted) && form_of(wanted) != .list ? wanted : x
+  settle(gives, one)
+  return one
+}
+fn tell_range(n: int) {
+  tell_node(n, "a range is no value: it stands after {spelled_as(.for_)} and {spelled_as(.in_)}. \
+    A list of numbers is [i {spelled_as(.for_)} i {spelled_as(.in_)} 0{spelled_as(.up_to)}5]")
+}
+fn only_in_films(n: int, what: Word) -> int {     // there is no shot here, so no time that passes in it
+  tell_node(n, "{spelled_as(what)} belongs to films, and these are system files")
+  return wrong_type
+}
+var glide_in: [int: int] = [:]                    // for a piece one ~> or -> in it, if it has any
+fn glide_type(n: int) -> int {                    // a ~> b  a -> b
+  if film.system { return only_in_films(n, nodes[n].sign) }
+  let a = nodes[n].a; let b = nodes[n].b; let part = nodes[n].c
+  if part == 0 || is_share(nodes[part].a) || is_share(nodes[part].b) { glide_in[now.piece] = n }
+  if part > 0 { check_part_of_shot(part) }
+  note_dial(find(int(Word.t), false), n)
+  let x = value(a); let y = value(b)
+  if x == wrong_type || y == wrong_type { return wrong_type }
+  if x in [int_type, float_type] && y in [int_type, float_type] {
+    nodes[a].wanted = float_type; nodes[b].wanted = float_type
+    return float_type
+  }
+  if x == y && (is_vector(x) || x == colour_type) { return x }
+  if x == ink_type || y == ink_type {
+    tell_node(n, "a glide goes between colours: \
+      name.{spelled_as(.lit)} {spelled_as(nodes[n].sign)} other.{spelled_as(.lit)}")
+  } else {
+    tell_node(n,
+      "a glide goes between two numbers, two places or two colours, not from {a_type(x)} to {a_type(y)}")
+  }
+  return wrong_type
+}
+
+fn is_share(n: int) -> bool = nodes[n].kind == .number && nodes[n].sign == .modulo        // 10%
+fn check_part_of_shot(n: int) {                   // from 10% to 80%   from 1s to gone + .5s
+  let a = nodes[n].a; let b = nodes[n].b
+  let x = want(a, float_type, spelled_as(.from)); let y = want(b, float_type, spelled_as(.to))
+  let from = known(a); let to = known(b)
+  if x == wrong_type || y == wrong_type || is_share(a) != is_share(b) { return }
+  if from.known && to.known && as_float(from) > as_float(to) {
+    tell_node(n, "this part of the shot ends before it begins")
+  }
+}
+
+// ---- ranges: a..b, and after for .. in also a..b by c ----
+var gone_over = 0                                 // what for goes over: there a range may have a step
+fn check_range(n, wanted: int) {                  // wanted: byte_type if a byte is looked for in it
+  let a = nodes[n].a; let b = nodes[n].b; let by = nodes[n].c
+  if by == 0 { check_plain_range(n, wanted); return }
+  let all = [a, b, by]; let found = [value(e) for e in all]
+  let one = float_type in found ? float_type : int_type
+  for e, i in all { if fit(e, found[i], one, "a range") == wrong_type { nodes[by].wanted = wrong_type } }
+  nodes[n].number = -1
+  if nodes[by].wanted == wrong_type { return }
+  let step_ = known(by); let up_to_ = spelled_as(.up_to); let by_ = spelled_as(.by)
+  if step_.known && as_float(step_) == 0 { tell_node(by, "a step of 0 gets nowhere"); return }
+  nodes[n].number = range_count(n)
+  let is_written = is_number_as_it_stands(a) && is_number_as_it_stands(b) && step_.known
+  let up = as_float(known(b)) - as_float(known(a))
+  if is_written && up != 0 && (up > 0) != (as_float(step_) > 0) {
+    tell_node(n, up < 0 ? "this goes down, so its step is below 0: 10{up_to_}0 {by_} -2"
+      : "this goes up, so its step is above 0: 0{up_to_}10 {by_} 2")
+  }
+}
+fn check_plain_range(n, wanted: int) {
+  let a = nodes[n].a; let b = nodes[n].b; let may_step = n == gone_over
+  let x = value(a, wanted); let y = value(b, wanted)
+  if may_step && (x == float_type && is_numeric(y) || y == float_type && is_whole(x)) {
+    tell_node(n, "a range counts whole numbers. Fractions need a step: \
+      {spelled_as(.for_)} z {spelled_as(.in_)} 0{spelled_as(.up_to)}1 {spelled_as(.by)} .25")
+    return
+  }
+  let types_ = [x, y]
+  for e, i in [a, b] {
+    let is_sign = types_[i] == text_type && is_plain_text(e)
+    if is_sign && wanted == byte_type { tell_node(e, no_sign(e, 0)); return }
+    if !is_sign { let _ = fit(e, types_[i], int_type, "a range"); continue }
+    tell_node(e, "{misfit(e, types_[i], int_type, "a range")}{number_of_sign(e, 0)}")
+  }
+}
+fn is_number_as_it_stands(n: int) -> bool =       // 10 and -10
+  nodes[n].kind == .number || nodes[n].kind == .minus && nodes[nodes[n].a].kind == .number
+fn thing_of_range(n: int) -> int =                // the type of its numbers; n may also be a list
+  nodes[n].kind == .range && nodes[n].c > 0 ? nodes[nodes[n].c].wanted : int_type
+
+// ---- lists ----
+fn stop_of(t: int) -> int {                       // (2, (0, 1, 0)), a stop of keys: in types; 0: it is none
+  let w = t == vec2_type ? Word.key_2 : t == vec3_type ? .key_3 : t == colour_type ? .key_colour : .no_word
+  let d = w == .no_word ? 0 : in_onda.values[int(w)]
+  return d > 0 ? decls[d].type : 0
+}
+fn is_stop(t: int) -> bool =
+  t == vec2_type || is_struct(t, .key_2) || is_struct(t, .key_3) || is_struct(t, .key_colour)
+fn value_of_stop(t: int) -> text =                // in a sentence
+  t == vec2_type ? "a number" : with_a(shown_type(is_struct(t, .key_2) ? vec2_type
+    : is_struct(t, .key_3) ? vec3_type : colour_type))
+fn as_written(n: int) -> text {                   // ... if it is long
+  let d = nodes[n]; let start = tokens[d.from].start; let end = tokens[d.to].end
+  let all = files[tokens[d.from].file].text[start..end]
+  return end - start > 40 || "\n" in [all[i] for i in 0..all.count] ? "..." : all
+}
+fn is_unsaid_loop(e: int) -> bool {               // [x in 0..5], and [x for x in 0..5] is meant
+  let d = nodes[e]; let word = nodes[d.a].word
+  if d.kind != .two || d.sign != .in_ || nodes[d.a].kind != .name { return false }
+  return local_of(word) == 0 && find(word, false) == 0 && !is_always(word)
+}
+fn list_type(n, wanted: int) -> int {             // [a, b, c]
+  let place = form_of(wanted) == .maybe ? types[wanted].of : wanted; let count = nodes[n].count
+  nodes[n].number = count
+  if count == 0 { return form_of(place) in [.list, .traits] ? place : empty_list_type }
+  if count == 1 && is_unsaid_loop(kid(n, 0)) {
+    let all = nodes[kid(n, 0)]; let x = name_of(nodes[all.a].word)
+    tell_node(n, "a list of all of them is written \
+      [{x} {spelled_as(.for_)} {x} {spelled_as(.in_)} {as_written(all.b)}]")
+    return wrong_type
+  }
+  let of = place == traits_type ? trait_type() : is_listed(place) ? types[place].of : 0
+  var t = value(kid(n, 0), of); var good = t != wrong_type
+  for i in 1..count {
+    let e = kid(n, i); let x = value(e, of > 0 ? of : t)
+    if x == wrong_type { good = false; continue }
+    if t == wrong_type { t = x; continue }
+    let both = joint(t, x)
+    if both == wrong_type {
+      let long = of != byte_type ? [] : [k for k in kids_of(n) if is_plain_text(k)]    // "ab" beside ";"
+      if long.count > 0 { tell_node(long[0], no_sign(long[0], 0)); return wrong_type }
+      tell_node(e, is_stop(t) && is_stop(x)
+        ? "the stops of {spelled_as(.keys)} have values of one kind: \
+          {value_of_stop(t)} and {value_of_stop(x)}"
+        : "a list holds things of one kind: {a_type(t)} and {a_type(x)}")
+      good = false
+    } else {
+      t = both
+    }
+  }
+  if !good { return wrong_type }
+  if t == trait_type() { return traits_type }
+  let one = of > 0 ? of : t
+  for e in kids_of(n) { good = fit(e, nodes[e].type, one, "this list") != wrong_type && good }
+  t = one
+  if !good || !is_kept(n, t) { return wrong_type }
+  if count > 64 { no_chip(n, "a list of more than 64 is made") }
+  return form_of(place) == .fixed ? fixed_of(t, count) : list_of(t)
+}
+fn filled_type(n, wanted: int) -> int {           // [x; count]
+  let x = nodes[n].a; let b = nodes[n].b; let place = is_listed(wanted) ? types[wanted].of : 0
+  var t = value(x, place)
+  need(b, int_type, "the count of a list")
+  if place > 0 && t != wrong_type { t = fit(x, t, place, "this list") == wrong_type ? wrong_type : place }
+  let k = known_whole(b); let count = k.known ? int(clamp(k.whole, 0, 2147483647)) : -1
+  if k.known && k.whole < 0 { tell_node(b, "a list cannot have {k.whole} things"); return wrong_type }
+  nodes[n].number = count
+  if count < 0 || count > 64 {
+    no_chip(n, "a list is made whose length is not known beforehand, or is more than 64")
+  }
+  if t == wrong_type || !is_kept(x, t) { return wrong_type }
+  return form_of(wanted) == .fixed && count > 0 ? fixed_of(t, count) : list_of(t)
+}
+fn trait_type() -> int {                          // the enum Trait of Onda
+  let d = in_onda.values[int(Word.trait_type)]
+  return d > 0 ? decls[d].type : 0
+}
+fn each_type(n, wanted: int) -> int {             // [b for kid in a], [b for kid in a if c]
+  let a = nodes[n].a; let only = nodes[nodes[n].b].kind == .only ? nodes[n].b : 0
+  let b = only > 0 ? nodes[only].b : nodes[n].b
+  gone_over = a
+  let over = value(a); let from = touched.count
+  let calls = called.count; let outer = scope.count
+  let form = form_of(over); let of = thing_of(a, over)
+  if over != wrong_type && !(form in [.list, .fixed, .range, .text]) || over == empty_list_type {
+    tell_node(a, "{spelled_as(.for_)} wants a range, a list or a text, and this is {a_type(over)}")
+  }
+  now.loops += 1; now.perhaps += 1
+  add_loop_names(n, over, of)
+  let place = is_listed(wanted) ? types[wanted].of : 0
+  if only > 0 { need(nodes[only].a, bool_type, "the {spelled_as(.if_)} of a list") }
+  var t = value(b, place)
+  if place == long_type { t = widen(b) }
+  if place > 0 && t != wrong_type && goes_into(b, t, place) { t = place; nodes[b].wanted = t }
+  now.loops -= 1; now.perhaps -= 1
+  leave_scope(outer)
+  note_walk(n, a, from, calls)
+  let count = only > 0 ? -1 : form == .fixed ? types[over].count : over == range_type ? range_count(a)
+    : known_length(a)
+  nodes[n].number = count
+  if over == range_type && rounds_over(a) >= more_than_an_int {
+    let what = "a list holds at most 2147483647 things, and this range has more"
+    tell_node(a, only == 0 ? what : "{what}. Go over it with {spelled_as(.for_)} ... \{ }, \
+      and add what the list shall keep")
+    t = wrong_type
+  }
+  if only > 0 { nodes[only].type = t; nodes[only].wanted = t }
+  if count < 0 || count > 64 {
+    no_chip(n, "a list is made whose length is not known beforehand, or is more than 64")
+  }
+  if t == wrong_type || !is_kept(b, t) { return wrong_type }
+  return form_of(wanted) == .fixed && count > 0 ? fixed_of(t, count) : list_of(t)
+}
+fn range_count(n: int) -> int {                   // -1: not known beforehand, or more than an int
+  let count = rounds_over(n); return count < more_than_an_int ? int(count) : -1
+}
+fn rounds_over(n: int) -> long {                  // -1: not known beforehand
+  if nodes[n].kind != .range { return -1 }
+  let from = known_value(nodes[n].a); let to = known_value(nodes[n].b)
+  let by = nodes[n].c > 0 ? known_value(nodes[n].c) : a_number(int_type, 1)
+  if from.type == 0 || to.type == 0 || by.type == 0 { return -1 }
+  return by.whole == 0 && by.x == 0 ? -1 : rounds(from, to, by, nodes[n].sign == .up_to_and)
+}
+fn known_length(n: int) -> int {                  // of a list that never changes; -1: not known beforehand
+  if nodes[n].kind in [.list, .each, .filled] { return nodes[n].number }
+  if is_reversed(n) { return known_count(argument(n, 0)) }
+  if nodes[n].kind != .name { return -1 }
+  let d = nodes[n].decl
+  if nodes[n].means == .local { return locals[d].changes ? -1 : locals[d].length }
+  return nodes[n].means == .top ? decls[d].length : -1
+}
+fn known_count(n: int) -> int =                   // the same, also of a list with a fixed count
+  form_of(nodes[n].type) == .fixed ? types[nodes[n].type].count : known_length(n)
+fn is_reversed(n: int) -> bool =
+  nodes[n].kind == .call && nodes[n].means == .always && nodes[n].sign == .reversed
+fn is_kept(n, t: int) -> bool {                   // can a name or a list hold it?
+  if t == empty_list_type {
+    let name = nodes[n].kind in [.let_, .var_, .top_let, .top_var] ? name_of(nodes[n].word) : "x"
+    tell_node(n, "an empty list needs its type: {name}: [{spelled_as(.float)}] = []")
+  } else if form_of(t) == .maybe {
+    tell_node(n, "this can fail. Say what happens then: ... = ... {spelled_as(.else_)} why \{ ... }")
+  } else if t in [nothing_type, never_type] {
+    tell_node(n, "this gives no value")
+  } else if form_of(t) == .function {
+    tell_node(n, not_kept())
+  } else if t == range_type {
+    tell_range(n)
+  } else {
+    return true
+  }
+  return false
+}
+
+// ---- parts and places ----
+fn field_type(n: int) -> int {                    // a.word
+  let a = nodes[n].a; let word = nodes[n].word; let w = as_word(word)
+  if nodes[a].kind == .name && local_of(nodes[a].word) == 0 {
+    let d = find(nodes[a].word, false)
+    if d > 0 && decls[d].kind == .enum_ { return member_type(n, d) }
+    if d > 0 && is_given(d, .shot) && w in [.length, .number, .start, .pass] {            // these stand still
+      know_head(d)
+      note_dial(d, a)
+      nodes[a].means = .top; nodes[a].decl = d
+      nodes[a].type = decls[d].type; nodes[a].wanted = decls[d].type
+      return part_of_struct(n, decls[d].type)
+    }
+  }
+  if is_unknown_ink(a, w) {
+    tell_no_ink(a, nearest(name_of(nodes[a].word), names_of_inks()))
+    return wrong_type
+  }
+  let t = value(a)
+  if t == empty_list_type { tell_empty(a) }
+  if t in [wrong_type, empty_list_type] { return wrong_type }
+  if form_of(t) == .struct_ { return part_of_struct(n, t) }
+  nodes[n].means = .piece_of; nodes[n].sign = w
+  if w == .count && form_of(t) in [.list, .fixed, .table, .text] { return int_type }
+  if is_vector(t) && w in [.x, .y, .z, .w] && int(w) - int(Word.x) < types[t].count { return float_type }
+  if t == colour_type && w in [.r, .g, .b] { return float_type }
+  if t == ink_type && w in [.lit, .half, .shade] { note_look(n); return colour_type }
+  if t == look_type && w == .sky { return fixed_of(colour_type, 7) }
+  if t == look_type && w in [.sun, .haze, .under] { return colour_type }
+  tell_node(n, now.sets && form_of(t) == .maybe ? whole_in_table(nodes[n].a)
+    : is_of_question(n) && t == material_type ? setting_asked(n) : no_part(t, word))
+  return wrong_type
+}
+fn is_unknown_ink(a: int, w: Word) -> bool =      // gras.lit
+  nodes[a].kind == .name && w in [.lit, .half, .shade] && !film.system && local_of(nodes[a].word) == 0
+    && find(nodes[a].word, false) == 0
+fn note_look(n: int) { if !film.system { note_dial(in_onda.values[int(Word.look)], n) } }
+fn no_part(t, word: int) -> text {
+  let name = name_of(word); let d = find(word, false)
+  if t == look_type && d > 0 && decls[d].kind == .ink_name {
+    return "the colours of an ink are those of the look the shot has now: {name}.{spelled_as(.lit)}"
+  }
+  if is_listed(t) && name in ["length", "len", "size", "n"] { return "write .{spelled_as(.count)}" }
+  if t == colour_type && name in ["x", "y", "z"] {
+    return "a colour has .{spelled_as(.r)} .{spelled_as(.g)} .{spelled_as(.b)}"
+  }
+  if form_of(t) == .maybe { return can_fail() }
+  return "{a_type(t)} has no .{name}"
+}
+fn whole_in_table(place: int) -> text =           // m["a"].x = 1
+  "what stands in a table is put there as a whole: take it out, change that, \
+    and put it back with {shown_place(place, "m[..]")} {spelled_as(.becomes)} ..."
+fn part_of_struct(n, t: int) -> int {
+  let d = types[t].decl; let s = decls[d].node; let word = nodes[n].word
+  know_head(d)
+  if d > 0 && d == in_onda.values[int(Word.spot_type)] { pieces[now.piece].spot_parts += [Read(word, n)] }
+  for i in 0..nodes[s].count {
+    let f = kid(s, i)
+    if nodes[f].word == word {
+      nodes[n].means = .field; nodes[n].decl = d; nodes[n].which = i
+      return nodes[f].type
+    }
+  }
+  let fields = fields_of(d); let near = nearest(name_of(word), fields)
+  tell_node(n,
+    "{with_a(name_of(decls[d].word))} has no {name_of(word)}{hint_and(near, "It has {join(fields, " ")}")}")
+  return wrong_type
+}
+fn fields_of(d: int) -> [text] = [name_of(nodes[k].word) for k in kids_of(decls[d].node)]
+
+fn place_type(n: int) -> int {                    // a[b]
+  let a = nodes[n].a; let b = nodes[n].b
+  let t = value(a); let form = form_of(t)
+  if t == ink_type {
+    need(b, in_onda.values[int(Word.tone_type)] > 0 ? decls[in_onda.values[int(Word.tone_type)]].type : 0,
+      "an ink")
+    note_look(n)
+    return colour_type
+  }
+  if form == .table {
+    need(b, types[t].key, "the key")
+    no_chip(n, "a table is read")
+    return maybe_of(types[t].of)
+  }
+  let from = touched.count; let calls = called.count; let place = value(b)
+  if t == wrong_type || place == wrong_type {
+    return form == .list || form == .fixed ? types[t].of : wrong_type
+  }
+  if !(form in [.list, .fixed, .text]) {
+    tell_node(n, form == .maybe ? can_fail() : "{a_type(t)} has no numbered places")
+    return wrong_type
+  }
+  clash(n, lent(a), from, touched.count, "while")
+  watch(n, [a], [], since(calls))
+  if nodes[b].kind == .range && (is_below_all(nodes[b].a) || is_below_all(nodes[b].b)) { tell_from_end(n, a) }
+  if place == range_type {
+    if t == empty_list_type { tell_empty(a) }
+    return form == .text ? text_type : list_of(types[t].of)
+  }
+  if form == .text { return letter_type(n, place) }
+  if !(place in [int_type, byte_type, short_type]) && form_of(place) != .enum_ {
+    let more = place == long_type ? "this is {shown_type(place)}: write {spelled_as(.int)}(...)"
+      : "this is {a_type(place)}"
+    tell_node(b, "a place in a list is a whole number ({spelled_as(.int)}), and {more}")
+    return types[t].of
+  }
+  let count = form == .fixed ? types[t].count : known_length(a); let k = known_whole(b)
+  if is_below_all(b) { tell_from_end(n, a) }
+  else if count >= 0 && k.known && (k.whole < 0 || k.whole >= count) && is_sure(a) {
+    tell_node(n, count == 0 ? "there is no [{k.whole}]: the list is empty"
+      : "there is no [{k.whole}]: the list has {count}, counted from 0")
+  } else if t == empty_list_type { tell_empty(a) }
+  return types[t].of
+}
+fn tell_empty(n: int) { tell_node(n, "this list is empty and has no type") }
+fn is_below_all(b: int) -> bool = is_written_number(b) && known_whole(b).whole < 0
+fn tell_from_end(n, a: int) {                     // xs[-1]
+  let list = shown_place(a, "xs"); let last = "{list}.{spelled_as(.count)}"
+  tell_node(n,
+    "places are counted from 0, and none is below that. The last one is {list}[{last} - 1], \
+      the last three are {list}[{last} - 3{spelled_as(.up_to)}{last}]")
+}
+// Does everything that comes to the list a also come to this place in it? Behind a condition a place may be
+// missing.
+fn is_sure(a: int) -> bool {
+  if now.perhaps > 0 || now.left { return false }
+  return nodes[now.top].kind != .function || nodes[root_of(a)].means != .top
+}
+fn letter_type(n, place: int) -> int {            // text[i]
+  if place in [int_type, byte_type, short_type] {
+    if film.system { return byte_type }
+    tell_node(n,
+      "a single byte of a text is for files that say `{spelled_as(.use)} {spelled_as(.system)}`. Letter by letter \
+        goes: {spelled_as(.for_)} c {spelled_as(.in_)} s; a part of a text is text[0{spelled_as(.up_to)}1]")
+  } else { tell_node(n, "a place in a text is a whole number") }
+  return wrong_type
+}

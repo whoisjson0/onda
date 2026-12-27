@@ -1,0 +1,133 @@
+// tests/films/lifts.c once more, in Onda: strokes that keep their size while the camera comes and
+// goes, strokes that bend, and a take in two pieces. Both films must have the same picture bytes.
+film "Lifts" { powder_ink = smoke; haze_range = Haze(near: 100, far: 600, most: .5) }
+ink grass, red, smoke, band
+look plain {
+  grass .1 .9 .1 | .1 .9 .1 | .1 .1 .9
+  red .9 .1 .1 | .9 .1 .1 | .4 .05 .4
+  smoke .1 .1 .9 | .1 .1 .9 | .1 .1 .9
+  band .9 .1 .1 | .9 .1 .1 | .9 .1 .1
+  sky 1 1 1 | 1 1 1 | 1 1 1 | 1 1 1 | 1 1 1 | 1 1 1 | 1 1 1
+  sun 1 1 1; haze .9 .9 .1; under 1 1 1
+}
+ground {
+  fn height(x, z: float) -> float = 6 * noise(x / 60, z / 60, 1)
+  fn lie(here: Ink) -> Lie = Lie(tuft: true, length: 1.7)
+}
+
+// ---- how the strokes run ----
+fn single_strokes() -> colour = spot.tone == .shade ? smoke.lit : spot.luck > 0 ? red.lit : haze
+fn round_and_round() -> Course {                  // rings round (0, 1000, 0)
+  let p = spot.p - (0, 1000, 0); let r = hypot(p.x, p.y)
+  let row = mid_row(r, spot.width)                // one radius for the whole row of strokes
+  let turn = 6.2831853 * row; let k = 1 / max(r, 1e-3)
+  let more = shot.number == 7 ? turn : 0          // a whole turn changes nothing
+  return Course(s: atan2(p.y, p.x) * row + more, t: r, along: (-p.y, p.x, 0) * (k * r / row),
+    across: p * k, around: turn)
+}
+fn felt_out() -> Course { let w = round_and_round(); return Course(s: w.s, t: w.t, around: w.around) }
+fn along_own_x() -> Course {                      // its box is seen from there: on that face s stands still
+  let s = dot(spot.p - (0, 1000, 0), (.29552, 0, -.955336)); let up = spot.local.y
+  return shot.number == 12 ? Course(s: s, t: up, along: (0, 0, 0), across: (0, 1, 0)) : Course(s: s, t: up)
+}
+fn squares() -> colour = (floor(spot.p.x / 3) + floor(spot.p.y / 3)) & 1 == 1 ? red.lit : grass.lit
+fn pale() -> colour = shot.number == 15 ? mix(red[spot.tone], haze, spot.haze) : red[spot.tone]
+fn whole_sevenths() -> colour {                   // red where the share of haze is one, green elsewhere
+  let k = spot.haze * 7; return spot.haze > 0 && abs(k - floor(k + .5)) < 1e-3 ? red.lit : grass.lit
+}
+material Ground 1 { ink = grass; traits = [.soft, .lifts]; gap = 0 }
+material Post 2 { ink = red; traits = [.soft, .lifts]; gap = 0 }
+material Wall 8 { traits = [.lifts, .even, .ownlight]; along = (0, 1, 0); across = (1, 0, 0)
+  nib = 24; length = 4; gap = 0; paint = single_strokes() }
+material Grows 9 { traits = [.lifts, .even, .ownlight, .local]
+  along = (0, 1, 0); across = (1, 0, 0); nib = 60; length = 4; gap = 0; paint = single_strokes() }
+material Rings 10 { traits = [.even, .ownlight]
+  nib = 24; length = 4; gap = 0; paint = single_strokes(); flow = round_and_round() }
+material Side 11 { traits = [.lifts, .even, .ownlight, .local]
+  along = (0, 1, 0); across = (1, 0, 0); nib = 24; length = 4; gap = 0; paint = single_strokes() }
+material Checked 12 { traits = [.even, .ownlight]; nib = 24; length = 4; gap = 0; paint = squares()
+  flow = shot.number == 11 ? felt_out() : round_and_round() }
+material Flank 13 { traits = [.even, .ownlight, .local]; nib = 24; length = 4; gap = 0; paint = squares()
+  flow = along_own_x() }
+// they shine, and mix the haze in themselves, or tell it
+material Pale 14 { gap = 0; glow = shot.number > 14; paint = pale() }
+material PaleLifts 15 { traits = [.lifts]; gap = 0; glow = shot.number > 14; paint = pale() }
+material Steps 16 { traits = [.lifts]; gap = 0; glow = true; paint = whole_sevenths() }
+material NoSteps 17 { traits = [.lifts]; gap = 0; haze = .9; glow = true; paint = whole_sevenths() }
+material Veil 18 { traits = [.casts, .even]; along = (1, 0, 0); across = (0, 1, 0)
+  nib = 24; length = 4; gap = 0
+  paint = spot.id == 2 ? grass.lit : red.lit; fade = shot.number == 23 ? 0 : shot.number == 25 ? 1 : .5 }
+
+// ---- what stands there ----
+dial wood: bool = false
+scenery {
+  if wood {
+    for c in cells(25, reach: 120, seed: 3) {
+      tree((c.x, height(c.x, c.z), c.z), 6, Post(id: c.a * 7 + c.b & 65535), seed: c.a + c.b)
+    }
+  }
+}
+let n = (0, 0, -1)
+thing wall(part: Part) { quad((-80, 950, 0), (80, 950, 0), (80, 1050, 0), (-80, 1050, 0), n, part) }
+thing turned_box(part: Part) {                    // its face looks along its own x
+  slab((0, 1000, 0), (.29552, 0, -.955336), (0, 12, 0), (13.37, 0, 4.137), part)
+}
+thing ways_into_the_haze(left, right: Part) {
+  let up = norm((0, 1, -.2))
+  for k in 0..2 {
+    let x = k * 60
+    quad((x - 60, 985, 0), (x, 985, 0), (x, 1085, 500), (x - 60, 1085, 500), up, k == 1 ? right : left)
+  }
+}
+thing thread(away: float, most: float = 0) {      // so far in front of the camera
+  let z = cam.o.z + away
+  line((0, 990, z), (0, 1010, z), .05, rgb(.9, .1, .1), Pen(most: most))
+}
+thing veil(z: int) { quad((-15, 992, z), (15, 992, z), (15, 1008, z), (-15, 1008, z), n, Veil(id: z)) }
+
+// ---- the camera ----
+mood before_the_wall(far: float) {
+  sun = (-.5, .6, -.4); shadow_size = 60
+  camera = Camera(from: (0, 1000, -far), to: (0, 1000, 0), angle: 45°)
+}
+mood down_and_up(u: float) {                      // from 300 m to 3 m and up again
+  sun = (-.5, .6, -.4); shadow_size = 60; wood = true
+  let away = 3 * pow(100, abs(2 * u - 1))
+  camera = Camera(from: (20 * u, 8 + away * .6, -away), to: (0, 5, 10), angle: 45°)
+}
+let before = shot.number == 5 ? 2 : 0             // seconds of the take before this piece of it
+shot "sizes" 1s { use before_the_wall(40 * pow(2, shot.u)); world { wall(Wall()) } }
+shot "grown" 1s {
+  use before_the_wall(40)
+  world {                                         // it gets higher, and what is there of it stays
+    let a = (-12, 985, 0); let b = (12, 985, 0); let up = (0, 10 + 20 * shot.u, 0)
+    let o = (0, 0, 0); let side = (24, 0, 0)
+    tri(a, b, b + up, n, n, n, o, side, side + up, Grows())
+    tri(a, b + up, a + up, n, n, n, o, side + up, up, Grows())
+  }
+}
+shot "whole" 4s { use down_and_up(t / 4) }
+shot "first" 2s { use down_and_up((t + before) / 4); take = 1 }
+shot "second" 2s { use down_and_up((t + before) / 4); take = 1 }
+shot "round" 1s { use before_the_wall(40); world { wall(Rings()) } }
+shot "round again" 1s { use before_the_wall(40); world { wall(Rings()) } }
+shot "ring sizes" 1s { use before_the_wall(40 * pow(2, shot.u)); world { wall(Rings()) } }
+shot "side on" 1s { use before_the_wall(40); world { turned_box(Side()) } }
+shot "squares" 1s { use before_the_wall(40); world { wall(Checked()) } }
+shot "squares, felt out" 1s { use before_the_wall(40); world { wall(Checked()) } }
+shot "flank" 1s { use before_the_wall(40); world { turned_box(Flank()) } }
+shot "flank, felt out" 1s { use before_the_wall(40); world { turned_box(Flank()) } }
+shot "haze" 1s { use before_the_wall(40); world { ways_into_the_haze(PaleLifts(), Pale()) } }
+shot "haze, mixed in" 1s { use before_the_wall(40); world { ways_into_the_haze(PaleLifts(), Pale()) } }
+shot "haze, left out" 1s { use before_the_wall(40); world { ways_into_the_haze(PaleLifts(), Pale()) } }
+shot "line near the camera" 1s { use before_the_wall(40); world { thread(.7) } }
+shot "the same, held" 1s { use before_the_wall(40); world { thread(.7, most: 12) } }
+shot "line farther off" 1s { use before_the_wall(40); world { thread(7) } }
+shot "the same, held" 1s { use before_the_wall(40); world { thread(7, most: 12) } }
+shot "haze in steps, and not" 1s { use before_the_wall(40); world { ways_into_the_haze(Steps(), NoSteps()) } }
+shot "no veil" 1s { use before_the_wall(40) }
+shot "a veil with all its strokes" 1s { use before_the_wall(40); world { veil(0) } }
+shot "with half of them" 1s { use before_the_wall(40); world { veil(0) } }
+shot "with none" 1s { use before_the_wall(40); world { veil(0) } }
+shot "two veils" 1s { use before_the_wall(40); world { veil(1); veil(2) } }
+shot "the other one first" 1s { use before_the_wall(40); world { veil(2); veil(1) } }

@@ -1,0 +1,124 @@
+// words.onda: a text that goes on in the next line, a list with an if, numbers out of texts
+use system
+
+// ---- a text that goes on ----
+// = one two three | a1b
+export fn a_text_goes_on() {
+  let one = 1
+  print("one \
+    two \
+three | a\
+          {one}\
+    b")
+}
+// = 3 letters: a\b and "c"
+export fn with_signs_of_its_own() { print("3 letters: \
+  a\\b and \
+  \"c\"") }
+// = in a list: ab, cd
+export fn as_an_argument() { print("in a list: {join(two(), ", ")}") }
+fn two() -> [text] = ["a\
+  b", "c\
+  d"]
+
+// ---- [e for x in xs if c] ----
+struct Bird { name: text; awake: bool = true; weight: float = 1 }
+let few = [3, -1, 4, -1, 5]
+// = 3: 3 4 5 | 3 4 5 | 1 3 | 0
+export fn some_of_a_list() {
+  let some = [x for x in few if x > 0]; let odd = [x for x, i in few if i % 2 == 0]
+  let where_ = [i for x, i in few if x < 0]; let none_ = [x for x in few if x > 100]
+  print("{some.count}: {written(some)} | {written(odd)} | {written(where_)} | {none_.count}")
+}
+fn written(xs: [int]) -> text = join(["{x}" for x in xs], " ")
+// = 0 6 12 18 | 2 | 1
+export fn some_of_a_range() {
+  let twice = [x * 2 for x in 0..10 if x % 3 == 0]
+  print("{written(twice)} | {[x for x in 0..=4 if x % 3 == 1].count} | {[x for x in few if x == 4].count}")
+}
+// = 4 2 asked, 2 made
+var asked = 0; var made = 0
+fn is_big(x: int) -> bool { asked += 1; return x > 1 }
+fn doubled(x: int) -> int { made += 1; return x * 2 }
+export fn the_value_only_for_those_that_stay() {
+  asked = 0; made = 0
+  let all = [doubled(x) for x in [2, 0] if is_big(x)]
+  let more = [doubled(x) for x in few[3..5] if is_big(x) && x < 100]
+  print("{all[0]} {all.count + more.count} asked, {made} made"); let _ = asked
+}
+// = 0 wren, 1 tit | wren tit | 2.5
+export fn some_that_own_memory() {
+  let birds = [Bird("wren"), Bird("owl", false, 9), Bird("tit", weight: 1.5)]; var said: [text] = []
+  for b, i in [b for b in birds if b.awake] { said += ["{i} {b.name}"] }
+  var names = [b.name for b in birds if b.awake]; let kept = names; names = [n for n in names if n != "wren"]
+  names[0] += "!"
+  print("{join(said, ", ")} | {join(kept, " ")} | {sum([b.weight for b in birds if b.awake])}")
+}
+// = 2: 2 3 | 0 2 3 4
+export fn one_in_another() {
+  let rows = [[k for k in 0..n if k != 1] for n in 0..5 if n > 2]
+  print("{rows.count}: {rows[0].count} {rows[1].count} | {written(rows[1])} {rows[1].count + 1}")
+}
+// = 5 7 | 5 7 9
+export fn it_grows_after_that() {
+  var all = [x for x in [5, 6, 7] if x != 6]; let before = written(all)
+  all += [9]; print("{before} | {written(all)}")
+}
+let evens = [n for n in 0..20 if n % 2 == 0]
+// = 10 18
+export fn at_the_top() { print("{evens.count} {evens[9]}") }
+
+// ---- numbers out of texts ----
+fn read(s: text) -> text { let x = number(s) else why { return why }; return "{x}" }
+fn read_whole(s: text) -> text { let n = whole(s) else why { return why }; return "{n}" }
+// = 2.5 -1500 0.5 -0.25 12 0.000001 16777216 0
+export fn numbers_in_texts() { print(join([read(s) for s in ["2.5", "-1.5e3", ".5", "-.25", "12", "1e-6", "16777217", "1e-99"]], " ")) }
+// = "2.5x" is no number | "" is no number | "-" is no number | "1." is no number | "." is no number | " 1" is no number
+export fn no_numbers() { print(join([read(s) for s in ["2.5x", "", "-", "1.", ".", " 1"]], " | ")) }
+// = "1e" is no number | "1e+" is no number | "+1" is no number | "0x10" is no number | "inf" is no number | "nan" is no number
+export fn no_numbers_either() { print(join([read(s) for s in ["1e", "1e+", "+1", "0x10", "inf", "nan"]], " | ")) }
+// = "1e39" does not fit into a float | "-1e39" does not fit into a float | 1000 0.01
+export fn too_large_for_a_float() { print("{read("1e39")} | {read("-1e39")} | {read("1e+3")} {read("1e-2")}") }
+// = 12 -12 0 0 7 2147483647 -2147483648
+export fn whole_numbers() { print(join([read_whole(s) for s in ["12", "-12", "0", "-0", "007", "2147483647", "-2147483648"]], " ")) }
+// = "2.5" is no whole number | "" is no whole number | "1e3" is no whole number | "2147483648" does not fit into an int
+export fn no_whole_numbers() { print(join([read_whole(s) for s in ["2.5", "", "1e3", "2147483648"]], " | ")) }
+// = "-2147483649" does not fit into an int | "99999999999999999999999" does not fit into an int
+export fn too_small() { print("{read_whole("-2147483649")} | {read_whole("99999999999999999999999")}") }
+// one digit more than fits, and many more
+// = "21474836480" does not fit into an int | "-21474836480" does not fit into an int | "-2147483648000" does not fit into an int | "9223372036854775808" does not fit into an int | a text of 91 bytes does not fit into an int | -2147483648
+// = "21474836480" does not fit into an int | "-21474836480" does not fit into an int | "-2147483648000" does not fit into an int | "9223372036854775808" does not fit into an int | a text of 91 bytes does not fit into an int | -2147483648
+export fn too_long() { print(all_too_long()); print(too_long_beforehand) }
+fn all_too_long() -> text {
+  let zeros = join(["0" for i in 0..80], "")
+  return join([read_whole(s) for s in ["21474836480", "-21474836480", "-2147483648000", "9223372036854775808",
+    "-2147483648{zeros}", "-{zeros}2147483648"]], " | ")
+}
+let too_long_beforehand = all_too_long()
+// = 3.1415927 | 1 | a text of 70 bytes is no number
+export fn long_texts() {
+  let many = join(["0" for i in 0..60], "")
+  print("{read("3.14159265358979323846264338327950288419716939937510582097494459230781640628")} | {read("0{many}1.{many}")} | {read("{many}123456789x")}")
+}
+fn sum_of(line: text, words: [text]) -> float? {
+  var all = 0.0
+  for w in words { let x = number(w) else why { return none("{line}: {why}") }; all += x }
+  return all
+}
+// = 4 | line 2: "three" is no number
+export fn handed_on() {
+  let one = sum_of("line 1", ["1.5", "2.5"]) else { return }
+  let _ = sum_of("line 2", ["1", "three"]) else why { print("{one} | {why}"); return }
+}
+let known = known_places("3 14 15")
+fn known_places(all: text) -> [int] {
+  var out: [int] = []; var from = 0
+  for i in 0..=all.count {
+    if i < all.count && all[i] != 32 { continue }
+    let n = whole(all[from..i]) else why { stop(why) }
+    out += [n]; from = i + 1
+  }
+  return out
+}
+// = 3 14 15
+export fn read_at_the_top() { print(written(known)) }

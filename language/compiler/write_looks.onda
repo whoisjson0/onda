@@ -1,0 +1,107 @@
+// write_looks.onda: who only looks at a text, a list or a struct that owns memory, and how long a let may
+// look at what another name holds. What somebody only looks at is not copied.
+use system
+
+// ---- names ----
+var c_over: [int] = []            // by node: the one that it hangs on
+var c_only_looks: [bool] = []     // by node, of a name: what it shows there is only looked at, never kept
+fn c_find_looks() {
+  c_over = [0 for n in nodes]
+  for n, k in nodes {
+    for e in [n.a, n.b, n.c] { if e > 0 { c_over[e] = k } }
+    if n.kind != .row { for i in 0..n.count { c_over[kid(k, i)] = k } }
+  }
+  c_only_looks = [n.kind == .name && c_is_looked_at(k) for n, k in nodes]
+}
+fn c_is_looked_at(k: int) -> bool {
+  var n = k
+  while true {
+    if !c_owns(nodes[n].type) { return true }          // k.count
+    let by = nodes[c_over[n]]
+    let is_part = by.kind in [.field, .place] && by.a == n             // k.name, k[i]
+    if is_part {
+      if by.kind == .place && c_reads_table(c_over[n]) { return true }
+      n = c_over[n]; continue
+    }
+    if nodes[n].type != nodes[n].wanted { return false }
+    if by.kind != .choice || c_is_new(c_over[n]) || c_shows_new(by.b) || c_shows_new(by.c) { break }
+    n = c_over[n]                 // c ? k : other
+  }
+  let by = nodes[c_over[n]]
+  if by.kind == .hole { return true }
+  if by.kind in [.for_, .each] { return by.a == n && !by.copy }
+  if by.kind == .two { return by.sign != .plus || by.b == n }          // a + b: the memory of a goes on
+  if by.kind == .set { return by.b == n && by.sign == .adds }
+  if by.kind == .place { return by.b == n }            // a key
+  if by.kind != .argument { return false }
+  let call = nodes[c_over[c_over[n]]]
+  if call.means == .always { return call.sign != .none }
+  return call.means == .local || call.means == .top && decls[call.decl].kind == .function
+}
+
+// ---- lets ----
+// Is it enough that the let l looks at what b shows, because nothing there changes while somebody needs l?
+fn c_can_look(b, l: int) -> bool {
+  let t = nodes[b].type
+  if t != nodes[b].wanted || !c_owns(t) && !is_of_c(t) { return false }
+  if nodes[b].kind != .choice { return !c_may_hand_on(b) && c_stays(b, l) }
+  if is_of_c(t) || c_is_new(b) && (!c_shows_one(b) || c_is_handed_on(l)) { return false }
+  for e in c_sides(b) {
+    if c_is_new(e) || c_is_fixed(e) || nodes[e].type == never_type { continue }
+    if nodes[e].type != nodes[e].wanted || c_shows_new(e) || !c_stays(e, l) { return false }
+  }
+  return true
+}
+fn c_sides(n: int) -> [int] =     // of a choice: all values that it can give
+  nodes[n].kind == .choice ? c_sides(nodes[n].b) + c_sides(nodes[n].c) : [n]
+fn c_is_handed_on(l: int) -> bool = locals[l].last > 0 && !c_only_looks[locals[l].last]
+fn c_stays(b, l: int) -> bool {   // is b a place that stays as it is while somebody needs l?
+  var p = b
+  while nodes[p].kind != .name {
+    if !(nodes[p].kind in [.field, .place]) { return false }
+    if nodes[p].kind == .place && c_reads_table(p) { return false }
+    p = nodes[p].a
+  }
+  if nodes[p].means == .local && c_locals[nodes[p].decl].form == .array { return false }
+  if nodes[p].means == .top && decls[nodes[p].decl].kind != .top_var {
+    return decls[nodes[p].decl].kind == .top_let
+  }
+  let root = c_root(b)
+  for i in c_block_at..nodes[c_block].count {
+    if c_changes_root(kid(c_block, i), root) { return !c_is_needed(l, i, root) }
+  }
+  return true
+}
+// The statement `from` of this block is the first that changes the root: does it need l, or one behind it?
+fn c_is_needed(l, from: int, root: CRoot) -> bool {
+  var some = [l]                  // l, and the lets that may look at it
+  for i in c_block_at..nodes[c_block].count {
+    let k = kid(c_block, i); let n = nodes[k]
+    if !c_names(k, some) { continue }
+    if i > from || i == from && !c_sets_new(n, some, root) { return true }
+    let may_look = n.kind == .let_ && (nodes[n.b].kind == .choice || !c_is_new(n.b))
+    if may_look && (c_owns(locals[n.decl].type) || is_of_c(locals[n.decl].type)) { some += [n.decl] }
+  }
+  return false
+}
+fn c_names(n: int, some: [int]) -> bool {
+  for k in c_all_below(n) {
+    if nodes[k].kind == .name && nodes[k].means == .local && nodes[k].decl in some { return true }
+  }
+  return false
+}
+// kept[i] = merged(l, 3): the new value is ready before the old one goes
+fn c_sets_new(s: Node, some: [int], root: CRoot) -> bool {
+  if s.kind != .set || s.sign != .becomes || c_names(s.a, some) { return false }
+  if c_changes_root(s.b, root) || c_index_changes(s.a, root) { return false }
+  if c_added(s.a, s.b) > 0 || c_begins_with(s.a, s.b) { return false }
+  return c_is_new(s.b) || !c_owns(nodes[s.a].type)
+}
+fn c_index_changes(place: int, root: CRoot) -> bool {  // kept[f()] = merged(l, 3): f runs before the value
+  var p = place
+  while nodes[p].kind in [.field, .place] {
+    if nodes[p].kind == .place && c_changes_root(nodes[p].b, root) { return true }
+    p = nodes[p].a
+  }
+  return false
+}

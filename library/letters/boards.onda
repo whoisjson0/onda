@@ -1,0 +1,91 @@
+// Words that stand: cut from a board, with thickness.
+material Front (lit, half, shade: colour) {
+  traits = [.local, .casts, .nocrease]; nib = 11
+  gap = .25; haze = .7
+  along = (.3, 1, 0); across = (1, -.3, 0)
+  paint = spot.shadow ? shade : spot.light + .12 * spot.luck > .2 ? lit : half
+}
+material Saw (lit, half, shade: colour) {
+  traits = [.local, .casts, .nocrease]; nib = 11
+  gap = .1; haze = .7
+  paint = spot.tone == .lit ? lit : spot.tone == .half ? half : shade
+}
+// foot, left out: the line is level, at the height of place
+fn no_ground(x, z: float) -> float = -1e9
+let round = 6                                         // pieces of the round of the pen at the end of a stroke
+
+// Words cut from a board, that throw shadows. foot: height lets each letter stand on the ground by itself, on a sleeper
+export thing words_cut(words: text, place: vec3, size: float = 0, shown: float = 1, weight: float = 1.3,
+  side: WordsSide = .middle, face: vec3 = (0, 0, 0), tint: colour = by_itself, thick: float = 0,
+  foot: fn(float, float) -> float = no_ground, seed: int = 0) {
+//   thick: metres from front to back, 0: as deep as a stroke is wide. The rest as in words
+  if shown <= 0 { return }
+  let v = view_of(words, place, face, size, weight, false, seed); let c = inks_of(v, tint, false)
+  let id = id_of(words, seed + 1)
+  let deep = thick > 0 ? thick / v.size : 2 * v.pen.x
+  let saw = mix(c.edge, c.shade, .4)                  // the shade of the sawn sides
+  for b in bits(words, side, shown, weight) {
+    let p = put(v, b.way[0], 0)
+    if !seen(p, 1.5 * v.size) && !seen(p - (0, p.y - v.o.y, 0), 7 * v.size) { continue }
+    let own = id + (b.letter & 15); var up = 0.0
+    let ends = [v.o + v.right * ((b.middle + k * b.wide / 2) * v.size) for k in [-1, 0, 1]]
+    let land = [foot(q.x, q.z) for q in ends]
+    // on a sleeper, so that the grass does not hide its feet
+    if min(land) > -1e8 {
+      up = max(land) + .12 * v.size - v.o.y
+      if b.run == 0 {
+        let low = min(land) - .1 * v.size; let share = length_of(b.way) / b.whole
+        let top = mix(min(land), v.o.y + up, min(share, 1))
+        let q = ends[1]; let along = v.right * ((b.wide / 2 + v.pen.x + .05) * v.size)
+        let across = v.out * ((deep / 2 + .07) * v.size)
+        slab((q.x, (top + low) / 2, q.z), along, (0, (top - low) / 2, 0), across,
+          Saw(c.half, c.shade, saw, id: own + 32 & 65535))
+      }
+    }
+    board(v, b.way, up / v.size, deep, Front(c.lit, c.half, c.shade, id: own),
+      Saw(c.half, c.shade, saw, id: own + 16 & 65535))
+  }
+}
+thing board(v: View, way: [vec2], y, deep: float, front, sides: Part) {
+  let rim = outline(v.pen, way); let n = way.count
+  // rim: up one side, round the end, down the other, round the beginning
+  for z in [deep / 2, -deep / 2] {
+    let out = z > 0 ? v.out : -v.out; let start = 2 * n + round - 2
+    for i in 0..n - 1 {
+      flat_tri(v, rim[i], rim[i + 1], rim[start - i - 1], y, z, out, front)
+      flat_tri(v, rim[i], rim[start - i - 1], rim[start - i], y, z, out, front)
+    }
+    for k in 0..round {
+      flat_tri(v, rim[n - 1], rim[n - 1 + k], rim[n + k], y, z, out, front)
+      flat_tri(v, rim[start], rim[start + k], rim[(start + k + 1) % rim.count], y, z, out, front)
+    }
+  }
+  let back = v.out * (deep * v.size); let lb = (0, 0, deep * v.size)
+  for p, i in rim {
+    let q = rim[(i + 1) % rim.count]; if len(q - p) < 1e-5 { continue }
+    let d = norm(q - p); let out = v.right * d.y - v.up * d.x
+    let a = put(v, (p.x, p.y + y), deep / 2); let e = put(v, (q.x, q.y + y), deep / 2)
+    let la = (p.x, p.y, 0) * v.size; let le = (q.x, q.y, 0) * v.size
+    tri(a, e, e - back, out, out, out, la, le, le + lb, sides)
+    tri(a, e - back, a - back, out, out, out, la, le + lb, la + lb, sides)
+  }
+}
+fn outline(pen: vec2, way: [vec2]) -> [vec2] {        // of all that the pen touches
+  let n = way.count; var out: [vec2] = []; var back: [vec2] = []
+  for p, i in way {
+    let d = way_at(way, i); let s = reach(pen, (d.y, -d.x))
+    out += [p + s]; back += [p - s]
+  }
+  for w in 0..2 {
+    let i = w == 0 ? n - 1 : 0; let d = way_at(way, i) * (w == 0 ? 1 : -1)
+    let s = reach(pen, (d.y, -d.x)); let end = tip(pen, d)
+    for k in 1..round { let a = 180° * k / round; out += [way[i] + s * cos(a) + d * (end * sin(a))] }
+    if w == 0 { out += reversed(back) }
+  }
+  return out
+}
+thing flat_tri(v: View, a, b, c: vec2, y, z: float, n: vec3, part: Part) {
+  if abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) < 1e-7 { return }
+  tri(put(v, (a.x, a.y + y), z), put(v, (b.x, b.y + y), z), put(v, (c.x, c.y + y), z), n, n, n,
+    (a.x, a.y, 0) * v.size, (b.x, b.y, 0) * v.size, (c.x, c.y, 0) * v.size, part)
+}

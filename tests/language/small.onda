@@ -1,0 +1,13 @@
+// The film around the examples of docs/LANGUAGE.md that are no whole film.
+film "Small" { tempo = 120; powder_ink = snow }
+ink grass, stone, snow
+look day {
+  grass .5 .7 .3 | .3 .5 .3 | .1 .2 .4
+  stone .8 .7 .5 | .5 .4 .4 | .3 .2 .4
+  snow 1 1 1 | .8 .8 1 | .5 .5 .9
+  sky 1 .9 .6 | 1 .8 .6 | .9 .8 .7 | .6 .8 .9 | .3 .7 .9 | .2 .5 .9 | .1 .4 .8
+  sun 1 1 .8; haze .6 .7 .9; under .9 .4 .2
+}
+material Ground 1 { ink = grass; traits = [.soft] }
+material Rock 3 { ink = stone; traits = [.soft] }
+ground { fn height(x, z: float) -> float = 3 * noise(x / 40, z / 40, 1) }

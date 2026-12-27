@@ -1,0 +1,280 @@
+// cliff: rock faces, sea stacks, gorge walls.
+//   scenery { cliff((-120, 0, 60), (140, 0, 90), high: 45); stack((40, 0, 20), 9, high: 32) }
+// Large planes first, each of which takes the light in its own way. They break into layers that all follow one slant,
+// the layers into blocks: each a face of its own, a little turned, with a ledge on top. Near the camera the blocks are
+// split once or twice more. A wall gets a back of rock, too, if the camera is ever behind it.
+
+// The rock: in the light, half in it, in the shade
+export ink cliff = stone_lit() | mix(stone_lit(), stone_shade(), .52) | stone_shade()
+// What grows on it
+export ink cliff_green = grass_of() | mix(grass_of(), cliff.shade, .3) | mix(grass_of(), cliff.shade, .55)
+fn grass_of() -> colour = mix(rgb(.50, .60, .28) * light_of(), stone_lit(), .20)
+fn bright(c: colour) -> float = .3 * c.r + .6 * c.g + .1 * c.b
+// The light that a sky gives: by day white, by night blue like the sky itself
+fn light_in(low, high: colour) -> colour {
+  let l = bright(high); let day = clamp(.12 + 1.1 * l, .24, 1)
+  let blue = low * rgb(1.10, 1.35, 1.65)              // the stone's own warmth goes
+  return mix(rgb(1, 1, 1) * day, mix(blue, rgb(1, 1, 1) * bright(blue), .15), smooth(.45, .2, l))
+}
+// An ink knows only the look. If the shot sets another sky, this turns the colours into its light
+let hour = share_of(light_in(sky[0], sky[2]), light_in(look.sky[0], look.sky[2]))
+fn share_of(a, b: colour) -> colour = rgb(a.r / max(b.r, .02), a.g / max(b.g, .02), a.b / max(b.b, .02))
+fn light_of() -> colour = light_in(look.sky[0], look.sky[2])
+fn stone_lit() -> colour = rgb(.86, .77, .66) * mix(rgb(1, 1, 1), look.sun, .7) * light_of()
+fn stone_shade() -> colour = mix(stone_lit() * .40, mix(look.sky[4], look.under, .6), .52)
+struct Rock {
+  a, b, out: vec3
+  long, high, r, steep, green, wet, slant: float      // r: 0 a wall, else a stack
+  faces, seed: int; back: float
+  ring: bool                                          // closed all round
+}
+struct Face { p, q, out: vec3; from, to: float }        // one large plane: its foot from p to q
+
+// a wall of rock between two places of its foot, with ledges, cracks and grass on top. For scenery
+//   from, to: the ends of its foot, `from` on the left for who stands before it; high: metres
+//   steep: 0 a slope of steps, 1 upright
+//   slant: of its layers; green: grass on top and on ledges, 0 to 1; wet: metres above the foot that are dark and wet
+//   deep: how far its top reaches back
+export thing cliff(from, to: vec3, high: float = 40, seed: int = 0, steep: float = .8, slant: float = .12,
+    green: float = .5, wet: float = 0, deep: float = 0) {
+  var l = wall(from, to, high, seed, steep, slant, green, wet, deep)
+  for c in plan.cams { if dot(from - c.o, l.out) > .4 * l.back { l.ring = true } }       // seen from behind: a back
+  rock(l, deep > 0 ? deep : .8 * high)
+}
+// a pillar of rock, as they stand in the sea; size: half its width at the foot. Its top is level, at foot.y + high
+export thing stack(foot: vec3, size: float = 10, high: float = 30, seed: int = 0, steep: float = .85,
+    slant: float = .12, green: float = .3, wet: float = 0) {
+  rock(Rock(foot, foot, (0, 0, 0), 360° * size, high, size, steep, green, wet, slant, 6, seed, size, true), size)
+}
+// how high its top is at (x, z), to put something on it; -1000 before its edge, on the edge itself and where it ends.
+// Give it what the cliff got: its places, high, deep, steep and seed
+export fn cliff_top(x, z: float, from, to: vec3, high: float, deep: float = 0, steep: float = .8,
+    seed: int = 0) -> float {
+  let l = wall(from, to, high, seed, steep, 0, 0, 0, deep); let way = norm((to.x - from.x, 0, to.z - from.z))
+  let p = (x - from.x, 0, z - from.z); let along = dot(p, way); let out = dot(p, l.out); var u = 0.0
+  if along < 0 || along > l.long || out < (deep > 0 ? -deep : -.8 * high) { return -1000 }
+  for k in 0..l.faces {
+    let a = corner_of(l, k) - from; let b = corner_of(l, k + 1) - from
+    let a0 = dot(a, way); let b0 = dot(b, way); let share = (along - a0) / max(b0 - a0, .001)
+    if along >= a0 && along <= b0 {                   // the edge there, with its clefts, and a step away from it
+      let here = u + share * len(b - a)
+      let cleft = max(cleft_at(l, here), max(cleft_at(l, here - .08 * high), cleft_at(l, here + .08 * high)))
+      let edge = mix(dot(a, l.out), dot(b, l.out), share) - high * (1.08 - steep) - cleft
+      return out < edge ? mix(from.y, to.y, along / l.long) + high : -1000
+    }
+    u += len(b - a)
+  }
+  return -1000
+}
+fn wall(from, to: vec3, high: float, seed: int, steep, slant, green, wet, deep: float) -> Rock {
+  let flat = (to.x - from.x, 0, to.z - from.z); let long = len(flat)
+  let reach = (deep > 0 ? deep : .8 * high) + high * (1.04 - steep)       // its foot lies farther back than its top
+  return Rock(from, to, norm(cross((0, 1, 0), flat)), long, high, 0, steep, green, wet, slant,
+    int(clamp(round(long / (.95 * high)), 2, 40)), seed, reach, false)
+}
+// how far a cleft goes in there; u: metres along the faces
+fn cleft_at(l: Rock, u: float) -> float =
+  smooth(.07, 0, abs(noise(u / (l.r > 0 ? 1.1 * l.r : .55 * l.high) + 60, 3.5, 403 + 7 * l.seed) - .5))
+    * (l.r > 0 ? .24 * l.r : .15 * l.high)
+
+fn corner_of(l: Rock, k: int) -> vec3 {
+  if l.r > 0 {
+    let j = k % l.faces; let a = 360° * (j + .55 * (rnd(j, 1, 401 + l.seed) - .5)) / l.faces
+    return l.a + (cos(a), 0, sin(a)) * (l.r * (.82 + .42 * rnd(j, 2, 401 + l.seed)))
+  }
+  let at_end = k == 0 || k == l.faces
+  let u = (k + (at_end ? 0 : .55 * (rnd(k, 1, 402 + l.seed) - .5))) / l.faces
+  return mix(l.a, l.b, u)
+    + l.out * (l.high * (at_end ? -.10 : (k % 2 == 0 ? -.20 : .20) + .30 * (rnd(k, 2, 402 + l.seed) - .5)))
+}
+fn spine_at(l: Rock, q: vec3) -> vec3 {         // the middle of its top, across from q
+  if l.r > 0 { return l.a }
+  let way = norm(l.b - l.a); let off = min(.35 * l.back, .5 * l.long)
+  return l.a + way * clamp(dot(q - l.a, way), off, l.long - off) - l.out * (.5 * l.back)
+}
+// how far below its foot the land lies there
+fn below(l: Rock, p: vec3) -> float = clamp(p.y - height(p.x, p.z) + .5, 0, .6 * l.high)
+// its large planes, one beside the other
+fn faces_of(l: Rock, deep: float) -> [Face] {
+  var all: [Face] = []; var u = 0.0
+  for k in 0..l.faces {
+    let p = corner_of(l, k); let q = corner_of(l, k + 1); let w = len(q - p)
+    let n = norm(cross((q.x - p.x, 0, q.z - p.z), (0, 1, 0)))
+    let away = l.r > 0 ? (p + q) * .5 - l.a : l.out
+    all += [Face(p, q, dot(n, away) >= 0 ? n : n * -1, u, u + w)]; u += w
+  }
+  if l.r <= 0 {                                       // its two ends, that go back
+    let way = norm(l.b - l.a); let p = all[0].p; let q = all[l.faces - 1].q; let back = l.out * -deep
+    let one = Face(p + back + way * (.12 * deep), p, norm(l.out * .12 - way), u, u + deep)
+    let two = Face(q, q + back - way * (.12 * deep), norm(l.out * .12 + way), u + deep, u + 2 * deep)
+    all = [one] + all + [two]
+    if l.ring {                                       // and its back
+      let far = two.q; let near = one.p; let n = max(2, l.faces - 1)
+      u += 2 * deep; var from_ = far
+      for k in 1..n + 1 {
+        let j = k + .5 * (rnd(k, 3, 402 + l.seed) - .5)
+        let to_ = k == n ? near : mix(far, near, j / n) - l.out * (l.high * (.05 + .28 * rnd(k, 4, 402 + l.seed)))
+        let w = len(to_ - from_); let side = norm(cross((to_.x - from_.x, 0, to_.z - from_.z), (0, 1, 0)))
+        all += [Face(from_, to_, dot(side, l.out) < 0 ? side : side * -1, u, u + w)]
+        u += w; from_ = to_
+      }
+    }
+  }
+  return all
+}
+thing rock(l: Rock, deep: float) {
+  // from its place and settings, so that rocks without a seed do not get the same ids
+  let own_id = int(60000 * rnd(int(l.a.x * 10 + l.b.x * 3), int(l.a.z * 10 + l.a.y * 7),
+    int(l.high * 10 + l.wet * 77 + l.green * 555) + l.seed))
+  let middle = l.r > 0 ? l.a : (l.a + l.b) * .5
+  let unit = stroke_size(middle + l.out * (.2 * l.high) + (0, .5 * l.high, 0)); let round_it = l.r > 0
+  let first = clamp(round(l.high / (round_it ? .75 * l.r : 9.0)), 4, 8); let fine = l.high / first / unit
+  let split = fine > 170 ? 4 : fine > 60 ? 2 : 1
+  let thick0 = l.high / first / split; let faces = faces_of(l, round_it ? deep : l.back)
+  let span = 1.25 * thick0 * split
+  // all layers lie like this
+  let dip = round_it ? (cos(1.7 * l.seed), 0, sin(1.7 * l.seed)) * l.slant : norm(l.b - l.a) * l.slant
+  let more = int(ceil(l.slant * (round_it ? 1.3 * l.r : .5 * l.long) / (split * thick0))) * split
+  for n in -more..(int(first) * split + more) {
+    let big = div(n + 64 * split, split); let v = clamp((n + .5) / (first * split), 0, 1)
+    let level0 = level_at(l, n, thick0); let level1 = level_at(l, n + 1, thick0)
+    // layers that share their joints: pillars go through them
+    var group = 0; for m in 0..(big + 1) { if rnd(m, 3, 415 + l.seed) < .42 { group += 1 } }
+    let back = l.high * (1 - l.steep) * v + (round_it ? .26 * l.r * v * v : .04 * l.high * v)
+      + (round_it ? .10 * l.r : .045 * l.high) * (rnd(group, 1, 404 + l.seed) - .5)
+    var points: [[vec3]] = [[], [], [], [], [], []]; var marks: [[vec3]] = [[], [], [], [], [], []]
+    let stone = Cliff(l.green, l.wet, l.high, id: (own_id + n + 200) & 65535)
+    var blocks = 0; var whole = true; let grows = noise(group * 1.7 + 30, 2.5, 416 + l.seed) - .5
+    for f, k in faces {
+      var u = f.from; let end = !round_it && (k == 0 || k == l.faces + 1); var pillar = 0
+      while u < f.to - .001 {                         // the pillars of this layer on this plane
+        let key = pillar + 100 * k
+        var wide = span * (.40 + 1.5 * pow(rnd(key, group, 405 + l.seed), 1.8))
+        if u + wide > f.to - .45 * span { wide = f.to - u }
+        let mid = u + .5 * wide
+        // the layers lie aslant: where this one has gone under or over the rock there is nothing of it
+        let tip0 = dot(mix(f.p, f.q, (u - f.from) / (f.to - f.from)) - middle, dip)
+        let tip1 = dot(mix(f.p, f.q, (u + wide - f.from) / (f.to - f.from)) - middle, dip)
+        let wanders = .3 * thick0 * split
+        if level1 + max(tip0, tip1) + wanders <= 0 || level0 + min(tip0, tip1) - wanders >= l.high {
+          whole = false
+          if blocks > 0 { layer(points, marks, blocks, false, stone) }
+          points = [[], [], [], [], [], []]; marks = [[], [], [], [], [], []]; blocks = 0; u += wide; pillar += 1
+          continue
+        }
+        let cleft = cleft_at(l, mid)
+        let stands = thick0 * split * (.85 * (rnd(key, group, 406 + l.seed) - .5) + .4 * grows
+          + (rnd(key, big, 407 + l.seed) < .05 ? -.45 : 0) + .09 * (rnd(key, big, 408 + l.seed) - .5))
+        let turn = .20 * wide * (rnd(key, group, 409 + l.seed) - .5)
+        let code = big % 16 + 16 * int(15.9 * rnd(key, big, 412 + l.seed))
+        let near_by = l.high / first
+          / stroke_size(mix(f.p, f.q, (mid - f.from) / (f.to - f.from)) + (0, .4 * l.high, 0))
+        let pieces = near_by > 170 ? split : near_by > 60 ? min(split, 2) : 1
+        for piece in 0..pieces {                      // near the camera each is broken once more
+          let w = wide / pieces; let u0 = u + piece * w; let g = 4 * key + piece
+          let o = stands + (split > 1 ? .30 * thick0 * (rnd(g, n + 99, 417 + l.seed) - .5) : 0)
+          let along = split > 1 ? .10 * w * (rnd(g, n + 99, 418 + l.seed) - .5) : 0
+          let pitch = .05 * thick0 * (rnd(g, n + 99, 410 + l.seed) - .3)
+          let drop = .10 * thick0 * rnd(g, n + 99, 411 + l.seed)
+          for c in 0..4 {                             // each corner twice, so that the edges stay sharp
+            let right = c >= 2; let here = right ? u0 + w : u0
+            let q = mix(f.p, f.q, (here - f.from) / (f.to - f.from)); let tip = dot(q - middle, dip)
+            let big0 = thick0 * split; let edge = .55 * big0      // edges and joints wander
+            let y0 = clamp(
+              level0 + tip + edge * (noise(here / (.9 * big0) + 70, n * 2.3 / split + 99, 419) - .5), 0, l.high)
+            let y1 = clamp(
+              level1 + tip + edge * (noise(here / (.9 * big0) + 70, (n + 1) * 2.3 / split + 99, 419) - .5), 0, l.high)
+            let is_top = level1 + tip >= l.high; let share = (here - u) / wide
+            let way = (f.q - f.p) / (f.to - f.from)
+            let front = back + cleft - o - turn * 2 * ((here - u) / wide - .5) + (right ? along : -along)
+            for r in 0..6 {
+              let outer = r > 0 && r < 5; let y = r < 3 ? y0 : r < 5 ? max(y1 - drop * (y1 > y0 ? 1 : 0), y0) : y1
+              let in_by = front + (outer ? (r < 3 ? -pitch : pitch)
+                : 2.4 * thick0 * split + (round_it ? .1 * l.r : .08 * l.high))
+              let e = clamp((r < 3 ? n : n + 1) / float(split) + 40, 0, 1000)
+              let bent = .42 * big0 * mix(pillar == 0 ? 0 : noise(key * 3.7, e * .8, 424 + group) - .5,
+                u + wide > f.to - .01 ? 0 : noise((key + 1) * 3.7, e * .8, 424 + group) - .5, share)
+              var p = q + way * bent - f.out * (round_it ? min(in_by, .62 * l.r) : in_by) + (0, y, 0)
+              if y <= 0 { p.y -= below(l, p) }
+              if r == 5 && is_top {                   // the top reaches back
+                p = l.ring ? spine_at(l, q) + (0, y, 0)
+                  : end ? p - f.out * (.4 * l.high)
+                  : p - l.out * deep + (middle - l.out * dot(middle - q, l.out) - q) * (.7 * deep / l.long)
+              }
+              points[r] += [p]; marks[r] += [(here, y, code)]
+            }
+          }
+          blocks += 1
+        }
+        u += wide; pillar += 1
+      }
+    }
+    if blocks > 0 { layer(points, marks, blocks, l.ring && whole, stone) }
+  }
+  // a dark core, so that nobody looks through between two blocks
+  let way = round_it ? (0, 0, 0) : norm(l.b - l.a)
+  let count = faces.count; var core: [vec3] = []
+  for row in 0..2 {
+    let d = 1.5 * thick0 * split + (round_it ? 0 : .02 * l.high)
+      + row * (l.high * (1 - l.steep) + (round_it ? .26 * l.r : .04 * l.high))
+    for k in 0..count + 1 {
+      let p = k < count ? faces[k].p : faces[count - 1].q; let up = (0, row * .93 * l.high, 0)
+      if l.ring {
+        let to = spine_at(l, p)
+        core += [mix(p, to, clamp(d / len(to - p), 0, .75)) + up - (0, 1 - row, 0) * below(l, p)]
+      } else { core += [p - l.out * (k == 0 || k == count ? 0 : d) + way * (k < 2 ? d : k > count - 2 ? -d : 0) + up] }
+    }
+  }
+  mesh(count, core, Cliff(l.green, l.wet, l.high, id: own_id), [(0, 0, -9) for p in core])
+}
+thing layer(points, marks: [[vec3]], blocks: int, closed: bool, part: Part) {
+  var all: [vec3] = []; var said: [vec3] = []
+  for r in 0..6 {
+    all += points[r]; said += marks[r]
+    if closed { all += [points[r][0]]; said += [marks[r][4 * blocks - 1]] }        // round to where it began
+  }
+  mesh(4 * blocks - (closed ? 0 : 1), all, part, said)
+}
+fn level_at(l: Rock, n: int, thick: float) -> float = thick * (n + .8 * (rnd(n + 99, 2, 414 + l.seed) - .5))
+
+// ---- its strokes
+material Cliff (green, wet, high: float) {
+  nib = 9; length = 9; gap = .10; traits = [.casts]
+  flow = way_of(); paint = rock_colour(green, wet, high) * hour
+}
+fn way_of() -> Course {                            // down the faces, along the ledges
+  let q = spot.p
+  if abs(spot.n.y) > .7 { return Course(s: q.x + .3 * q.z, t: q.z - .3 * q.x, seed: 1) }
+  let a = q.x * -spot.n.z + q.z * spot.n.x
+  return Course(s: q.y + .16 * a, t: a - .16 * q.y, seed: 2)
+}
+fn rock_colour(green, wet, high: float) -> colour {
+  if spot.local.z < -1 { return cliff.shade * .68 }       // the core
+  let code = int(spot.local.z + .5); let big = code % 16; let own = div(code, 16) / 15.0
+  let u = spot.local.x; let y = spot.local.y
+  if spot.n.y > .72 && green > 0 {
+    let grown = noise(u / (.16 * high) + 40, y / (.10 * high) + 40, 420) + .10 * spot.luck + (y > .93 * high ? .55 : 0)
+    if grown > 1.05 - .75 * green && y > wet + .1 * high {
+      return spot.tone == .shade ? cliff_green.shade : cliff_green.lit
+    }
+  }
+  if y < wet * (.75 + .5 * noise(u / (.8 * wet + .01) + 30, 1, 421)) + .05 * wet * spot.luck {
+    return spot.tone == .lit ? cliff.shade : cliff.shade * .68
+  }
+  if green > 0 && y > high * (1 - .10 * green * noise(u / (.05 * high) + 20, 2, 425) - .012 * spot.luck) {
+    return spot.tone == .lit ? cliff_green.lit : cliff_green.shade        // it hangs over the edge
+  }
+  var k = spot.tone == .lit ? 0.0 : spot.tone == .half ? 1.0 : 2.0
+  // the sky lights what turns away from the sun
+  if spot.tone == .shade && dot(spot.n, norm((-sun.x, .9, -sun.z))) > .42 { k -= .5 }
+  if rnd(big, 5, 422) > .74 { k += .5 }               // a darker layer
+  if own < .14 { k += .5 }
+  let crack = noise(u / (.022 * high) + 50, y / (.22 * high) + 50, 423)
+  if crack > .80 + .06 * spot.luck { k += 1 }
+  return k > 2.6 ? cliff.shade * .68
+    : k > 1.9 ? cliff.shade
+    : k > 1.4 ? mix(cliff.half, cliff.shade, .5)
+    : k > .9 ? cliff.half
+    : k > .4 ? mix(cliff.lit, cliff.half, .5)
+    : cliff.lit
+}

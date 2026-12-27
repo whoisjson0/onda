@@ -1,0 +1,120 @@
+// write_answer.onda: the C of a question (ask.onda). The film then draws nothing: its world_ says the values,
+// one line for each moment, as they would be written in the film. language/own/onda-ask.h helps.
+use system
+
+var c_told_types: [int] = []      // in types: those for which a tell_N_ is wanted; N is the type
+
+fn write_answer() {                // in the place of scenery, casters, world and over
+  c_told_types = []
+  write_drawings(.print, "asked", 0)
+  write_open("static void world_(Frame *f) \{                   // every moment")
+  write_line("go_on_(f);")
+  write_new_plan()
+  if c_has_steps("later") { write_line("laters_[shot_]({(c_goes_far ? "0" : "")});") }
+  write_line("slow_(0);")
+  c_fill_here = c_here
+  write_line("draw_asked_();")
+  write_line("end_told_();")
+  write_close()
+  write_line("")
+}
+fn write_told(n: int) {           // a .told: one value
+  let b = nodes[n].b; let t = nodes[b].wanted
+  write_open("\{")
+  let x = c_save(c_owner_type(t), "asked", c_alone(c_kept(b)))
+  write_line(c_tells(t, x))
+  write_line("next_told_();")
+  write_close()
+}
+fn c_tells(t: int, x: text) -> text {                  // the statement that says x
+  let form = types[t].form
+  if form in [.whole, .byte, .short, .long] { return "tell_long_({x});" }
+  if form == .fraction { return "tell_float_({x});" }
+  if form == .yes_no { return "tell_({x} ? \"true\" : \"false\");" }
+  if form == .text { return "tell_text_({x});" }
+  if form == .colour { return "tell_floats_(\"rgb\", (float[])\{{x}.x, {x}.y, {x}.z}, 3);" }
+  if form == .vector {
+    let all = ["{x}.{part}" for part in ["x", "y", "z", "w"][0..types[t].count]]
+    return "tell_floats_(\"\", (float[])\{{join(all, ", ")}}, {types[t].count});"
+  }
+  if !(t in c_told_types) { c_told_types += [t] }
+  return "tell_{t}_({x});"
+}
+fn write_tellers() {              // writing one may ask for others
+  var i = 0
+  while i < c_told_types.count {
+    let t = c_told_types[i]; let head = "static void tell_{t}_({c_type(t)} x)"
+    c_go_to_end(c_heads_of_functions)
+    write_line("{head};")
+    c_go_to_end(c_bodies)
+    write_open("{head} \{")
+    write_teller(t)
+    write_close()
+    write_line("")
+    i += 1
+  }
+}
+fn write_teller(t: int) {
+  let form = types[t].form
+  if form == .struct_ { write_struct_teller(t) }
+  else if form in [.list, .fixed, .table] { write_row_teller(t) }
+  else if form == .maybe { write_maybe_teller(t) }
+  else if form == .enum_ {
+    write_names_told("", [name_of(nodes[k].word) for k in kids_of(decls[types[t].decl].node)])
+    write_line("tell_name_(\".\", names, COUNT(names), x);")
+  } else if form == .ink {
+    write_names_told("_ink_", [c_top(d) for d in film.inks], [name_of(decls[d].word) for d in film.inks])
+    write_line("tell_name_(\"\", names, COUNT(names), x);")
+  } else if form == .material {
+    let all = film.materials
+    write_names_told("_mat_", [c_top(d) for d in all], [name_of(decls[d].word) for d in all])
+    write_line("tell_name_(\"\", names, COUNT(names), x);")
+  } else if form == .look {
+    let all = [l.decl for l in film.looks]
+    write_names_told("_look_", [c_top(d) for d in all], [name_of(decls[d].word) for d in all])
+    write_line("tell_look_(names, COUNT(names), x);")
+  } else if form == .traits {
+    let all = kids_of(decls[in_onda.values[int(Word.trait_type)]].node)
+    write_names_told("", [name_of(nodes[k].word) for k in all])
+    write_line("tell_traits_(names, COUNT(names), x);")
+  } else { stop("there is no way to say a {shown_type(t)}") }
+}
+fn write_names_told(behind: text, all: [text], names: [text] = []) {
+  var rows = [c_quoted(name) for name in all]
+  if names.count > 0 { rows = ["[{name}{behind}] = {c_quoted(names[i])}" for name, i in all] }
+  if rows.count == 0 { rows = ["0"] }
+  write_line("static const char *const names[] = \{{join(rows, ", ")}};")
+}
+fn write_struct_teller(t: int) {
+  let decl = types[t].decl; let is_camera = c_is_own_struct(t, .camera_type)
+  write_line("tell_({c_quoted("{name_of(decls[decl].word)}(")});")
+  for p, i in kids_of(decls[decl].node) {
+    let word = nodes[p].word; let field = "x.{c_field_name(decl, word)}"
+    write_line("tell_({c_quoted("{(i == 0 ? "" : ", ")}{name_of(word)}: ")});")
+    write_line(c_tells(nodes[p].type, field))
+    if is_camera && as_word(word) == .angle { write_line("tell_({c_quoted(spelled_as(.degrees))});") }
+  }
+  write_line("tell_(\")\");")
+}
+fn write_row_teller(t: int) {
+  let form = types[t].form; let count = form == .fixed ? "{types[t].count}" : "x.n"
+  let list = form == .list ? "x.p" : "x.v"
+  if form == .table { write_line("if (!x.n) \{ tell_(\"[:]\"); return; }") }
+  write_line("const int few = few_({count});")
+  write_line("tell_(\"[\");")
+  write_open("for (int i = 0; i < few; i++) \{")
+  write_line("tell_(i ? \", \" : \"\");")
+  if form == .table { write_line(c_tells(types[t].key, "x.k[i]")); write_line("tell_(\": \");") }
+  write_line(c_tells(types[t].of, "{list}[i]"))
+  write_close()
+  write_line("end_row_(few, {count});")
+}
+fn write_maybe_teller(t: int) {
+  let of = types[t].of
+  write_open("if (!x.ok) \{")
+  write_line("tell_(\"no value: \");")
+  write_line("tell_text_(x.why);")
+  write_line("return;")
+  write_close()
+  write_line(of == nothing_type ? "tell_(\"done\");" : c_tells(of, "x.v"))
+}

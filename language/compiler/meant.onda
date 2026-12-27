@@ -1,0 +1,160 @@
+// meant.onda: what somebody may have meant: names that are nearly the same, habits of other languages.
+use system
+
+// ---- a name that is nearly the same ----
+fn nearest(name: text, pool: [text]) -> text {    // the most alike, "" if none is
+  var best = ""; var most = name.count < 3 ? .75 : .6
+  if is_enough() { return "" }
+  for other in pool {
+    let k = alike(other, name)
+    if k > most || k >= most && comes_after(other, best) { most = k; best = other }
+  }
+  return best
+}
+fn alike(a, b: text) -> float {                   // the share of letters in the same order, 0 to 1
+  if a.count + b.count == 0 { return 0 }
+  return 2.0 * common(a, 0, a.count, b, 0, b.count) / (a.count + b.count)
+}
+fn common(a: text, a0, a1: int, b: text, b0, b1: int) -> int {
+  var most = 0; var at_a = a0; var at_b = b0
+  for i in a0..a1 {
+    for k in b0..b1 {
+      var n = 0
+      while i + n < a1 && k + n < b1 && a[i + n] == b[k + n] { n += 1 }
+      if n > most { most = n; at_a = i; at_b = k }
+    }
+  }
+  return most == 0 ? 0
+    : most + common(a, a0, at_a, b, b0, at_b) + common(a, at_a + most, a1, b, at_b + most, b1)
+}
+fn comes_after(a, b: text) -> bool {
+  for i in 0..min(a.count, b.count) { if a[i] != b[i] { return a[i] > b[i] } }
+  return a.count > b.count
+}
+fn hint(near: text) -> text = near == "" ? "" : ". Do you mean {near}?"                    // behind a message
+fn hint_and(near, more: text) -> text = near == "" ? ". {more}" : ". Do you mean {near}? {more}"
+
+// Words of other languages, each with ours: a word of the table, or a text.
+struct Foreign { names: text; word: Word = .no_word; text: text = "" }
+let foreign = [
+  Foreign("f32 f64 double Real Float", .float),
+  Foreign("i32 u32 Int usize", .int),
+  Foreign("Bool", .bool),
+  Foreign("str string String char", .text),
+  Foreign("void None Unit", .nothing),
+  Foreign("noreturn Never", .never),
+  Foreign("Vec3 V", .vec3),
+  Foreign("v3", text: "(x, y, z)"),
+  Foreign("color Colour Color", .colour),
+  Foreign("color_mix lerp", .mix),
+  Foreign("length", .len),
+  Foreign("distance dist", text: "{spelled_as(.len)}(a - b)"),
+  Foreign("normalize", .norm),
+  Foreign("fabs fabsf", .abs),
+  Foreign("sinf", .sin),
+  Foreign("cosf", .cos),
+  Foreign("sqrtf", .sqrt),
+  Foreign("powf", .pow),
+  Foreign("expf", .exp),
+  Foreign("smoothstep", .smooth),
+  Foreign("fmin fminf", .min),
+  Foreign("fmax fmaxf", .max),
+  Foreign("println printf", .print),
+  Foreign("atoi strtol stoi parseInt parse_int to_int", .whole),
+  Foreign("atof strtod strtof stof parseFloat parse_float to_float", .number),
+  Foreign("console", text: "{spelled_as(.print)}(\"...\")"),
+  Foreign("random rand", text: "rnd"),
+  Foreign("range", text: "0{spelled_as(.up_to)}n"),
+  Foreign("enumerate", text: "{spelled_as(.for_)} x, i {spelled_as(.in_)} xs"),
+  Foreign("time", .t),
+  Foreign("progress", text: "{spelled_as(.shot)}.{spelled_as(.u)}"),
+  Foreign("duration seconds", text: "{spelled_as(.shot)}.{spelled_as(.length)}"),
+  Foreign("use_look", .look),
+  Foreign("background", .sky),
+  Foreign("scatter", .cells),
+  Foreign("group_begin group_end", text: how_to_group()),
+  Foreign("puff", .draw_powder),
+  Foreign("cube", text: "box"),
+  Foreign("sphere", text: "lump"),
+  Foreign("True", .true_),
+  Foreign("False", .false_),
+  Foreign("pi PI", text: "180{spelled_as(.degrees)}"),
+  Foreign("TAU", text: "360{spelled_as(.degrees)}")]
+fn foreign_name(name: text) -> text {
+  for f in foreign {
+    if has_word([f.names], name) { return f.word == .no_word ? f.text : spelled_as(f.word) }
+  }
+  return ""
+}
+
+// ---- what other languages write at the place that is read now ----
+// At the beginning of a statement:
+struct Habit { names, ours: text }
+let habits = [
+  Habit("elif elseif elsif", "write {spelled_as(.else_)} {spelled_as(.if_)}"),
+  Habit("switch match case",
+    "one of many is chosen with {spelled_as(.if_)} a \{ } {spelled_as(.else_)} {spelled_as(.if_)} b \{ }"),
+  Habit("loop forever repeat do",
+    "a loop is {spelled_as(.for_)} i {spelled_as(.in_)} 0{spelled_as(.up_to)}n \{ }, \
+      or {spelled_as(.while_)} c \{ }"),
+  Habit("unless until",
+    "write {spelled_as(.if_)} {spelled_as(.not_sign)}(...) or {spelled_as(.while_)} \
+      {spelled_as(.not_sign)}(...)")]
+fn habit_at(token: int) -> text {                 // "" if what begins there is none
+  if tokens[token].shape != .name { return "" }
+  let is_type = has_word(["const auto int float double bool string"], name_at(token))
+  if is_type || is_shape(.name) && is_sign(.becomes, 1) {              // const a = 3, vec3 p = ..., int a
+    return "a name begins with {spelled_as(.let_)}, or with {spelled_as(.var_)} if it changes: \
+      {spelled_as(.let_)} {(is_shape(.name) ? seen() : "x")} = ..."
+  }
+  if is_sign(.colon) && is_shape(.name, 1) && is_sign(.becomes, 2) {   // x: float = 3
+    return "a new name begins with {spelled_as(.let_)}, or with {spelled_as(.var_)} if it changes: \
+      {spelled_as(.let_)} {name_at(token)}: ..."
+  }
+  if is_sign(.colon) && !is_sign(.becomes, 1) {
+    return "a value is given with {spelled_as(.becomes)} here: {name_at(token)} = ..."
+  }
+  for h in habits { if has_word([h.names], name_at(token)) { return h.ours } }
+  return ""
+}
+// Where something else should stand; "" if nothing is known about it:
+fn foreign_here() -> text {
+  let word = is_shape(.name) ? seen() : ""; let last = tokens[next - 1]
+  let let__ = spelled_as(.let_); let up_to_ = spelled_as(.up_to)
+  if word == "as" { return "there is no `as`: write {spelled_as(.float)}(x) or {spelled_as(.int)}(x)" }
+  if word in ["and", "or", "not"] { return "write {sign_for(word)}" }
+  if word == "mod" { return "write a {spelled_as(.modulo)} b" }
+  if word == "div" { return "write {spelled_as(.div)}(a, b)" }
+  if is_word(.if_) { return "one of two values is chosen with c {spelled_as(.ask)} a {spelled_as(.colon)} b" }
+  if is_word(.by) && (is_shape(.number, 1) || is_sign(.minus, 1)) {
+    return "a range has a step only after {spelled_as(.for_)}: \
+      {spelled_as(.for_)} i {spelled_as(.in_)} 0{up_to_}10 {word} 2"
+  }
+  if is_sign(.colon) && is_sign(.becomes, 1) { return "a new name begins with {let__}: {let__} a = ..." }
+  if is_sign(.below) && is_sign(.up_to, -1) { return "a{up_to_}b ends before b already: leave out {seen()}" }
+  if last.shape == .number && last.unit == .no_word { return unit_here_is(word, name_at(next - 1)) }
+  return ""
+}
+fn unit_here_is(word, digits: text) -> text {     // 90 degrees, 3 seconds
+  if word in ["deg", "degree", "degrees"] {
+    return "degrees are written with the sign: {digits}{spelled_as(.degrees)}"
+  }
+  if word in ["sec", "second", "seconds"] {
+    return "a unit stands right behind the number: {digits}{spelled_as(.seconds)}"
+  }
+  for s in spelled {
+    if s.sort == .unit && s.text == word { return "a unit stands right behind the number: {digits}{word}" }
+  }
+  return ""
+}
+fn no_block() -> text {                           // where a \{ should stand
+  let foreign_ = foreign_here(); let word = is_shape(.name) ? seen() : ""
+  if is_sign(.becomes) { return "two values are compared with {spelled_as(.same)}" }
+  if is_word(.if_) || word in ["where", "when"] {
+    return "a condition stands in the block: \{ {spelled_as(.if_)} c \{ ... } }"
+  }
+  if foreign_ != "" { return foreign_ }
+  if is_sign(.colon) { return "a block stands in \{ }, not behind a {seen()}" }
+  if word in ["then", "do"] { return "a block stands in \{ }: leave out {word}" }
+  return "a \{ should stand here, not {seen()}. Blocks always have \{ }"
+}

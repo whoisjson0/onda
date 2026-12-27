@@ -1,0 +1,191 @@
+// One tide: a day and a tide round a small island, in one shot that ends where it began.
+//
+//   film.onda     the colours, the clock, the light of the hour, the sky, the camera, the shot
+//   land.onda     the bay: sand, the creek, the far coast; shadows of clouds and the beam on them
+//   water.onda    the sea, and what it and the wet sand mirror
+//   island.onda   the rock, its houses and windows, the town wall, the church, the tower
+//   ways.onda     the old jetty, the causeway with its lanterns, the carts
+//   boats.onda    six boats that float, lie down on the sand and rise again
+//   air.onda      birds, smoke, the two beams of the tower
+//
+// The island is in the middle, at 0, 0. The camera is about 434 m south of it and looks north, towards +z, so
+// +x is on the right. y is up, and 0 is about the height of the sand.
+film "one tide" { powder_ink = smoke; haze_range = Haze(near: 380, far: 5200, most: .82) }
+ink sand, rock, grass, hills, wall, roof, wood, sea, weed, smoke
+
+look night {
+  sand   .38 .42 .76 | .25 .28 .62 | .15 .16 .45                // lit | half | shade
+  rock   .32 .36 .70 | .20 .22 .56 | .13 .13 .42
+  grass  .24 .44 .64 | .13 .26 .50 | .07 .13 .36
+  hills  .21 .29 .62 | .17 .23 .55 | .13 .17 .46
+  wall   .60 .65 .95 | .36 .38 .76 | .22 .22 .57
+  roof   .36 .35 .74 | .22 .19 .54 | .14 .11 .42
+  wood   .34 .32 .66 | .18 .15 .46 | .08 .07 .28
+  sea    .30 .46 .84 | .13 .22 .60 | .07 .10 .40
+  weed   .18 .34 .56 | .10 .20 .44 | .05 .10 .30
+  smoke  .62 .68 .98 | .34 .38 .76 | .20 .22 .56
+  // sky: from the horizon up to the zenith
+  sky    .34 .46 .82 | .25 .36 .76 | .18 .27 .68 | .13 .20 .59 | .10 .14 .50 | .07 .10 .42 | .05 .07 .34
+  sun      1 .97 .84; haze .24 .33 .72; under .10 .40 .70
+}
+look dawn {
+  sand     1 .72 .52 | .74 .50 .60 | .40 .32 .64
+  rock     1 .60 .44 | .58 .34 .52 | .27 .19 .47
+  grass  .92 .70 .36 | .40 .42 .46 | .16 .22 .46
+  hills  .94 .54 .56 | .68 .40 .62 | .46 .30 .62
+  wall     1 .80 .60 | .76 .54 .66 | .42 .31 .63
+  roof     1 .48 .32 | .64 .28 .42 | .32 .15 .45
+  wood     1 .50 .30 | .54 .24 .38 | .24 .13 .40
+  sea      1 .72 .58 | .58 .50 .74 | .27 .32 .66
+  weed   .70 .54 .36 | .32 .32 .44 | .14 .17 .40
+  smoke    1 .88 .78 | .92 .66 .72 | .60 .46 .74
+  sky      1 .86 .50 | 1 .72 .44 | .99 .58 .48 | .88 .50 .60 | .64 .48 .74 | .42 .42 .78 | .27 .34 .72
+  sun      1 .95 .70; haze .98 .66 .58; under .98 .34 .34
+}
+look morning {
+  sand     1 .82 .56 | .86 .62 .60 | .45 .38 .72
+  rock     1 .72 .54 | .68 .46 .60 | .32 .25 .56
+  grass  .82 .80 .36 | .36 .52 .42 | .14 .28 .50
+  hills  .96 .74 .72 | .68 .62 .82 | .46 .46 .76
+  wall     1 .88 .70 | .86 .66 .72 | .46 .37 .70
+  roof     1 .50 .32 | .74 .30 .40 | .38 .17 .48
+  wood     1 .50 .30 | .60 .26 .36 | .26 .15 .42
+  sea    .98 .84 .70 | .40 .60 .86 | .17 .36 .74
+  weed   .66 .60 .34 | .30 .40 .42 | .13 .21 .42
+  smoke    1 .95 .88 | .94 .80 .84 | .60 .56 .86
+  sky      1 .92 .58 | 1 .84 .56 | 1 .74 .64 | .92 .70 .84 | .66 .66 .96 | .40 .58 .97 | .24 .46 .90
+  sun      1 .97 .76; haze .92 .76 .84; under 1 .56 .44
+}
+look noon {
+  sand     1 .89 .62 | .90 .72 .58 | .50 .45 .74
+  rock     1 .84 .66 | .74 .56 .62 | .36 .30 .58
+  grass  .66 .80 .32 | .30 .58 .38 | .12 .32 .50
+  hills  .58 .82 .82 | .40 .67 .82 | .30 .52 .79
+  wall     1 .94 .80 | .88 .74 .66 | .47 .41 .70
+  roof     1 .52 .30 | .76 .33 .36 | .40 .19 .47
+  wood   .96 .50 .30 | .64 .28 .34 | .27 .17 .43
+  sea    .36 .80 .84 | .15 .58 .78 | .07 .34 .64
+  weed   .58 .62 .32 | .28 .42 .36 | .13 .24 .42
+  smoke    1   1 .95 | .86 .90   1 | .58 .64 .96
+  sky    .98 .95 .82 | .84 .93 .90 | .64 .86 .94 | .46 .77 .95 | .30 .66 .94 | .18 .54 .91 | .10 .42 .85
+  sun      1 .97 .80; haze .66 .84 .97; under 1 .70 .46
+}
+look gold {
+  sand     1 .78 .40 | .88 .58 .42 | .46 .35 .62
+  rock     1 .70 .40 | .70 .42 .46 | .31 .22 .50
+  grass  .88 .76 .26 | .42 .50 .32 | .15 .26 .46
+  hills  1 .64 .54 | .80 .48 .61 | .54 .35 .66
+  wall     1 .84 .52 | .86 .60 .52 | .44 .33 .62
+  roof     1 .48 .20 | .74 .28 .30 | .36 .15 .42
+  wood     1 .48 .20 | .60 .24 .28 | .25 .13 .38
+  sea    .98 .80 .46 | .30 .56 .68 | .10 .30 .60
+  weed   .74 .60 .26 | .34 .36 .32 | .14 .20 .40
+  smoke    1 .94 .74 | .98 .76 .66 | .58 .52 .82
+  sky      1 .90 .48 | 1 .82 .42 | 1 .72 .44 | 1 .66 .56 | .80 .60 .80 | .46 .54 .90 | .24 .42 .84
+  sun      1 .95 .62; haze 1 .72 .56; under 1 .40 .22
+}
+look dusk {
+  sand   .86 .50 .50 | .54 .34 .58 | .29 .23 .55
+  rock   .84 .42 .46 | .42 .25 .50 | .19 .14 .41
+  grass  .60 .50 .46 | .26 .31 .48 | .11 .17 .42
+  hills  .84 .36 .42 | .56 .26 .50 | .34 .19 .49
+  wall   .96 .62 .58 | .58 .39 .62 | .30 .23 .54
+  roof   .86 .34 .36 | .44 .19 .42 | .22 .11 .40
+  wood   .80 .34 .34 | .36 .17 .38 | .16 .09 .33
+  sea    .96 .48 .44 | .40 .34 .66 | .16 .20 .54
+  weed   .46 .38 .42 | .22 .24 .44 | .10 .13 .36
+  smoke  .98 .72 .70 | .66 .48 .74 | .38 .30 .66
+  sky      1 .66 .30 | .99 .48 .32 | .88 .36 .44 | .64 .31 .56 | .42 .27 .60 | .27 .23 .57 | .17 .17 .48
+  sun      1 .72 .36; haze .80 .40 .52; under .96 .28 .38
+}
+
+// ---- the clock: everything goes by the hour, and after a day all is as it was ----
+let day = 24s
+let day_hours = 16.0                            // a day has 16 hours here, each 1.5 s long
+let now = t % day * day_hours / day             // the hour. 0: midnight, high water; 8: noon, low water
+
+// An angle that is 0 at the hour `from` and goes round so many times a day. Only whole times close the loop
+fn turn(from: float, times: float = 1) -> float = 360° * times * (now - from) / day_hours
+fn aside_of(way: vec3) -> vec3 = (-way.z, 0, way.x)             // to the left of whoever goes this level way
+
+// ---- the sea of the hour; the shot at the end sets both ----
+dial tide: float = 5.5                          // how high it stands, in metres
+dial damp: float = 5.5                          // up to here the sand is still wet: it dries behind the water
+
+// ---- the light of the hour: each look has its time, and between two of them they are mixed ----
+let hours = [0.0, 2, 4, 5.1, 6.6, 9.2, 11.6, 13, 14.6, 16]
+let looks = [night, night, dawn, morning, noon, noon, gold, dusk, night, night]
+fn look_now() -> Look {
+  for i in 1..hours.count {
+    if now < hours[i] { return mix(looks[i - 1], looks[i], smooth(hours[i - 1], hours[i], now)) }
+  }
+  return night
+}
+
+// Sky and haze have stops of their own. Blue mixed with orange is grey, so between night and dawn, noon and
+// evening, dusk and night they go through one more sky, in violet and rose
+struct Air { hour: float; sky: [colour; 7]; haze: colour }
+let first_light = Air(3, [rgb(1, .62, .54), rgb(.84, .44, .64), rgb(.58, .33, .72), rgb(.39, .26, .70),
+  rgb(.26, .21, .62), rgb(.17, .16, .52), rgb(.11, .12, .44)], rgb(.62, .42, .72))
+let afternoon = Air(10.5, [rgb(1, .93, .62), rgb(1, .88, .64), rgb(1, .82, .74), rgb(.84, .76, .94),
+  rgb(.60, .68, 1), rgb(.36, .56, .96), rgb(.18, .43, .90)], rgb(.84, .70, .96))
+let last_light = Air(13.8, [rgb(.92, .52, .54), rgb(.70, .37, .60), rgb(.50, .28, .62), rgb(.35, .22, .60),
+  rgb(.24, .18, .55), rgb(.16, .14, .48), rgb(.10, .11, .40)], rgb(.52, .33, .64))
+let airs = [
+  Air(0, night.sky, night.haze), Air(1.8, night.sky, night.haze), first_light,
+  Air(4, dawn.sky, dawn.haze), Air(5.1, morning.sky, morning.haze),
+  Air(6.6, noon.sky, noon.haze), Air(9.2, noon.sky, noon.haze), afternoon,
+  Air(11.6, gold.sky, gold.haze), Air(13, dusk.sky, dusk.haze), last_light,
+  Air(14.6, night.sky, night.haze), Air(16, night.sky, night.haze)]
+let air = {                                     // the sky and haze of this moment
+  for i in 1..airs.count {
+    let a = airs[i - 1]; let b = airs[i]; let k = smooth(a.hour, b.hour, now)
+    if now < b.hour { return Air(now, [mix(a.sky[j], b.sky[j], k) for j in 0..7], mix(a.haze, b.haze, k)) }
+  }
+  return airs[0]
+}
+
+// ---- what there is. The order is part of the picture: strokes, lines and smoke lie as they were added ----
+scenery { island(); jetty(); causeway(); stones() }             // never moves
+world { fleet(); carts(); birds(); water(); chimneys(); beams() }               // moves
+
+// ---- the camera: once a day round a flat ellipse, low and slow over the wet sand in the morning, high and
+// quicker in the evening. There it also steps back, so that the red boat stays whole in the picture
+let lap = turn(4.6) - .6 * sin(turn(4.6))       // how far round it is; at 0 it is lowest
+let swung = 21° * sin(lap)                      // to the side, as seen from the island
+let distance = 434 - 19 * cos(lap)
+
+shot "One tide" day {
+  // keys() glides through stops (hour, value). every: after a day it begins again, from the last to the first
+  tide = keys(now, [(0, 5.5), (1.9, 4.0), (3.1, 2.3), (5.4, -.4), (7.2, -2.3), (8.9, -2.3), (10.7, -.7),
+    (13.0, 2.2), (14.3, 4.2)], every: day_hours)
+  damp = keys(now, [(.9, 5.5), (3.4, 3.8), (5.0, 2.2), (7.6, -.6), (9.0, -1.7), (11.0, -.2), (13.3, 3.0),
+    (14.6, 4.9)], every: day_hours)
+  look = look_now(); sky = air.sky; haze = air.haze
+  camera = Camera(from: (distance * sin(swung), 21.5 - 15 * cos(lap), -distance * cos(swung)),
+    to: (-4 + 50 * sin(turn(2)), 62 - 4 * cos(lap), 0), angle: 41°)
+
+  // Sun and moon are one light. Below the horizon, at the hours 3 and 13.6, it goes to where the other rises.
+  // from: 0 is behind the island, 90 on the right, 180 behind the camera; up: above the horizon.
+  // from has no every, for a day later it is 360 more. So its first stop is one of the day before, and the
+  // last two are of the next day
+  let from = keys(now, [(-1.2, 4), (0, -12), (1.2, -21), (2.3, -31), (2.75, -34), (3.15, 34), (4.2, 36),
+    (5.2, 52), (6.4, 100), (7.7, 180), (9, 245), (10.4, 296), (11.6, 319), (12.8, 329), (13.4, 332),
+    (13.9, 378), (14.8, 364), (16, 348), (17.2, 339)]) * 1°
+  let up = keys(now, [(0, 19), (1.2, 13), (2.3, 1), (2.75, -5), (3.15, -4), (4.2, 5), (5.2, 14), (6.4, 32),
+    (7.7, 48), (9, 40), (10.4, 22), (11.6, 9), (12.8, 0), (13.4, -5), (13.9, -4), (14.8, 11)],
+    every: day_hours) * 1°
+  sun = (sin(from) * cos(up), sin(up), cos(from) * cos(up))
+  sun_size = keys(now, [(1, .034), (4, .05), (13, .055)], every: day_hours)
+  shadow_at = (0, 40, -60); shadow_size = 260
+
+  // The clouds swing to and fro, for the wind turns with the tide. Once round in 24 s would be a storm
+  clouds = true; cloud_drift = -12° * sin(turn(0))
+  cloud_light = mix(sky[1], smoke.lit, .7); cloud_dark = mix(sky[2], smoke.half, .6)
+  cloudy = keys(now, [(0, 0), (5.2, 0), (6.6, 1), (9.4, 1), (10.8, 0)], every: day_hours)
+  stars = keys(now, [(0, 1), (2.2, .8), (3.6, 0), (12.9, 0), (14.6, 1)], every: day_hours)
+  // the lamp of the tower: it swells each time one of the two beams passes over us
+  flare = Flare(p: light_at, core: rgb(1, .97, .82), warm: rgb(1, .86, .56),
+    size: keys(now, [(0, 1), (2.2, .8), (3.3, 0), (12.6, 0), (13.6, .9)], every: day_hours)
+      * (.07 + .12 * pow(.5 + .5 * cos(turn(0, 6)), 4)))
+}

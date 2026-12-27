@@ -1,0 +1,169 @@
+// The shelf: a long low cloud that the cold air of the storm lifts before it, and the ceiling behind it. A formula of the time.
+// x: metres of the world across the front. s: metres behind its foremost edge, into the storm. front_now is the score's.
+let shelf_from = 50.0; let shelf_to = 102.5
+let front_near = smooth(5000, 500, front_now)       // 0 far away, 1 before us
+// It is born on the horizon: from 0:50 on it rises from a line that is thinner than a pixel, in the colour of the sky behind it, and
+// gets its height and its own colours slowly
+let risen = pow(smooth(shelf_from, 69, t), 1.5); let shown = smooth(52, 68, t)
+let sky_there = keys(light_now, [(2, rgb(.82, .76, .69)), (3, rgb(.93, .67, .47)), (4, rgb(.68, .74, .49))])
+// Until about 1:14 it is a part of the cloud above: its layers lie level, it hangs high, its crest dissolves upwards, it has the cloud's tones
+let apart = smooth(71.5, 75, t); let bent = smooth(69, 75.5, t)
+let to_house = home - eye_now
+let arch_top = eye_now.x + (to_house.x / to_house.z - .05) * max(front_now, 0)        // it is nearest, and so highest, a little left of the house
+fn edge_z(x: float) -> float { let d = x - arch_top; return front_now + mix(.10, .82, bent) * (sqrt(1500 * 1500 + d * d) - 1500) }     // both ends lie far back
+let lifted = mix(400, 0, front_near)                // far off it hangs a little higher, so that one sees under it
+let roll = 420 * (t - 60)                           // metres that its skin has rolled: up at the nose, back over the top
+let run = 330 * (t - 60)                            // metres that the ceiling has run away from us, over the land
+
+// ---- four layers, one on the other, each a flat nose that is rolled over
+struct Layer { back, y, h, deep: float }             // how far its nose stands behind the edge; its middle; half its height; how far it is round
+let layers = [Layer(0, 520, 105, 190), Layer(150, 730, 130, 260), Layer(400, 985, 150, 330), Layer(760, 1270, 190, 460)]
+let shelf_columns = 220; let turns = 26
+let shelf_x = [eye_now.x + 150 * (exp(5.9 * abs(2.0 * i / shelf_columns - 1)) - 1) * (2 * i < shelf_columns ? -1 : 1) for i in 0..=shelf_columns]      // close together near us
+fn waves_of(x: float, n: int) -> vec2 =              // the nose goes out and in, up and down along the front, each layer in its own way
+  (330 * (noise(x / 1500 + 50, n * 7.3 + .02 * t, 11) - .5) + 130 * (noise(x / 420 + 50, n * 3.1 + .08 * t, 12) - .5),
+   150 * (noise(x / 1900 + 80, n * 1.7 + .02 * t, 13) - .5) + 40 * (noise(x / 380 + 80, n * 2.3 + .06 * t, 14) - .5) + lifted)
+struct SkinSpot { p, mark: vec3 }
+fn fold_at(x, way: float, n: int) -> float =         // -.5 to .5: folds that lie along the nose, a little aslant, and climb over it
+  noise(x / 640 + way / 700 + 60, (way - roll) / 210 + 900, 20 + n) - .5
+fn on_layer(n, i, j: int) -> SkinSpot {              // j from the back of its underside round the nose to far back on its top
+  let l = layers[n]; let x = shelf_x[i]; let w = waves_of(x, n); let thick = l.h * (.75 + .6 * noise(x / 1100 + 20, n * 5.0, 15))
+  let v = j / float(turns); let a = -90° + 180° * clamp(v / .68, 0, 1); let far = max(v - .68, 0) / .32
+  let way = (a + 90°) * .5 * (l.deep + thick) + far * 1500                  // metres along the outline
+  let out = 95 * fold_at(x, way, n) + 22 * (noise(x / 170 + 30, (way - roll) / 70 + 900, 30 + n) - .5)
+  let s = l.back + w.x + l.deep * (1 - cos(a)) + far * far * 1500 - out * cos(a)
+  var y = l.y + w.y + thick * sin(a) + out * sin(a) + far * (n == 3 ? 260 : 60)
+  if n == 0 && a < .3 {                              // the lowest edge is torn: tongues that are drawn up into it
+    let k = smooth(.3, -.5, a)
+    y -= k * (115 * domes(x / 210 + 60, (roll - way) / 260 + 60, 41, 2 * t) * noise(x / 330 + 60, .15 * t, 42) + 60 * (noise(x / 62 + 30, (way - roll) / 70 + 900, 43) - .5) - 40)
+  }
+  return SkinSpot((x, y * risen, edge_z(x) + s), (x, way, n))
+}
+thing layer(n: int) {
+  var ps: [vec3] = []; var marks: [vec3] = []
+  for j in 0..=turns { for i in 0..=shelf_columns { let q = on_layer(n, i, j); ps += [q.p]; marks += [q.mark] } }
+  mesh(shelf_columns, ps, Shelf(id: n), marks)
+}
+
+// ---- the ceiling behind it. It boils downwards: long folds and bags that run away over us, towards the storm
+let deep_rows = 120
+let ceiling_from = max(90, eye_now.z - 500 - front_now)                    // its rows begin at the edge, later behind our backs
+fn under_side(x, s: float) -> float {                // its height
+  let m = edge_z(x) + s - run + 90000; let w = 130 * (noise(x / 500 + 60, m / 1500, 51) - .5)
+  let fold = noise((x + w) / 190 + 60, m / 2600, 52); let bag = domes((x + w) / 330 + 60, m / 1150, 53, 1.6 * t); let small = noise_at(((x + w) / 80 + 60, m / 420, t * .7), 54)
+  return 450 + waves_of(x, 0).y + 330 * smooth(100, 2200, s) - smooth(40, 380, s) * (190 * (fold - .5) + 150 * bag * (.35 + fold) + 70 * (small - .5))
+}
+thing ceiling_now() {
+  if front_now > 5500 { return }
+  var ps: [vec3] = []; var marks: [vec3] = []
+  for j in 0..=deep_rows { let s = ceiling_from + 40 * (exp(j * .042) - 1)
+    for i in 0..=shelf_columns { let x = shelf_x[i]; let z = edge_z(x) + s; ps += [(x, under_side(x, s), z)]; marks += [(x, z - run, s)] }
+  }
+  if t < going { mesh(shelf_columns, ps, Under(id: 1), marks) } else { mesh(shelf_columns, ps, Going(id: 1), marks) }
+}
+let going = 94.95                                   // from here on, under a flash, it is a veil: it goes stroke by stroke
+thing beyond() {                                    // the last light, far behind: a strip under the cloud that gets narrower and goes out
+  if t > 82 { return }
+  let z0 = max(front_now, -900) + 3900; var ps: [vec3] = []
+  for y in [0, 40, 80, 130, 200, 290, 400, 560, 800, 1200] { for i in 0..=shelf_columns { let x = shelf_x[i]; ps += [(x, y * risen, edge_z(x) - front_now + z0)] } }
+  mesh(shelf_columns, ps, Beyond(id: 1))
+}
+
+// ---- rags: they form below the edge, rise quickly into it and are gone; others hang from the ceiling and pass over us
+struct Shred { p, size: vec3; k: float; hangs: bool }
+let shreds_now = [shred_at(i) for i in 0..48]
+fn shred_at(i: int) -> Shred {
+  let long = 1.4 + 1.2 * rnd(i, 1, 61); let all = t / long + rnd(i, 2, 61); let k = all % 1; let n = i * 90 + int(all); let hangs = i % 2 == 1
+  let none = Shred((0, 0, 0), (0, 0, 0), 0, hangs)
+  let grown = smooth(0, .3, k) * smooth(1, .75, k); let b = (.5 + .8 * rnd(n, 7, 61)) * (.4 + .6 * grown)
+  if hangs {
+    if front_now > 2500 || t > going { return none }
+    let z = eye_now.z - 150 + 1500 * rnd(n, 5, 61) + 520 * k * long; let x = eye_now.x + (rnd(n, 3, 61) * 2 - 1) * 1300; let s = z - edge_z(x)
+    if s < 160 { return none }
+    let c = b * smooth(160, 420, s); return Shred((x, under_side(x, s) - 45 * c, z), (45 * c, 95 * c, 190 * c), k, true)
+  }
+  if front_now < 100 { return none }
+  let x = eye_now.x + (rnd(n, 3, 61) * 2 - 1) * (500 + 1.0 * front_now)
+  return Shred((x, (mix(265, 500, k * k * .6 + .4 * k) + 60 * (rnd(n, 6, 61) - .5) + lifted) * risen, edge_z(x) + 40 + 190 * rnd(n, 5, 61) + 120 * k), (190 * b, 45 * b * risen, 80 * b), k, false)
+}
+thing torn() {
+  for g, i in shreds_now {
+    if g.size.x < 5 || len(g.p - eye_now) < 150 || !seen(g.p, 300) { continue }
+    var ps: [vec3] = []
+    for n in 0..13 * 25 {
+      let a = 180° * div(n, 25) / 12; let c = 360° * (n % 25 % 24) / 24; let d = (sin(a) * cos(c), cos(a), sin(a) * sin(c))
+      let o = .5 + 1.0 * noise_at(d * 1.7 + (9 + i * 3, 9, 9 + .8 * t), 62)
+      ps += [g.p + (d.x * g.size.x * o, d.y * g.size.y * o + (g.hangs ? 0 : .22 * risen * g.size.x * d.x * sin(i * 2.4)), d.z * g.size.z * o)]
+    }
+    mesh(24, ps, ShelfRag(id: i))
+  }
+}
+
+// ---- colours. The front: slate, and a last pale light on its upper edges that goes out as it comes. The belly: bottle green, nearly
+// black, few steps, close together. The poison: only the strip under it and the hem
+let slate = [mix(rgb(.76, .77, .76), rgb(.36, .41, .46), smooth(3000, 300, front_now)), mix(rgb(.49, .53, .60), rgb(.27, .32, .39), smooth(3000, 300, front_now)),
+  rgb(.29, .33, .42), rgb(.20, .23, .32), rgb(.135, .15, .24), rgb(.085, .095, .165)]
+let belly = [night_blue(rgb(.235, .29, .285), 2), night_blue(rgb(.17, .22, .225), 3), night_blue(rgb(.12, .162, .175), 4), night_blue(rgb(.082, .115, .135), 4), night_blue(rgb(.05, .072, .095), 5)]
+fn night_blue(c: colour, k: int) -> colour = mix(c, cloud_tones[k], .85 * smooth(95.5, 99, t))          // when it lets go
+let poison = [rgb(.80, .80, .52), rgb(.60, .66, .38), rgb(.36, .43, .32)]
+let high_tones = [mix(cloud_tones[3], cloud_tones[4], .6), mix(cloud_tones[3], cloud_tones[4], .9), mix(cloud_tones[4], cloud_tones[5], .4), cloud_tones[5], cloud_tones[5] * .88, cloud_tones[5] * .74]
+let last_light = norm((.35, .66, -.67))
+fn in_air(c: colour) -> colour {                     // far off it takes the colour of the air; in dust and rain soon
+  let k = 1 - exp(-.7 * spot.dist / air_far); return mix(sky_there, mix(c, air_tone, min(k, mix(.5, .93, thick_air))), shown)
+}
+fn against(c: colour) -> colour = c * (1 - .85 * behind_them) + rgb(.80, .76, .95) * (.85 * behind_them)      // the two flashes behind mill and tree
+fn step_of(l: float, k: [float; 5]) -> int = l > k[0] ? 0 : l > k[1] ? 1 : l > k[2] ? 2 : l > k[3] ? 3 : l > k[4] ? 4 : 5
+fn shelf_colour() -> colour {
+  let n = int(spot.local.z + .5); let climbing_fold = fold_at(spot.local.x, spot.local.y, n); let below = smooth(-.10, -.65, spot.n.y)
+  let gap_there = noise(spot.local.x / 240 + 60, .2 * t, 79) + .25 * spot.luck      // the torn edge: light comes through where it turns over
+  if n == 0 && abs(spot.local.y - 170) < mix(65, 24, front_near) && spot.n.y > -.62 && spot.n.y < -.40 && gap_there > .42 + .25 * front_near {
+    return in_air(mix(poison[gap_there > .62 ? 1 : 2] * .36, belly[1], smooth(900, 0, front_now)))      // dull: only what the strip far below can reach
+  }
+  if n == 0 && below > .5 + .4 * spot.luck {
+    let q = dot(spot.n, norm((0, -.45, -.90))) + .9 * (noise(spot.local.x / 130 + 60, (spot.local.y - roll) / 260 + 900, 76) - .5) + .16 * spot.luck
+    return in_air(belly[q > .95 ? 0 : q > .62 ? 1 : q > .30 ? 2 : 3])
+  }
+  if below > .5 { return in_air(mix(high_tones[5], slate[5], apart)) }
+  let l = dot(spot.n, last_light) + 1.0 * climbing_fold + .10 * spot.luck - .17 * (3 - n)
+  let k = step_of(l, [.98, .78, .50, .22, -.05]); return in_air(mix(high_tones[k], slate[k], apart))
+}
+material Shelf 28 { ink = scud; traits = [.noedge, .nocrease]; glow = true; nib = 11; length = 14; gap = 0
+  flow = Course(s: spot.local.x, t: spot.local.y - roll, seed: int(spot.local.z + .5)); paint = against(shelf_colour()); fade = crest_gone() }
+fn crest_gone() -> float {                          // no edge of its own at the top: strokes of it, then the dark of the cloud
+  if apart > .999 { return 0 }
+  let h = spot.p.y / max(risen, .001) - lifted + 420 * (noise(spot.local.x / 900 + 60, .1 * t, 63) - .5) + 150 * spot.luck
+  return (1 - apart) * smooth(560, 1080, h)
+}
+fn under_colour() -> colour {                        // what hangs down and looks to the front has a little light; long streaks run away with it
+  let s = spot.local.z; let open = exp(-max(s, 0) / 1500); let m = spot.local.y + 90000; let x = spot.local.x
+  let streak = .6 * (noise(x / 105 + 60, m / 2300, 72) - .5) + .4 * (noise(x / 34 + 60, m / 900, 77) - .5)
+  let l = .75 * dot(spot.n, norm((.25, -.35, -.90))) + .30 * open + 1.0 * streak + .12 * spot.luck
+  return against(in_air(mix(belly[l > .74 ? 0 : l > .50 ? 1 : l > .28 ? 2 : l > .06 ? 3 : 4], rgb(.75, .80, .85), .55 * flash_now)))
+}
+material Under 29 { ink = scud; traits = [.noedge, .nocrease]; glow = true; nib = 13; length = 22; gap = 0
+  flow = Course(s: spot.local.y, t: spot.local.x); paint = under_colour() }
+material Going 32 { ink = scud; traits = [.noedge, .nocrease]; glow = true; nib = 13; length = 22; gap = 0
+  flow = Course(s: spot.local.y, t: spot.local.x); paint = under_colour()
+  fade = smooth(-.1, .1, 1.3 * smooth(going + .3, shelf_to - .5, t) - .15 - noise(spot.local.x / 420 + 60, (spot.local.y + 90000) / 1300, 78) + .15 * spot.luck) }
+let strip = keys(front_now, [(-2600, 0), (-700, .30), (600, .55), (3500, 1)])
+fn beyond_colour() -> colour {
+  let h = spot.p.y / max(risen, .001) + 60 * (noise(spot.p.x / 300 + 80, 1, 73) - .5) + 60 * spot.luck; let shaft = noise(spot.p.x / 420 + 80, t * .1, 74)
+  let k = h < 210 * strip ? 0 : h < 420 * strip ? 1 : h < 620 * strip ? 2 : 3
+  let c = k + (shaft * apart + .3 * spot.luck > .64 ? 1 : 0); return in_air(c < 3 && strip > .02 ? poison[c] : belly[c < 4 ? 1 : 2])
+}
+material Beyond 30 { ink = scud; traits = [.noedge, .nocrease]; glow = true; nib = 12; length = 26; gap = 0
+  flow = Course(s: spot.p.x - 90 * t, t: spot.p.y); paint = beyond_colour() }
+fn shred_fade() -> float {
+  let g = shreds_now[spot.id]; let q = spot.p - g.p; let hole = noise_at((q.x / 70 + 50 + spot.id, q.y / 26 + 50, q.z / 70 + 50), 75)
+  let rim = abs(dot(spot.n, norm(spot.p - cam.o)))
+  return smooth(-.15, .15, 1.5 * (1 - shown) + .9 * smooth(.4, 0, g.k) + .9 * smooth(.65, 1, g.k) + .5 * smooth(.6, .1, rim) + .9 * (hole - .5) - .12 + .2 * spot.luck)
+}
+material ShelfRag 31 { ink = scud; traits = [.noedge, .nocrease]; glow = true; nib = 9; length = 9; gap = 0
+  flow = shred_way(); fade = shred_fade(); paint = against(in_air(belly[spot.n.y < .2 + .3 * spot.luck ? 2 : 3])) }
+fn shred_way() -> Course { let g = shreds_now[spot.id]; let q = spot.p - g.p; return g.hangs ? Course(s: q.z + .4 * q.y, t: q.x + .3 * q.y, seed: spot.id & 15) : Course(s: q.x, t: q.y + .25 * q.x + .3 * q.z, seed: spot.id & 15) }
+
+thing shelf() {
+  if t < shelf_from || t > shelf_to { return }
+  beyond(); if front_now > -3000 { for n in 0..4 { layer(n) } }
+  ceiling_now(); torn()
+}

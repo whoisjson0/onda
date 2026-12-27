@@ -1,0 +1,506 @@
+// read_top.onda: what stands at the top of a file: film, inks, looks, functions, shots ...
+use system
+
+var own_file = false                              // a file of Onda itself: it may leave out bodies and values
+var library_file = 0                              // in libraries: the file is one of it; 0: of none
+
+fn read_file(name, content: text, own: bool, library: int = 0) {
+  let first = tokens.count; let bad = first_bad_byte(content)
+  let is_marked = bad < 0 && content.count > 3 && content[0] == 0xEF && content[1] == 0xBB
+    && content[2] == 0xBF
+  add_file(name, is_marked ? content[3..content.count] : content, own, library)
+  files[files.count - 1].is_marked = is_marked
+  if bad >= 0 {
+    tell(files.count - 1, bad, bad + 1,
+      "here stands the byte {content[bad]}, which belongs to no letter: save the file as plain text, UTF-8")
+    return
+  }
+  scan_file(files.count - 1)
+  next = first; own_file = own; library_file = library
+  skip_line_ends()
+  while !is_shape(.file_end) {
+    let from = next
+    lost = false; nested = 0
+    let n = read_declaration()
+    end_statement(from)
+    if lost { tops += wrong_names(from); go_on_after(from); skip_indented(from) }
+    else if n > 0 { tops += [n] }
+    skip_line_ends()
+  }
+}
+fn skip_indented(from: int) {                     // what is indented belongs to the declaration that is lost
+  if next == from { next += 1 }
+  while !is_shape(.file_end) && !begins_line(next) {
+    next = max(next, is_opening(next) ? tokens[next].partner : 0) + 1
+  }
+}
+fn begins_line(token: int) -> bool {
+  let t = tokens[token]
+  return t.start < t.end && t.shape != .line_end
+    && (t.start == 0 || is_line_end(files[t.file].text[t.start - 1]))
+}
+// A declaration that could not be read: its names are known all the same, so that nobody misses them.
+fn wrong_names(from: int) -> [int] {
+  next = from
+  while is_word(.export) || is_word(.extern_) || is_word(.given) { next += 1 }
+  let sign = is_shape(.name) ? as_word(tokens[next].word) : .no_word
+  if !(sign in [.let_, .var_, .fn_, .thing_, .pass, .ink, .look, .material, .dial, .mood, .struct_, .enum_]) {
+    return [make(Node(.wrong, from, sign: sign))]
+  }
+  var all: [int] = []
+  while is_shape(.name, 1) {
+    next += 1
+    all += [make(Node(.wrong, next, word: tokens[next].word, sign: sign))]
+    if sign != .ink || !is_sign(.comma, 1) { break }
+    next += 1
+  }
+  return all.count > 0 ? all : [make(Node(.wrong, from, sign: sign))]
+}
+
+fn read_declaration() -> int {
+  if !is_shape(.name) { fail(next, "{seen()} cannot begin a line at the top of a file"); return 0 }
+  if seen() in ["import", "include", "using", "require", "from"] {
+    fail(next, "all .onda files of a folder see each other without a word: leave out {seen()}")
+  }
+  let w = as_word(tokens[next].word)
+  if w == .use { return read_use() }
+  if w == .film { let k = step(); return read_titled(.film, k, "the name of the film") }
+  if w == .shot { let k = step(); return read_titled(.shot, k, "the name of the shot") }
+  if w == .ink { return read_inks() }
+  if w == .look { return read_look() }
+  if w == .material { return read_material() }
+  if w == .dial { return read_dial() }
+  if w == .let_ || w == .var_ { return read_top_let() }
+  if w in [.fn_, .thing_, .pass] { return read_function() }
+  if w == .export && (library_file > 0 || own_file) { return read_exported() }
+  if w in [.extern_, .given, .export] { return read_border(w) }
+  if w == .mood { return read_mood() }
+  if w == .struct_ || w == .fields && own_file { return read_struct() }
+  if w == .enum_ { return read_enum() }
+  if w == .ground { return read_ground() }
+  if w in [.scenery, .world, .casters, .over] {
+    let k = step(); let b = read_body()
+    return make(Node(.draws, k, sign: w, b: b))
+  }
+  if w == .light { return read_light() }
+  fail(next, "{seen()} cannot begin a line at the top of a \
+    file{hint_and(perhaps_meant(seen()), "There stand: {what_begins()}")}")
+  return 0
+}
+fn what_begins() -> text {
+  var all = [spelled_as(.let_), spelled_as(.fn_), spelled_as(.thing_)]
+  for k in int(Word.film)..=int(Word.struct_) { all += [spelled[k].text] }
+  return join(all, " ")
+}
+fn perhaps_meant(name: text) -> text {
+  let w = name in ["const", "static"] ? Word.let_ : name in ["def", "func", "function", "int", "float"] ? .fn_
+    : name == "void" ? .thing_ : name in ["type", "typedef", "class"] ? .struct_ : name == "inks" ? .ink
+    : name == "scene" ? .shot : name == "palette" ? .look : .no_word
+  if name == "path" { return "{spelled_as(.ground)} \{ {spelled_as(.fn_)} {ground_head(.path_x)} ... }" }
+  return w == .no_word ? "" : spelled_as(w)
+}
+
+// ---- words of a film ----
+fn read_use() -> int {                            // use system  use storm  use storm(rags: storm_rags)
+  let k = step(); let name = read_name(); var others: [int] = []
+  if !lost && tokens[name].word == int(Word.system) { return make(Node(.use_system, k)) }
+  if !lost && is_sign(.open_round) {
+    next += 1
+    while !lost && !is_sign(.close_round) {
+      let its = read_name("a name of the library")
+      expect(.colon, ": {spelled_as(.use)} {name_at(name)}(its_name: your_name)")
+      others += [make(Node(.argument, its, word: tokens[its].word, b: lost ? 0 : read_new_name()))]
+      if !is_sign(.close_round) { expect_next(.close_round) }
+    }
+    expect(.close_round)
+  }
+  return make(Node(.use_library, name, k, word: tokens[name].word), others)
+}
+fn for_libraries() -> text = "{spelled_as(.export)} is for libraries, and here is the film itself: all its \
+  files see each other without a word"
+fn read_exported() -> int {                       // of a library: export thing ..., export ink ...
+  if own_file { files[files.count - 1].exports = true }
+  next += 1
+  let w = as_word(tokens[next].word)
+  let all = [Word.thing_, .fn_, .material, .ink, .dial, .mood, .let_, .struct_, .enum_]
+  if !is_shape(.name) || !(w in all) {
+    fail(next, "{spelled_as(.export)} stands before {join([spelled_as(x) for x in all], ", ")}")
+    return 0
+  }
+  let n = read_declaration()
+  if n > 0 { nodes[n].mark = .export }
+  if nodes[n].kind == .ink { for i in kids_of(n) { nodes[i].mark = .export } }
+  return n
+}
+fn read_title(what: text) -> int {                // the token
+  if !is_shape(.letters) || is_shape(.hole, 1) { fail(next, "{what} should stand here, in quotes"); return 0 }
+  return step()
+}
+fn read_titled(kind: Kind, from: int, what: text) -> int {             // film "Title" { }  shot "Name" 8s { }
+  let title = read_title(what); var length = 0
+  if kind == .shot {
+    if is_sign(.open_curly) {
+      fail(next,
+        "a shot needs its length: {spelled_as(.shot)} \"{name_at(title)}\" 4{spelled_as(.seconds)} \{ ... }")
+    }
+    length = read_head()
+  }
+  let b = read_body()
+  return make(Node(kind, title, from, word: tokens[title].word, a: length, b: b))
+}
+fn read_inks() -> int {
+  let k = step(); var all: [int] = []
+  while !lost {
+    let name = read_name(); let colours = is_sign(.becomes) ? read_ink_colours(name) : []
+    all += [make(Node(.ink_name, name, word: tokens[name].word), colours)]
+    if !is_sign(.comma) { break }
+    next += 1
+  }
+  return make(Node(.ink, k), all)
+}
+fn read_ink_colours(name: int) -> [int] {         // = lit | half | shade: values, worked out for each look
+  next += 1
+  var e = read_value(); var all: [int] = []
+  while !lost && nodes[e].kind == .two && nodes[e].sign == .bits_or && !nodes[e].round {
+    all = [nodes[e].b] + all; e = nodes[e].a
+  }
+  all = [e] + all
+  if is_shape(.number) || is_sign(.bits_or) {
+    fail(next, "behind {spelled_as(.becomes)} a colour is a value: {spelled_as(.rgb)}(.68, .8, .32) \
+      or #ADCC52")
+  }
+  if !lost && all.count != 3 { fail_over(name, next - 1, colours_wanted(name_at(name), 3, all.count)) }
+  return all
+}
+fn colours_wanted(name: text, want, count: int) -> text {
+  let which = want == 3 ? " ({spelled_as(.lit)} | {spelled_as(.half)} | {spelled_as(.shade)})"
+    : want == 7 ? " (horizon to zenith)" : ""
+  return "{name} needs {want} colour{(want > 1 ? "s" : "")}{which}, here are {count}"
+}
+fn read_dial() -> int {
+  let k = step(); let name = read_name()
+  var type = 0; var value = 0
+  if !lost && is_sign(.colon) { next += 1; type = read_type() }
+  if !lost && is_sign(.becomes) { next += 1; value = read_value_or_body() }
+  else if !own_file {
+    fail(name,
+      "a dial needs a value, for the shots that do not set it: {spelled_as(.dial)} {name_at(name)}: \
+        ... = ...")
+  }
+  if type == 0 {
+    fail(name, "a dial needs its type: {spelled_as(.dial)} {name_at(name)}: {spelled_as(.float)} = ...")
+  }
+  return make(Node(.dial, name, k, word: tokens[name].word, a: type, b: value))
+}
+fn read_top_let() -> int {
+  let n = read_let()
+  if lost || n == 0 { return 0 }
+  if nodes[n].word == int(Word.thrown) { tell_thrown(n, "At the top of a file"); return 0 }
+  nodes[n].kind = nodes[n].kind == .let_ ? .top_let : .top_var
+  if nodes[n].c > 0 {
+    fail(nodes[nodes[n].c].token, "{spelled_as(.else_)} has no place at the top of a file")
+  }
+  return n
+}
+fn tell_thrown(n: int, where: text) {
+  tell_node(n, "{name_of(nodes[n].word)} stands only in functions and in what draws. \
+    {where} give the value a name: {spelled_as(.let_)} x = ...")
+}
+fn read_mood() -> int {
+  let k = step(); let name = read_name()
+  let values = is_sign(.open_round) ? read_params() : []
+  let b = read_body()
+  return make(Node(.mood, name, k, word: tokens[name].word, b: b), values)
+}
+fn read_light() -> int {
+  let k = step()
+  expect(.open_round)
+  let name = read_new_name()
+  if is_sign(.colon) {
+    let c = words[nodes[name].word]
+    fail(next, "{spelled_as(.light)} takes a colour and gives one, so no types stand here: \
+      {spelled_as(.light)}({c}) \{ ... {spelled_as(.return_)} {c} }")
+  }
+  expect(.close_round)
+  let b = read_body()
+  return make(Node(.light, k, b: b), [name])
+}
+fn read_material() -> int {                       // material Rock 2 \{ }  material Rock \{ }
+  let k = step(); let name = read_name(); let digits = words[tokens[next].word]
+  let has_number = !is_sign(.open_round) && !is_sign(.open_curly)
+  if has_number && (!is_shape(.number) || tokens[next].unit != .no_word || is_fraction(digits)
+                    || is_hex_number(digits)) {
+    fail(next, "here stands the number of the material, a whole one from 1 to 254, or none: \
+      {spelled_as(.material)} {name_at(name)} \{ ... }")
+  }
+  let number = lost || !has_number ? -1 : int(min(whole_from(digits), 1000000))
+  if !lost && has_number { next += 1 }
+  let values = is_sign(.open_round) ? read_params() : []
+  let b = read_body()
+  return make(Node(.material, name, k, word: tokens[name].word, number: number, b: b), values)
+}
+fn is_hex_number(digits: text) -> bool = digits.count > 1 && digits[1] == 120      // 0x...
+fn whole_from(digits: text) -> long {             // "255" and "0xFF"; -1 if it has more than 63 bits
+  let most: long = 9223372036854775807
+  let is_hex = is_hex_number(digits); let base = is_hex ? 16 : 10
+  var n: long = 0
+  for i in (is_hex ? 2 : 0)..digits.count {
+    let d = digit_value(digits[i])
+    if n > div(most - d, base) { return -1 }
+    n = n * base + d
+  }
+  return n
+}
+
+// ---- looks ----
+fn read_look() -> int {
+  let k = step(); let name = read_name(); let rows = read_block(read_row)
+  return make(Node(.look, name, k, word: tokens[name].word), rows)
+}
+fn read_row() -> [int] {                          // grass .5 .7 .3 | .3 .5 .3 | #203366
+  let k = read_name("an ink"); let name = name_at(k)
+  if !lost && tokens[k].word == int(Word.rest) && is_shape(.name) { return read_rest() }        // else an ink
+  if is_sign(.becomes) || is_sign(.colon) {
+    fail(next, "a colour in a look stands right behind its name: {name} .68 .80 .32")
+  }
+  let first = row_colours.count
+  if !lost { read_row_colour(name) }
+  while !lost && is_sign(.bits_or) { next += 1; read_row_colour(name) }
+  let count = row_colours.count - first; let want = colours_of(as_word(tokens[k].word))
+  if count != want { fail_over(k, next - 1, colours_wanted(name, want, count)) }
+  let row = make(Node(.row, k, word: tokens[k].word))
+  nodes[row].first = first; nodes[row].count = count
+  return [row]
+}
+fn colours_of(row: Word) -> int = row == .sky ? 7 : row in [.sun, .haze, .under] ? 1 : 3
+fn read_rest() -> [int] {                         // rest from night, dusk
+  var all: [int] = []
+  if is_word(.from) { next += 1 }
+  while !lost {
+    let name = read_name("a look")
+    all += [make(Node(.rest, name, word: tokens[name].word))]
+    if !is_sign(.comma) { break }
+    next += 1
+  }
+  return all
+}
+fn read_row_colour(name: text) {
+  let from = next
+  if is_shape(.hex) {
+    let c = hex_value(words[tokens[step()].word])
+    row_colours += [rgb((c >> 16) / 255.0, (c >> 8 & 255) / 255.0, (c & 255) / 255.0)]; row_tokens += [from]
+    if is_shape(.number) { fail(next, "a colour is three numbers or one #ADCC52, and here follows {seen()}") }
+    return
+  }
+  var parts: [float] = []; let is_tint = name == spelled_as(.lit)      // that may brighten, too
+  while !lost && is_shape(.number) {
+    let digits = name_at(next); let x = number_from(digits)
+    if tokens[next].unit != .no_word || is_hex_number(digits) {
+      fail(next, "colours in a look are plain numbers from 0 to 1, or #ADCC52")
+    } else if x > (is_tint ? 2 : 1) {
+      fail(next, is_tint ? "{name} is a tint, from 0 to 2, and here it has {digits}"
+        : "colours go from 0 to 1, and {name} has {digits}")
+    }
+    parts += [x]
+    next += 1
+  }
+  if is_sign(.comma) || is_sign(.open_round) {
+    fail(next,
+      "in a look the numbers of a colour stand side by side: {name} .68 .80 .32 | .30 .62 .38 | .12 .32 .50")
+  }
+  if parts.count != 3 {
+    fail_over(from, max(from, next - 1),
+      "a colour is three numbers (red green blue, 0 to 1), and one of {name} has {parts.count}")
+  } else { row_colours += [rgb(parts[0], parts[1], parts[2])]; row_tokens += [from] }
+}
+
+// ---- the ground: its functions are kids, its settings a body ----
+fn read_ground() -> int {
+  let k = step(); var functions: [int] = []; var settings: [int] = []
+  for n in read_block(read_ground_line) {
+    if nodes[n].kind in [.function, .wrong] && nodes[n].word > 0 { functions += [n] } else { settings += [n] }
+  }
+  let b = make(Node(.body, k), settings)
+  return make(Node(.ground, k, b: b), functions)
+}
+fn read_ground_line() -> [int] {
+  let from = next
+  if !is_word(.fn_) { return [read_statement()] }
+  let f = read_function()
+  if !lost { return [f] }
+  let names = wrong_names(from)
+  lost = true
+  return names
+}
+
+// ---- functions, things and passes ----
+fn read_function(mark: Word = .no_word) -> int {
+  let k = step(); let sign = as_word(tokens[k].word)
+  let name = read_name(); let of = name_at(name)
+  let counts = sign == .pass ? read_counts(of) : []
+  if !is_sign(.open_round) { fail(next, "( should stand here, not {seen()}: the values of {of}, or ()") }
+  let values = lost ? [] : read_params(of, sign == .pass)
+  var gives = 0; var where = 0
+  if is_sign(.evenly) { next += 1; gives = read_type() }
+  if is_word(.on) || is_word(.leans) && own_file { where = read_where() }
+  let b = is_sign(.becomes) ? read_short_body() : is_sign(.open_curly) ? read_body() : 0
+  if b == 0 && !own_file && !(mark in [.extern_, .given]) {
+    fail_without_block("{of} has no body: \{ ... } or {spelled_as(.becomes)} value")
+  }
+  return make(Node(.function, name, k, word: tokens[name].word, sign: sign, mark: mark, number: counts.count,
+    a: gives, b: b,
+    c: where), counts + values)
+}
+fn read_counts(of: text) -> [int] {               // [x, y] of a pass: each is a whole number
+  var all: [int] = []
+  if !is_sign(.open_square) {
+    fail(next,
+      "a pass has its counts in square brackets, then the values: {spelled_as(.pass)} {of}[x, y]() ...")
+  }
+  while !lost && !is_sign(.close_square) {
+    next += 1
+    let name = read_name()
+    let type = make(Node(.type_name, name, word: int(Word.int)))
+    all += [make(Node(.param, name, word: tokens[name].word, a: type))]
+    if !is_sign(.comma) { break }
+  }
+  expect(.close_square)
+  return all
+}
+fn read_where() -> int {                          // on chip, on cores; leans cam: what the engine does in C
+  let k = step(); let what = read_name()
+  let where = tokens[what].word
+  if lost || tokens[k].word == int(Word.leans) { return make(Node(.leans_on, what, k, word: where)) }
+  if !(as_word(where) in [.chip, .cores]) {
+    fail(what, "a pass runs {spelled_as(.on)} {spelled_as(.chip)} or {spelled_as(.on)} {spelled_as(.cores)}")
+  }
+  return make(Node(.runs_on, what, k, sign: as_word(where)))
+}
+fn read_short_body() -> int {                     // = value  is  { return value }
+  let k = step(); let e = read_value()
+  let back = make(Node(.return_, k, nodes[e].from, b: e))
+  return make(Node(.body, k), [back])
+}
+
+// ---- what stands in a head ----
+fn read_params(of: text = "", parts: bool = false) -> [int] {          // (a, b: T = value, var c: T)
+  var all: [int] = []
+  next += 1
+  while !lost && !is_sign(.close_round) {
+    all += read_param(of, parts)
+    if !is_sign(.close_round) { expect_next(.close_round) }
+  }
+  expect(.close_round)
+  return all
+}
+fn read_field() -> [int] {                        // of a struct. A comma may stand instead of a line's end
+  if is_word(.fn_) {
+    fail(next, "a struct has only fields. \
+      A function stands at the top of the file and takes the struct: {spelled_as(.fn_)} f(a: A)")
+  }
+  var all = read_param("", false)
+  while !lost && is_sign(.comma) {
+    next += 1
+    if is_shape(.line_end) || is_sign(.close_curly) { break }
+    all += read_param("", false)
+  }
+  return all
+}
+fn read_param(of: text, parts: bool) -> [int] {   // one or several names of one type
+  let from = next; let changes = is_word(.var_)
+  if changes { next += 1 }
+  var names = [read_name()]
+  if is_shape(.name) { fail(from, "the name comes first, then its type: {seen()}: {name_at(names[0])}") }
+  while !lost && is_sign(.comma) { next += 1; names += [read_name()] }
+  let last = name_at(names[names.count - 1])
+  if !is_sign(.colon) { fail(next, "the type is missing: {last}: {spelled_as(.float)}") }
+  if !lost { next += 1 }
+  if is_word(.var_) {
+    fail(next, "write {spelled_as(.var_)} before the name: {spelled_as(.var_)} {last}: ...")
+  }
+  if is_shape(.name) && is_word(.by, 1) { return [read_part(names, changes, of, parts)] }
+  let type = read_type(); var value = 0; var mark = changes ? Word.var_ : .no_word
+  if !lost && is_sign(.becomes) { next += 1; value = read_value() }
+  if own_file && is_word(.stroke) { next += 1; mark = .stroke }
+  return [make(Node(.param, k, k == names[0] ? from : k, word: tokens[k].word, mark: mark, a: type,
+    b: value)) for k in names]
+}
+fn read_part(names: [int], changes: bool, of: text, parts: bool) -> int {  // var band: near by 64
+  let list = read_new_name(); let name = names[0]
+  next += 1
+  let size = read_value()
+  if !changes || names.count > 1 {
+    fail(name,
+      "a part that belongs to one point is changed there: {spelled_as(.var_)} {name_at(name)}: \
+        {words[nodes[list].word]} {spelled_as(.by)} ...")
+  }
+  if !parts {
+    fail(name, "only a pass gives every point a part of its own: \
+      {spelled_as(.pass)} {of}[...](...) {spelled_as(.on)} {spelled_as(.cores)}")
+  }
+  nodes[list].kind = .name
+  return make(Node(.part, name, word: tokens[name].word, mark: .var_, a: list, b: size))
+}
+
+// ---- structs and enums ----
+fn read_struct(mark: Word = .no_word) -> int {
+  let k = step(); let name = read_name()
+  let kind = tokens[k].word == int(Word.fields) ? Kind.fields : .struct_
+  in_struct_of_c = mark == .extern_
+  let fields = read_block(read_field)
+  in_struct_of_c = false
+  for f in fields { if f == 0 { lost = true } }
+  return make(Node(kind, name, k, word: tokens[name].word, mark: mark), fields)
+}
+fn read_enum() -> int {
+  let k = step(); let name = read_name(); let names = read_block(read_enum_names)
+  for f in names { if f == 0 { lost = true } }
+  return make(Node(.enum_, name, k, word: tokens[name].word), names)
+}
+fn read_enum_names() -> [int] {
+  var all: [int] = []
+  while !lost {
+    let name = read_name()
+    all += [make(Node(.enum_name, name, word: tokens[name].word))]
+    if is_sign(.becomes) { fail(next, "the names of an enum have no numbers") }
+    if is_shape(.name) { fail(next, missing_comma()) }
+    if !is_sign(.comma) { break }
+    next += 1
+    if is_shape(.line_end) || is_sign(.close_curly) { break }
+  }
+  return all
+}
+
+// ---- the border of system files ----
+fn read_border(w: Word) -> int {                  // extern, given, export
+  let k = step()
+  if is_word(.struct_) && w != .given { return read_struct(w) }
+  if w == .export {
+    if is_word(.fn_) { return read_function(w) }
+    let is_program = [n for n in tops if nodes[n].kind == .use_system].count > 0
+    fail(k, is_program ? "{spelled_as(w)} stands before {spelled_as(.fn_)} or {spelled_as(.struct_)}"
+      : for_libraries())
+  }
+  if is_word(.fn_) || is_word(.thing_) && w == .given { return read_function(w) }
+  if (is_word(.var_) || is_word(.let_)) && w == .extern_ {
+    let stays = is_word(.let_)
+    next += 1
+    return read_outside_var(k, w, stays)
+  }
+  if is_shape(.name) && is_sign(.colon, 1) && w == .given { return read_outside_var(k, w) }
+  if w == .extern_ {
+    fail(k, "{spelled_as(w)} stands before {spelled_as(.fn_)}, {spelled_as(.let_)}, \
+      {spelled_as(.var_)} or {spelled_as(.struct_)}")
+  }
+  fail(k, "{spelled_as(w)} stands before {spelled_as(.fn_)}: \
+    {spelled_as(w)} {spelled_as(.fn_)} {ground_head(.height)}")
+  return 0
+}
+// A variable that lives in C, or what the film gives. stays: nobody changes it while Onda is at work
+fn read_outside_var(k: int, mark: Word, stays: bool = false) -> int {
+  let name = read_name()
+  expect(.colon)
+  let type = read_type()
+  let sign: Word = stays ? .let_ : .no_word
+  return make(Node(.top_var, name, k, word: tokens[name].word, mark: mark, sign: sign, a: type))
+}

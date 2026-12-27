@@ -1,0 +1,67 @@
+// Loops with a step, glides over a part of the shot and the lets of a material, all in a paint. Each stripe
+// of the board is one question: green, it is right; red, it is not. Asked in the middle of the shot.
+film "Steps in a paint" { }
+ink grass
+look day {
+  grass .5 .7 .3 | .3 .5 .3 | .1 .2 .4
+  sky .4 .6 .9 | .4 .6 .9 | .4 .6 .9 | .4 .6 .9 | .4 .6 .9 | .4 .6 .9 | .4 .6 .9
+  sun 1 1 1; haze .4 .6 .9; under 0 .4 0
+}
+dial zero: float = max(0, t - 1000)               // 0, which no compiler can know
+dial half: float = .5 + max(0, t - 1000)          // the middle of the shot is .5 s
+let stripes = 14
+fn places(from, to, step: int) -> int {           // 10 * what came before + i
+  var all = 0
+  for i in from..to by step { all = all * 10 + i }
+  return all
+}
+fn places_and(from, to, step: int) -> int {
+  var all = 0
+  for i in from..=to by step { all = all * 10 + i }
+  return all
+}
+fn how_many(from, to, step: float) -> int {
+  var all = 0
+  for z in from..to by step { all += 1 }
+  return all
+}
+fn last_of(from, to, step: float) -> float {
+  var all = 0.0
+  for z in from..=to by step { all = z }
+  return all
+}
+fn is_right(k, none: int) -> bool {               // none is 0
+  if k == 0 { return places(none, 7 + none, 3) == 36 }
+  if k == 1 { return places(7 + none, none, -3) == 741 && places(6 + none, none, -3) == 63 }
+  if k == 2 { return places_and(6 + none, none, -3) == 630 && places_and(1, 1, 5) == 1 }
+  if k == 3 { return places(none, 7, 3 + none) == 36 && places(7, none, -3 + none) == 741 }
+  if k == 4 { return places(1, none, 3 + none) == 0 && places(none, 1, -3 + none) == 0 }
+  if k == 5 { return how_many(0, 1 + zero, .1) == 10 && how_many(1, zero, -.1) == 10 }
+  if k == 6 { return how_many(zero, 120, 1 / 24.0) == 2880 && how_many(zero, .15, .01) == 15 }
+  if k == 7 { return last_of(zero, 1, .25) == 1 && last_of(1, -1 + zero, -.5) == -1 }
+  if k == 8 {
+    let xs = [1, 2, 3, 4, 5]; var s = 0
+    for i in xs.count - 1..=0 by -1 { s = s * 10 + xs[i] }
+    return s == 54321
+  }
+  if k == 9 { var s = 0; for i in 2147483640..2147483647 - none by 5 { s = i }; return s == 2147483645 }
+  if k == 10 { let xs = [i for i in 0..9 by 3]; return xs[2] == 6 && sum([z for z in 0..=1 by .25]) == 2.5 }
+  if k == 11 { return near(0 -> 1 from 50% to 100%, 0) && near(2 -> 4 from 0% to 100%, 2 + 2 * shot.u) }
+  if k == 12 {
+    return near(0 ~> 1 from .2s to half + .3, smooth(.2, half + .3, t)) && near(1 -> 3 from .1s to .2s, 3)
+  }
+  return near(0 -> 1 from 25% to .75s, .5) && near(5 ~> 7 from half to half, 7) &&
+    near(5 -> 7 from half + .1 to half, 5)
+}
+fn near(a, b: float) -> bool = abs(a - b) < 1e-5
+material Board 3 {
+  let k = int(spot.p.y) % stripes; let colours = [rgb(1, 0, 0), rgb(0, 1, 0)]
+  let good = is_right(k, int(zero))
+  ink = grass; gap = -1; outline = 1
+  glow = good && k < 0
+  paint = colours[good ? 1 : 0]
+}
+scenery { box((0, stripes / 2.0, 0), (20, stripes / 2.0, .5), Board()) }
+shot "The questions" 1s {
+  camera = Camera(from: (0, stripes / 2.0, -20), to: (0, stripes / 2.0, 0)); sun = (0, .3, -1)
+}
