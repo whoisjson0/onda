@@ -19,6 +19,7 @@ What stays C in the engine stays so on purpose (ENGINE.md section 7). Of the com
 
 | Path | What |
 | --- | --- |
+| `install.sh` | gets what Onda needs, fetches or builds it, puts `onda` on the PATH: for cloud agents and by hand |
 | `engine/` | the engine, holds `main()`; partly in Onda (`*.onda`; `outside.onda` and `glue.c` join them to the C); `chip.*` draw on the graphics chip, `gpu*` are Metal |
 | `cli/`, `bin/onda` | the command; `make` builds it. `bridge.c`, `metal.c`, `ctext.c`, `whole.c`: C into Metal; `play.c`, `window.m`: `onda play`, and what `onda live` asks |
 | `cli/*.onda`, `cli/glue.c` | workspace, render, stills, `--fit`, `gif`, `sheet`: the command's part in Onda, and its border to C (ENGINE.md section 7, "The command's files in Onda") |
@@ -39,7 +40,7 @@ What stays C in the engine stays so on purpose (ENGINE.md section 7). Of the com
 | `workspaces/the-squirrel-and-his-wonderous-forest/` | in C: a story in 11 shots (1:18, silent) |
 | `workspaces/front-page/` | the pictures of `README.md`; `./pictures.sh` there draws them again |
 | `reference/sierra-night-train/` | the train film as one `film.c`; the oracle |
-| `tests/` | `compare.sh` (frames), `engine.sh` (small films in `films/`), `bridge.sh`, `look.sh`, `cli.sh`, `build.sh` (what is built again), `video.sh`, `language.sh`, `picture.sh`, `what.sh`, `layers.sh`, `library.sh`, `play.sh`; `speed.sh` measures two engines |
+| `tests/` | `compare.sh` (frames), `engine.sh` (small films in `films/`), `bridge.sh`, `look.sh`, `cli.sh`, `build.sh` (what is built again), `video.sh`, `language.sh`, `picture.sh`, `what.sh`, `layers.sh`, `library.sh`, `play.sh`, `install.sh`; `speed.sh` measures two engines |
 
 State: the engine draws the train film byte for byte like the reference (strict build).
 The graphics chip draws all of it, looking the same, far quicker (`engine = metal`). On a
@@ -79,7 +80,7 @@ Never tried: a whole film at 1080p with the C engine, the chip on another Mac th
     make strict-onda              # build/strict/film-onda, the same from the film in Onda
     make test                     # make and make strict, then tests/all.sh: all of tests/ below, side by side
     tests/all.sh NAME...          # only these: compare engine engine-chip bridge look cli build video
-                                  #   language library picture what layers play
+                                  #   language library picture what layers install play
     tests/all.sh --real           # all of them and tests/cli.sh --real
     tests/compare.sh              # C against the reference: 158 frames of all shots and passes
     tests/compare.sh build/strict/film-onda    # the train film in Onda against the reference
@@ -108,6 +109,7 @@ Never tried: a whole film at 1080p with the C engine, the chip on another Mac th
     tests/library.sh together     # all of them in one film
     tests/library.sh --in DIR     # those in another folder
     tests/picture.sh              # onda add PICTURE: from the file to the points of a still, C and chip
+    tests/install.sh              # install.sh, with stand-ins for apt-get and the network
     make language                 # after a change in language/: a new seed, if it passes the tests
 
 About, on a Mac with other work: `compare.sh` half a minute, `engine.sh` 31 s, `engine.sh --chip` 37 s,
@@ -258,7 +260,8 @@ Memory errors and undefined behaviour (no script exists; build outside the repo)
 
 ## Starting a new film
 
-1. `make` in the folder of Onda. Needs ffmpeg and a C compiler (Mac: Apple's command line tools; Linux: gcc or clang).
+1. `./install.sh` in the folder of Onda does all of this step. By hand: `make` there. Needs ffmpeg and a C compiler
+   (Mac: Apple's command line tools; Linux: gcc or clang).
    To have `onda` on the PATH, link it from there into a folder that is on it, such as
    `ln -s "$PWD/bin/onda" /opt/homebrew/bin/onda`; else call `bin/onda` by its full path.
 2. Go where the film shall be, then `onda new workspace -n "the squirrel and his wonderous forest"`, and `cd` into
