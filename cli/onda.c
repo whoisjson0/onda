@@ -164,18 +164,22 @@ static void new_command(Rest a) {
 }
 
 static void add_command(Rest a) {
-  const char *given = "";
-  int is_replaced = 0;
+  const char *given = "", *name = "";
+  int is_replaced = 0, is_cut = 0;
   while (a.at < a.n) {
     const char *o = a.v[a.at++];
     if (!strcmp(o, "--replace"))
       is_replaced = 1;
+    else if (!strcmp(o, "--cut"))
+      is_cut = 1;
+    else if (!strcmp(o, "--name"))
+      name = value_of(&a, o);
     else if (*o == '-')
       fail(WRONG_USE, "onda add has no option %s. See: onda help add", o);
     else
       given = *given ? text("%s\n%s", given, o) : o;
   }
-  add(given, is_replaced);
+  add(given, is_replaced, is_cut, name);
 }
 
 static void live_command(Rest a) {

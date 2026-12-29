@@ -130,7 +130,7 @@ char *ROOT, *WORKSPACE;
 int FILM_RATE;
 static char *came_from;
 static Settings settings;
-static const char *asked_words;
+static const char *asked_words, *asked_picture_name;
 
 const char *const quality_name[] = {"draft", "normal", "high", 0};
 const char *const engine_name[] = {"c", "metal", 0};
@@ -149,6 +149,7 @@ int parse_name(const char *const *names, const char *s) {
 }
 
 Str asked_text(void) { return as_text(asked_words); }
+Str asked_name(void) { return as_text(asked_picture_name); }
 void give_shared(Str root, Str workspace, Str from) {
   ROOT = as_c(root);
   WORKSPACE = workspace.n ? as_c(workspace) : 0;
@@ -190,9 +191,10 @@ void new_library(const char *name) {
   asked_words = name;
   make_library();
 }
-void add(const char *libraries, int is_replaced) {
+void add(const char *libraries, int is_replaced, int is_cut, const char *name) {
   asked_words = libraries;
-  add_library(is_replaced);
+  asked_picture_name = name;
+  add_library(is_replaced, is_cut);
 }
 void new_workspace(const char *title, int language) {
   asked_words = title;

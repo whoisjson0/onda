@@ -1,0 +1,52 @@
+// @NAME@: the picture @FILE@, made into code by onda add. Its outline and its colours are in points.onda; the file
+// itself is not needed any more. To change the picture, change the file and add it again.
+
+// The picture, cut out of a board. foot: the middle of its lower edge; size: its height in metres; face: where its
+@STILL@// front looks
+@STILL@export thing @NAME@(foot: vec3, size: float = 2, face: vec3 = (0, 0, -1)) {
+@MOVES@// front looks; time: seconds since its first picture, 2 * t for twice as fast, 0 for one that stands still
+@MOVES@export thing @NAME@(foot: vec3, size: float = 2, face: vec3 = (0, 0, -1), time: float = t) {
+  let front = norm(face); let up = abs(front.y) > .999 ? (0, 0, 1) : norm((0, 1, 0) - front * front.y)
+  let k = size / high; let thick = size / 50
+  // farther out than it reaches, for its shadow
+  if !seen(foot + up * (size / 2), 1.5 * hypot(wide, high) * k) { return }
+@STILL@  let n = 0
+@MOVES@  let n = picture_at(time)
+  // spot.local.y says how large it is: a paint has to know that, and two of them may differ
+  let deep = 64 * size
+  for one in shapes[n] {
+    plate(foot - front * (deep + thick / 2), [p * k for p in one.rim], deep, deep + thick, Front(id: 16 * n),
+      Side(id: 16 * n), holes: [[p * k for p in hole] for hole in one.holes], axis: front)
+  }
+}
+@MOVES@fn picture_at(time: float) -> int {
+@MOVES@  let now = time % long; var n = 0
+@MOVES@  for from, i in begins { if from <= now { n = i } }
+@MOVES@  return n
+@MOVES@}
+
+// What the light makes of white, in the sun, half in it and in the shade. Sky and haze say how much of it there is:
+// so by night the picture is dark, and then its colours are pale and blue
+let above = mix(sky[0], sky[3], .5)
+let much = grey(mix(above, haze, .5)).g
+let night = smooth(.62, .34, much)
+let day = mix(mix(rgb(1, 1, 1), look.sun, .35), above / max(grey(above).g, .02), .6 * night) * clamp(much / .66, .2, 1)
+let white = [day, day * rgb(.80, .76, .92), day * rgb(.52, .48, .78)]
+fn grey(c: colour) -> colour = rgb(1, 1, 1) * (.3 * c.r + .6 * c.g + .1 * c.b)
+fn lit_up(c: colour) -> colour = mix(c, grey(c), .4 * night) * white[int(spot.tone)]
+let lean = (cos(24°), sin(24°))                   // how the strokes lie
+fn across_it() -> Course {
+  let p = spot.local; return Course(s: p.x * lean.x + p.z * lean.y, t: p.z * lean.x - p.x * lean.y)
+}
+material Front { traits = [.casts, .local, .nocrease]; nib = 3; length = 5; gap = .1; flow = across_it()
+  paint = lit_up(colour_of(mix(stroke_middle(), (spot.local.x, spot.local.z), .4))) * (1 + .2 * spot.luck) }
+fn stroke_middle() -> vec2 = (spot.s * lean.x - spot.t * lean.y, spot.s * lean.y + spot.t * lean.x)
+material Side { traits = [.casts, .local]; nib = 4; gap = 0
+  paint = lit_up(colour_of((spot.local.x, spot.local.z))) * .7 }
+fn colour_of(p: vec2) -> colour {
+  let k = high * 64.01 / spot.local.y / field
+  let x = clamp(int(p.x * k + wide / 2 / field), 0, across - 1)
+  let y = clamp(int(high / field - p.y * k), 0, down - 1)
+  let c = colours[(div(spot.id, 16) * down + y) * across + x]
+  return rgb((c >> 16) / 255.0, (c >> 8 & 255) / 255.0, (c & 255) / 255.0)
+}

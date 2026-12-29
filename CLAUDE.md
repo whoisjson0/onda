@@ -23,6 +23,7 @@ What stays C in the engine stays so on purpose (ENGINE.md section 7). Of the com
 | `cli/`, `bin/onda` | the command; `make` builds it. `bridge.c`, `metal.c`, `ctext.c`, `whole.c`: C into Metal; `play.c`, `window.m`: `onda play`, and what `onda live` asks |
 | `cli/*.onda`, `cli/glue.c` | workspace, render, stills, `--fit`, `gif`, `sheet`: the command's part in Onda, and its border to C (ENGINE.md section 7, "The command's files in Onda") |
 | `cli/ask.c`, `cli/ask.onda` | `onda ask`: what a value of a film is at a moment (ENGINE.md section 7) |
+| `cli/picture_in.onda`, `cli/outline.onda` | `onda add fox.png`: a picture becomes a library, after `templates/picture/` (ENGINE.md section 7, "Pictures") |
 | `cli/share.onda`, `cli/sound.c` | `render --fit`, `gif`; the film's sound |
 | `language/` | the language: `compiler/` (its compiler, in Onda), `own/` (what it knows of the engine), `seed/` (the compiler as C, made by itself) |
 | `guide/` | one page for each question of whoever makes a film, working code first; `onda guide` prints them. `tests/language.sh manual` draws the code |
@@ -38,7 +39,7 @@ What stays C in the engine stays so on purpose (ENGINE.md section 7). Of the com
 | `workspaces/the-squirrel-and-his-wonderous-forest/` | in C: a story in 11 shots (1:18, silent) |
 | `workspaces/front-page/` | the pictures of `README.md`; `./pictures.sh` there draws them again |
 | `reference/sierra-night-train/` | the train film as one `film.c`; the oracle |
-| `tests/` | `compare.sh` (frames), `engine.sh` (small films in `films/`), `bridge.sh`, `look.sh`, `cli.sh`, `build.sh` (what is built again), `video.sh`, `language.sh`, `what.sh`, `layers.sh`, `library.sh`, `play.sh`; `speed.sh` measures two engines |
+| `tests/` | `compare.sh` (frames), `engine.sh` (small films in `films/`), `bridge.sh`, `look.sh`, `cli.sh`, `build.sh` (what is built again), `video.sh`, `language.sh`, `picture.sh`, `what.sh`, `layers.sh`, `library.sh`, `play.sh`; `speed.sh` measures two engines |
 
 State: the engine draws the train film byte for byte like the reference (strict build).
 The graphics chip draws all of it, looking the same, far quicker (`engine = metal`). On a
@@ -78,7 +79,7 @@ Never tried: a whole film at 1080p with the C engine, the chip on another Mac th
     make strict-onda              # build/strict/film-onda, the same from the film in Onda
     make test                     # make and make strict, then tests/all.sh: all of tests/ below, side by side
     tests/all.sh NAME...          # only these: compare engine engine-chip bridge look cli build video
-                                  #   language library what layers play
+                                  #   language library picture what layers play
     tests/all.sh --real           # all of them and tests/cli.sh --real
     tests/compare.sh              # C against the reference: 158 frames of all shots and passes
     tests/compare.sh build/strict/film-onda    # the train film in Onda against the reference
@@ -106,6 +107,7 @@ Never tried: a whole film at 1080p with the C engine, the chip on another Mac th
     tests/library.sh [NAME...]    # the libraries, or these: page, example, price, by night, on the chip
     tests/library.sh together     # all of them in one film
     tests/library.sh --in DIR     # those in another folder
+    tests/picture.sh              # onda add PICTURE: from the file to the points of a still, C and chip
     make language                 # after a change in language/: a new seed, if it passes the tests
 
 About, on a Mac with other work: `compare.sh` half a minute, `engine.sh` 31 s, `engine.sh --chip` 37 s,

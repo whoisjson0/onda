@@ -1438,7 +1438,7 @@ onda compare --keep
 onda play [TIME] [--size S] [--pass N]
 onda live [TIME | stop | go | picture [NAME] | changes]
 onda shots
-onda add [NAME | FOLDER]... [--replace]
+onda add [NAME | FOLDER | PICTURE]... [--replace] [--cut] [--name N]
 onda new library -n NAME
 onda guide [PAGE]
 onda help [COMMAND]        # or: onda COMMAND --help
@@ -1466,6 +1466,29 @@ status 1. `--replace` gives up the changes of those that are named, never of one
 change builds it again. `onda new library -n NAME` makes the frame of one, from `templates/library/`: in the film's
 `library/`, or outside a film in the current folder. `tests/library.sh` tries all of those in `library/`, and
 that frame.
+
+**Pictures.** `onda add fox.png` makes a library of a picture, `library/fox/`, which is then one like any other: copied
+whole, replaced if the picture is another one now, left alone if somebody has changed it. An argument is a picture if a
+file of that name is there and no library of Onda's is called so. `cli/picture_in.onda` reads it with ffmpeg, twice: the
+first time for the size and the times of the pictures (`-f framecrc`), then for the points. A name with a `%` or a `*`
+goes by a link, for ffmpeg would look for many files. `cli/outline.onda` follows the line where the picture is half
+opaque and leaves out corners that change it by less than .35 of a field; the longer side has at most 1024 fields. Lines
+that then cross or touch are followed more closely, so that `plate` can take them. More than 4,000 corners (1,000 for one
+of several pictures): fields twice as wide. The colours are kept in a list, 256 along the longer side at most: strokes
+show no more. The pattern of the library is `templates/picture/`; the data stand in its `points.onda`.
+
+| Limit | What happens |
+| --- | --- |
+| more than 96 pictures in a file | each second, third ... is kept, with its time; a line says so |
+| more than 500,000 colours in all of them | fewer for each picture; the line about the picture says how many |
+| more than 600 pictures | refused: that is a video |
+| pieces under 4 fields, fine parts, what is less than half opaque | left out; a line says so. Refused if nothing else is there |
+
+Its paint finds its own size in `spot.local.y`, for the plate lies `64 * size` out there: so two of them in one picture
+may differ in size without another `id`. The number of the picture that a GIF shows is in the `id` of the part.
+`--cut` takes away what has the colour of the edge, within 30 of 255, and hangs together with it; four fifths of the edge must
+have that colour. `--name N` calls it otherwise: the name of the file gives a small one, and one that Onda needs itself, such as
+`tree`, or that the film has already, is refused.
 
 If a command fails with status 1 and an older file has the name of what it was to make, one more line says so:
 `onda: out/NAME-720p.mp4 is still the old one, made 2026-12-25 14:03:09`.
@@ -1733,7 +1756,8 @@ answers, and holds the functions by which C calls them (`sheet()`, `enter_worksp
 a line of C for it is in `system.c`, and a film program with the ffmpeg behind it in `pairs.c`.
 `workspace.onda` finds Onda and the workspace, reads `onda.conf` and makes new workspaces; `pieces.onda` plans
 how a film is drawn: its shots, the pieces, the arguments of all programs; `render.onda` has the pieces drawn
-and joined, and makes stills; `share.onda` makes what is sent to somebody; `texts.onda` has the work on texts.
+and joined, and makes stills; `share.onda` makes what is sent to somebody; `picture_in.onda` and
+`outline.onda` make a library of a picture; `texts.onda` has the work on texts.
 The language has no `double`, and a `float` has seven digits: bytes and bits a second are counted as `long`.
 The language cuts a text only between letters, or the program stops. But the name of a folder and an old file
 need not be UTF-8, so the command cuts with `part()`, by bytes, and searches by bytes. A top `var` that is a

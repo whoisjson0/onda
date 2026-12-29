@@ -741,6 +741,13 @@ What stands behind `export` is there as if the film had it: things, functions, d
 types and `let`s. The rest is the library's own. If the film has the same name itself, that one counts. Where
 two libraries have one, or you want both, give it another: `use reeds(wind: reeds_wind)`.
 
+**A picture that you have** becomes such a library, too. `onda add ../fox.png` cuts it out along what is opaque in it,
+writes its outline and its colours into `library/fox/` and prints how to use it:
+`world { fox((0, height(0, 0), 0), size: 3) }`. It stands there as a board in its own shape, with holes and all,
+painted in strokes, lit, with a shadow. A GIF moves. `--cut` cuts a drawing out of its white paper, `--name` calls it
+something else. The film needs neither the file nor ffmpeg for it afterwards. A language that reads pictures there is
+not: what the film draws is all in its code.
+
 A library that is there changes no stroke of the film. Only what the film reaches is in it, and only that
 counts for the 32 inks and 254 materials of a film.
 

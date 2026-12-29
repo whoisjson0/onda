@@ -28,6 +28,7 @@ in `build/tests/NAME.log`. `tests/all.sh NAME...` runs single parts and builds n
 | `engine/` | `make strict`, then `tests/all.sh compare engine` |
 | what the graphics chip draws, on a Mac | the same, and `tests/all.sh engine-chip bridge look` |
 | `cli/` | `make`, then `tests/all.sh cli build`; for `--fit`, `gif` and sound also `video`; for `onda play` also `play`; for `onda what` and `onda layers` also `what layers` |
+| `cli/picture_in.onda`, `cli/outline.onda`, `templates/picture/` | `make`, then `tests/all.sh cli picture` |
 | `cli/bridge.c`, `metal.c`, `ctext.c`, `whole.c`, on a Mac | also `tests/all.sh bridge look` |
 | `templates/`, `engine/onda.h`, the engine's arguments | also `tests/cli.sh --real` and `tests/all.sh language` |
 | `language/` | `make language`: it runs `tests/language.sh` itself |

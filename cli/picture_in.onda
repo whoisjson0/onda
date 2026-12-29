@@ -1,0 +1,372 @@
+// picture_in.onda: onda add PICTURE. ffmpeg reads the picture; its outline and its colours become a library, after
+// the pattern in templates/picture. From then on neither the picture nor ffmpeg is needed to draw it.
+use system
+
+let most_read = 600                               // pictures of one file. More of them are a video
+let most_kept = 96
+let most_colours = 500000                         // of all of them together: more make `onda` slow to build the film
+let finest = 256                                  // colours along the longer side: strokes show no more
+let ground_off = 30                               // so far from its colour, of 255, paper is still paper
+
+struct Raw { w, h: int; full: Size; begins: [int]; long, count: int; file: text }      // full: as it was; begins, long:
+                                                  // milliseconds; count: of pictures, before some were left out
+struct Traced { shapes: [[Shape]]; colours: [int]; across, down: int; field, wide, high: float; notes: [text] }
+                                                  // across, down: colours of one picture, each `field` wide
+
+// What was asked for. Of a picture: folder is its library, not yet there, path where it lies, again how to ask for
+// it once more. Of a library: only its folder
+struct Wanted { folder: text; path, file, again: text = "" }
+fn is_picture(wanted: text) -> bool {
+  let is_known = place_in(wanted, "/") < 0 && is_library("{root}/library/{wanted}")
+  return wanted != "" && !is_known && is_file(wanted[0] == slash ? wanted : "{came_from}/{wanted}")
+}
+fn wanted_picture(wanted: text) -> Wanted {
+  let called = asked_name()
+  let name = called == "" ? name_from(wanted) : called
+  let path = real_path(wanted[0] == slash ? wanted : "{came_from}/{wanted}") else why {
+    wrong_use("cannot find {wanted}: {why}"); return Wanted("")
+  }
+  let again = "Give the picture another name: onda add {quoted(wanted)} --name my_{(name == "" ? "picture" : name)}"
+  if called != "" && !is_good_name(called) { wrong_use(bad_name(called)) }
+  if name == "" { wrong_use("the name of {file_name(wanted)} holds no letter from a to z. {again}") }
+  let why = why_not_called(name); if why != "" { wrong_use("it cannot be called {name}: {why}. {again}") }
+  return Wanted("{pictures_folder()}/{name}", path, one_line(file_name(wanted)),
+    "{quoted(wanted)}{(called == "" ? "" : " --name {called}")}")
+}
+fn quoted(path: text) -> text {                   // as a shell wants it
+  for i in 0..path.count {
+    let c = path[i]
+    if !(c in 48..=57 || c in 65..=90 || c in 97..=122 || c > 127 || c in [dot, slash, dash, 95]) {
+      return "'{replaced(path, "'", "'\\''")}'"
+    }
+  }
+  return path
+}
+fn file_name(path: text) -> text = part(path, parent(path).count + (place_in(path, "/") < 0 ? 0 : 1), path.count)
+fn name_from(path: text) -> text {                // "My Fox-2.png": my_fox_2
+  let file = file_name(path); var end = file.count; var name = ""
+  for i in 1..file.count { if file[i] == dot { end = i } }
+  for i in 0..end {
+    let one = in_small(part(file, i, i + 1))
+    if one[0] in 97..=122 || name != "" && one[0] in 48..=57 { name += one }
+      else if name != "" && name[name.count - 1] != 95 { name += "_" }
+  }
+  return ends_with(name, "_") ? part(name, 0, name.count - 1) : name
+}
+
+// ---- what the film would misunderstand
+// Words of the language, functions that are always there, and what a film may write in its ground. A thing of such
+// a name would take the place of that everywhere in the film
+let kept_words = split("let var fn thing if else for in while return break continue at true false t shot cam plan spot \
+  picture system height kind lie abs acos asin atan atan2 bits byte ceil clamp cos cross div dot exp exp2 float floor \
+  fma from_bits hypot int is_number join largest len log log2 long max min mix none norm number pick pow print \
+  reversed rgb round short sin smallest smooth sqrt stop sum tan whole", space)
+let declaring = ["thing", "fn", "dial", "let", "ink", "mood", "look"]
+fn declared_in(path: text, words: [text]) -> [text] {                  // the names that stand at the top of a file
+  let all = read_whole(path) else { return [] }
+  var names: [text] = []
+  for line in split(all, line_break) {
+    let parts = split(replaced(line, "export ", ""), space); if !(parts[0] in words) { continue }
+    for one in split(part(line, place_in(line, parts[0]) + parts[0].count, line.count), 44) {
+      let name = first_word(trimmed(one)); names += [name]
+      if name != trimmed(one) { break }
+    }
+  }
+  return names
+}
+fn first_word(s: text) -> text {
+  for i in 0..s.count {
+    if !(s[i] in 48..=57 || s[i] in 65..=90 || s[i] == 95 || s[i] in 97..=122) { return part(s, 0, i) }
+  }
+  return s
+}
+fn was_picture(name: text) -> bool {
+  let conf = read_whole("library/{name}/library.conf") else { return false }
+  return value_in(conf, "picture") != ""
+}
+fn why_not_called(name: text) -> text {           // "": it can be
+  if is_page(name) { return "onda guide {name} is a page of Onda's own" }
+  if is_library("{root}/library/{name}") { return "Onda has a library of that name" }
+  if name in kept_words + declared_in("{root}/language/own/film.onda", declaring)
+    + declared_in("{root}/language/own/shapes.onda", declaring)
+    + declared_in("{root}/templates/picture/picture.onda", ["fn"]) { return "that is a word of Onda's own" }
+  if is_there("library/{name}") { return was_picture(name) ? "" : "library/{name} is there, and it is no picture" }
+  for file in names_in(".") {
+    if ends_with(file, ".onda") && name in declared_in(file, declaring) { return "{file} has something of that name" }
+  }
+  return ""
+}
+
+// ---- reading it
+fn read_picture(path, folder: text) -> Raw? {     // into `folder`, 4 bytes a point: red, green, blue, how opaque
+  let first = read_at(path, 0, 1) else why { return none("cannot read it: {why}") }
+  if first.count == 0 { return none("the file is empty") }
+  let unread = "ffmpeg cannot read it as a picture"; var from = path
+  for i in 0..path.count { if path[i] in ["%", "*", "?", "[", "\{"] { from = "{folder}/picture" } }
+  if from != path { make_link(path, from) else why { return none(why) } }      // ffmpeg would look for many
+  let input = ["-protocol_whitelist", "file", "-i", "file:{from}", "-map", "0:v:0"]
+  let told = output_from(["ffmpeg", "-v", "quiet"] + input + ["-frames:v", "{most_read + 1}", "-fps_mode",
+    "passthrough", "-enc_time_base", "1:1000", "-c:v", "rawvideo", "-f", "framecrc", "-"]) else { return none(unread) }
+  var w = 0; var h = 0; var begins: [int] = []; var long = 0
+  for line in split(told, line_break) {
+    let size = place_in(line, "#dimensions 0: "); let parts = split(line, 44)
+    if size == 0 {
+      let sides = split(part(line, 15, line.count), "x"); w = whole_number(sides[0], 1 << 20)
+      h = sides.count > 1 ? whole_number(sides[1], 1 << 20) : 0
+    } else if parts.count > 4 && line[0] != hash_sign {
+      begins += [whole_number(trimmed(parts[2]), 1 << 30)]; long = begins[begins.count - 1]
+        + max(whole_number(trimmed(parts[3]), 1 << 30), 0)
+    }
+  }
+  if w < 1 || h < 1 || begins.count == 0 { return none(unread) }
+  if begins.count > most_read {
+    return none("it has more than {most_read} pictures: that is a video. Cut out a piece, such as its first two \
+      seconds: ffmpeg -i {file_name(path)} -t 2 piece.gif")
+  }
+  let count = begins.count; let every = div(count + most_kept - 1, most_kept)
+  let most = count > 1 ? 1024 : 2048; let much = max(1.0, max(w, h) / float(most))
+  let sw = max(1, int(round(w / much))); let sh = max(1, int(round(h / much))); let file = "{folder}/points"
+  let changed = "select='not(mod(n,{every}))',scale={sw}:{sh}:flags=area"
+  let good = is_quiet(["ffmpeg", "-v", "error", "-xerror", "-y"] + input + ["-frames:v", "{most_kept}", "-vf", changed,
+    "-fps_mode", "passthrough", "-pix_fmt", "rgba", "-f", "rawvideo", file])
+  if !good { return none("the file is damaged or cut short: ffmpeg cannot read all of it") }
+  let kept = [b for b, i in begins if i % every == 0]
+  if size_of(file) != long(sw) * sh * 4 * kept.count { return none("ffmpeg gave other pictures than it had counted") }
+  return Raw(sw, sh, Size(w, h), kept, long, count, file)
+}
+fn points_of(r: Raw, k: int) -> [byte]? {
+  let count = r.w * r.h * 4; let all = read_at(r.file, long(count) * k, count) else why { return none(why) }
+  if all.count != count { return none("the points of the picture were cut short") }
+  return all
+}
+
+// ---- the paper round a drawing
+fn is_near(ps: [byte], i: int, c: [int]) -> bool =
+  abs(ps[i] - c[0]) <= ground_off && abs(ps[i + 1] - c[1]) <= ground_off && abs(ps[i + 2] - c[2]) <= ground_off
+fn edge_of(w, h: int) -> [int] =                  // the points along the four sides
+  [x for x in 0..w] + [(h - 1) * w + x for x in 0..w] + [y * w for y in 0..h] + [y * w + w - 1 for y in 0..h]
+fn paper_of(ps: [byte], w, h: int) -> [int] {     // its colour; empty: four fifths of the edge have no common one
+  let edge = edge_of(w, h); var often = [0 for i in 0..4096]
+  for n in edge { let i = 4 * n; often[(ps[i] >> 4) * 256 + (ps[i + 1] >> 4) * 16 + (ps[i + 2] >> 4)] += 1 }
+  var most = 0; for n, i in often { if n > often[most] { most = i } }
+  let guess = [(most >> 8) * 16 + 8, (most >> 4 & 15) * 16 + 8, (most & 15) * 16 + 8]
+  let like = [n for n in edge if is_near(ps, 4 * n, guess)]; if 5 * like.count < 4 * edge.count { return [] }
+  return [div(sum([int(ps[4 * n + k]) for n in like]), like.count) for k in 0..3]
+}
+fn is_opaque(ps: [byte]) -> bool {
+  for i in 0..div(ps.count, 4) { if ps[4 * i + 3] < 255 { return false } }
+  return true
+}
+fn take_paper(var ps: [byte], w, h: int, paper: [int]) {               // all of it that hangs together with the edge
+  var todo = [n for n in edge_of(w, h) if is_near(ps, 4 * n, paper)]
+  while todo.count > 0 {
+    var more: [int] = []
+    for n in todo {
+      if ps[4 * n + 3] == 0 { continue }
+      ps[4 * n + 3] = 0; let x = n % w
+      for m in [x > 0 ? n - 1 : -1, x < w - 1 ? n + 1 : -1, n - w, n + w] {
+        if m in 0..w * h && ps[4 * m + 3] > 0 && is_near(ps, 4 * m, paper) { more += [m] }
+      }
+    }
+    todo = more
+  }
+  // the points beside it are half paper: they stay, but their colour counts little
+  for n in 0..w * h {
+    if ps[4 * n + 3] < 255 { continue }
+    let x = n % w
+    for m in [x > 0 ? n - 1 : n, x < w - 1 ? n + 1 : n, n >= w ? n - w : n, n < w * (h - 1) ? n + w : n] {
+      if ps[4 * m + 3] == 0 { ps[4 * n + 3] = 160 }
+    }
+  }
+}
+
+// ---- from points to outlines and colours
+struct Bounds { x, y, end_x, end_y: int }
+fn box_round(ps: [byte], w: int, before: Bounds) -> Bounds {           // what is more than half opaque
+  var b = before
+  for n in 0..div(ps.count, 4) {
+    if !is_in(ps[4 * n + 3]) { continue }
+    let x = n % w; let y = div(n, w)
+    b = Bounds(min(b.x, x), min(b.y, y), max(b.end_x, x + 1), max(b.end_y, y + 1))
+  }
+  return b
+}
+fn is_sharp(ps: [byte]) -> bool {                 // no point is half opaque
+  for i in 0..div(ps.count, 4) { if ps[4 * i + 3] in 1..=254 { return false } }
+  return true
+}
+// Fields of k x k points; or, where k is below 0, -k x -k fields of each point
+fn cover_of(ps: [byte], w: int, b: Bounds, k: int) -> Cover {
+  let bw = b.end_x - b.x; let bh = b.end_y - b.y
+  if k < 0 {
+    let cw = bw * -k; let ch = bh * -k
+    return Cover(cw, ch, [ps[4 * ((b.y + div(div(n, cw), -k)) * w + b.x + div(n % cw, -k)) + 3] for n in 0..cw * ch])
+  }
+  let cw = div(bw + k - 1, k); let ch = div(bh + k - 1, k); var all = [0 for n in 0..cw * ch]
+  for y in 0..bh { for x in 0..bw {
+    all[div(y, k) * cw + div(x, k)] += ps[4 * ((b.y + y) * w + b.x + x) + 3]
+  } }
+  return Cover(cw, ch, [byte(div(n, k * k)) for n in all])
+}
+fn colours_in(ps: [byte], w: int, b: Bounds, k: int) -> [int] {        // of fields of k x k points
+  let bw = b.end_x - b.x; let bh = b.end_y - b.y; let cw = div(bw + k - 1, k); let ch = div(bh + k - 1, k)
+  var red = [0.0 for n in 0..cw * ch]; var green = red; var blue = red; var much = red
+  for y in 0..bh { for x in 0..bw {
+    let i = 4 * ((b.y + y) * w + b.x + x); let n = div(y, k) * cw + div(x, k)
+    let share = ps[i + 3] == 255 ? 1.0 : ps[i + 3] / 25500.0           // beside an edge there is some of what is behind
+    red[n] += ps[i] * share; green[n] += ps[i + 1] * share; blue[n] += ps[i + 2] * share; much[n] += share
+  } }
+  var all = [m > 0 ? int(red[n] / m + .5) << 16 | int(green[n] / m + .5) << 8 | int(blue[n] / m + .5) : -1
+    for m, n in much]
+  var todo = [n for n in 0..all.count if all[n] >= 0]                  // where nothing is, the nearest colour goes on:
+  while todo.count > 0 {                                               // a stroke may begin outside
+    var more: [int] = []
+    for n in todo {
+      let x = n % cw
+      for m in [x > 0 ? n - 1 : -1, x < cw - 1 ? n + 1 : -1, n - cw, n + cw] {
+        if m in 0..all.count && all[m] < 0 { all[m] = all[n]; more += [m] }
+      }
+    }
+    todo = more
+  }
+  return all
+}
+fn trace(r: Raw, is_cut: bool) -> Traced? {
+  let many = r.begins.count; var notes: [text] = []; var b = Bounds(r.w, r.h, 0, 0); var paper: [int] = []
+  var is_small = max(r.w, r.h) <= 128
+  for k in 0..many {
+    var ps = points_of(r, k) else why { return none(why) }
+    if k == 0 && is_opaque(ps) {
+      paper = paper_of(ps, r.w, r.h)
+      if is_cut && paper.count == 0 {
+        return none("--cut takes away paper of one colour round a drawing, and the edge of this picture has many")
+      }
+      if !is_cut && paper.count > 0 {
+        notes += ["its edge has one colour all round. To cut out what is drawn on it, add --cut"]
+      }
+    } else if k == 0 && is_cut { return none("--cut is of no use: a part of the picture is transparent already") }
+    if is_cut { take_paper(&ps, r.w, r.h, paper) }
+    b = box_round(ps, r.w, b); if !is_sharp(ps) && !is_cut { is_small = false }
+  }
+  if b.end_x == 0 {
+    return none(is_cut ? "nothing is left of it without its paper"
+      : "there is nothing to see in it: no point is more than half opaque")
+  }
+  let bw = b.end_x - b.x; let bh = b.end_y - b.y; let long = max(bw, bh)
+  let k = is_small ? -div(255 + long, long) : div(long + 1023, 1024)    // small ones keep their square points
+  var each = max(1, div(long + finest - 1, finest))
+  while div(bw + each - 1, each) * div(bh + each - 1, each) * many > most_colours { each += 1 }
+  var shapes: [[Shape]] = []; var colours: [int] = []; var left_out = 0
+  var area = 0.0; var whole = 0.0; var faint = 0.0           // of the outlines, of what is opaque, of what is hardly so
+  for n in 0..many {
+    var ps = points_of(r, n) else why { return none(why) }
+    if is_cut { take_paper(&ps, r.w, r.h, paper) }
+    let cut = outlines_of(cover_of(ps, r.w, b, k), many > 1 ? 1000 : 4000)
+    shapes += [cut.shapes]; colours += colours_in(ps, r.w, b, each)
+    left_out += cut.left_out; area += cut.area; whole += [0 for i in 0..r.w * r.h if is_in(ps[4 * i + 3])].count
+    if !is_cut { faint += [0 for i in 0..r.w * r.h if ps[4 * i + 3] in 26..=127].count }
+  }
+  if sum([one.count for one in shapes]) == 0 {               // some of a GIF may be empty: it blinks
+    return none("all of it is too thin or too small to cut out. Draw it with bolder lines, or larger")
+  }
+  let fields = k < 0 ? float(-k) : 1.0 / k                             // of the outline, for one point
+  if left_out > 0 { notes += ["left out: {left_out} specks too small to cut out"] }
+  if faint > .04 * whole { notes += ["left out: what is less than half opaque, such as a soft shadow"] }
+  let off = round(100 * abs(area / (fields * fields) - whole) / whole)
+  if off > 4 {
+    notes += ["it has very fine parts: {off} % of its area could not be cut out as it is. Bolder lines are better"]
+  }
+  return Traced(shapes, colours, div(bw + each - 1, each), div(bh + each - 1, each), each * fields, bw * fields,
+    bh * fields, notes)
+}
+
+// ---- the library
+fn in_places(ps: [vec2], t: Traced) -> text =     // from the middle of its foot, y up
+  "[{join(["({hundredths(p.x - t.wide / 2)}, {hundredths(t.high - p.y)})" for p in ps], ", ")}]"
+fn hundredths(x: float) -> text = "{round(x * 100) / 100.0}"
+fn code_of(s: Shape, t: Traced) -> text =
+  "Shape({in_places(s.rim, t)}, [{join([in_places(hole, t) for hole in s.holes], ",\n      ")}])"
+fn in_lines(all: [text]) -> text {                // several in a line
+  var lines: [text] = []
+  for i in 0..all.count by 12 { lines += [join(all[i..min(i + 12, all.count)], ", ")] }
+  return join(lines, ",\n  ")
+}
+let hex_digits = "0123456789ABCDEF"
+fn hex_colour(c: int) -> text {
+  var all = "0x"; for i in 0..6 { let k = c >> 20 - 4 * i & 15; all += hex_digits[k..k + 1] }
+  return all
+}
+fn points_file(t: Traced, r: Raw) -> text {
+  let pictures = ["[{join([code_of(s, t) for s in one], ",\n    ")}]" for one in t.shapes]
+  let begins = [hundredths((b - r.begins[0]) / 1000.0) for b in r.begins]; let many = r.begins.count > 1
+  let times = many ? "// When each picture begins, in seconds, and how long all of them take\nlet begins: [float] = \
+    [{in_lines(begins)}]\nlet long: float = {hundredths((r.long - r.begins[0]) / 1000.0)}\n" : ""
+  return "// points.onda: written by onda add. The pieces of each picture: corners from the middle of its foot, y up\n\
+    struct Shape \{ rim: [vec2]; holes: [[vec2]] }\nlet shapes: [[Shape]] = [\n  {join(pictures, ",\n  ")}]\n\
+    let wide: float = {t.wide}\nlet high: float = {t.high}\n{times}\
+    // Its colours, row after row from the top{(many ? ", picture after picture" : "")}: so many in a row and in a \
+    column, each as wide as `field`\nlet across = {t.across}\nlet down = {t.down}\nlet field: float = {t.field}\n\
+    let colours: [int] = [\n  {in_lines([hex_colour(c) for c in t.colours])}]\n"
+}
+struct Mark { name, by: text }
+fn marks_of(name, file: text, t: Traced, r: Raw) -> [Mark] {
+  let wider = t.wide / t.high; let size = clamp(round(48 / wider) / 10.0, .2, 3)            // all of it is seen
+  let long = (r.long - r.begins[0]) / 1000.0; let shown = t.shapes[picture_at_second_1(r)]
+  let costs = sum([4 * (one.rim.count + sum([h.count for h in one.holes]) + one.holes.count - 1) for one in shown])
+  return [Mark("@NAME@", name), Mark("@FILE@", file), Mark("@SIZE@", "{size}"),
+    Mark("@MIDDLE@", hundredths(.55 * size)), Mark("@WIDER@", hundredths(wider)), Mark("@LONG@", hundredths(long)),
+    Mark("@ACROSS@", "{t.across}"), Mark("@DOWN@", "{t.down}"), Mark("@TRIANGLES@", "{costs}"), Mark("@DRAW@", is_mac() ? "metal" : "c    ")]
+}
+fn picture_at_second_1(r: Raw) -> int {
+  var n = 0; for b, i in r.begins { if b - r.begins[0] <= 1000 % max(r.long - r.begins[0], 1) { n = i } }
+  return n
+}
+fn with_marks(s: text, marks: [Mark], moves: bool) -> text {           // a line for the other kind goes
+  var lines: [text] = []; let own = moves ? "@MOVES@" : "@STILL@"; let other = moves ? "@STILL@" : "@MOVES@"
+  for line in split(s, line_break) { if place_in(line, other) != 0 { lines += [replaced(line, own, "")] } }
+  var all = join(lines, "\n"); for m in marks { all = replaced(all, m.name, m.by) }
+  return all
+}
+fn write_library(p: Wanted, t: Traced, r: Raw) -> nothing? {
+  let from = "{root}/templates/picture"; let files = files_of(from); let name = parent_name(p.folder)
+  let marks = marks_of(name, p.file, t, r); if files.count == 0 { return none("cannot read {from}") }
+  make_folder(p.folder); make_folder("{p.folder}/example")
+  for one in files {
+    let all = read_whole("{from}/{one}") else why { return none("cannot read {from}/{one}: {why}") }
+    let to = one == "picture.onda" ? "{name}.onda" : one
+    write_new("{p.folder}/{to}", with_marks(all, marks, r.begins.count > 1)) else why {
+      return none("cannot write {to}: {why}")
+    }
+  }
+  write_new("{p.folder}/points.onda", points_file(t, r)) else why { return none("cannot write points.onda: {why}") }
+}
+fn one_line(name: text) -> text {                 // for a comment: a file may be called anything
+  for i in 0..name.count { if name[i] < space || name[i] == 127 { return "of a strange name" } }
+  return name
+}
+fn pictures_folder() -> text = "{workspace}/.onda/pictures.{own_number()}.part.raw"        // until they are copied
+fn drop_pictures() { remove_folder(pictures_folder()) }
+fn end_without(why: text) { drop_pictures(); give_up(why) }
+var told_of_pictures: [text] = []
+fn make_picture_library(p: Wanted, is_cut: bool) -> nothing? {
+  let here = pictures_folder(); make_folder(".onda")
+  for old in all_names_in(".onda") {
+    if place_in(old, "pictures.") == 0 && is_left_file(old) { remove_folder(".onda/{old}") }
+  }
+  make_folder(here)
+  let raw = read_picture(p.path, here) else why { return none(why) }
+  let traced = trace(raw, is_cut) else why { return none(why) }
+  delete_file(raw.file); delete_file("{here}/picture")
+  write_library(p, traced, raw) else why { return none(why) }
+  told_of_pictures += lines_on(p.file, raw, traced)
+}
+fn counted(n: int, one, many: text) -> text = n == 1 ? "one {one}" : "{n} {many}"
+fn lines_on(file: text, r: Raw, t: Traced) -> [text] {
+  let many = r.begins.count; let holes = sum([sum([one.holes.count for one in all]) for all in t.shapes])
+  let pieces = sum([all.count for all in t.shapes])
+  let first = many > 1 ? "{many} pictures in {hundredths((r.long - r.begins[0]) / 1000.0)} s"
+    : "{counted(pieces, "piece", "pieces")}{(holes > 0 ? " with {counted(holes, "hole", "holes")}" : "")}"
+  let fewer = "of its {r.count} pictures {many} are kept: it moves as fast as before, in larger steps"
+  return ["{file}: {r.full.w}x{r.full.h} points, {first}, painted from {t.across}x{t.down} colours"]
+    + ["  {note}" for note in (many < r.count ? [fewer] : []) + t.notes]
+}

@@ -118,5 +118,6 @@ extern fn give_limit(bytes: long, name: text)
 extern fn asked_moments() -> text                 // for ask.onda
 extern fn asked_answers() -> text
 extern fn asked_text() -> text                    // a size, or the name of a new workspace
+extern fn asked_name() -> text                    // --name, of onda add
 extern fn give_shared(root, workspace, came_from: text)
 extern fn give_settings(conf: Settings)
