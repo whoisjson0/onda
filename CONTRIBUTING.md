@@ -13,6 +13,7 @@ On Linux the tests of the graphics chip and most of those of the live window are
 
 ## Build
 
+    ./install.sh       # gets what is missing, builds this checkout, puts its onda on the PATH
     make               # bin/onda, the compiler of the language, on a Mac the live window
     make test          # builds, then runs all tests: some minutes
 
@@ -31,6 +32,7 @@ in `build/tests/NAME.log`. `tests/all.sh NAME...` runs single parts and builds n
 | `cli/picture_in.onda`, `cli/outline.onda`, `templates/picture/` | `make`, then `tests/all.sh cli picture` |
 | `cli/bridge.c`, `metal.c`, `ctext.c`, `whole.c`, on a Mac | also `tests/all.sh bridge look` |
 | `templates/`, `engine/onda.h`, the engine's arguments | also `tests/cli.sh --real` and `tests/all.sh language` |
+| `install.sh` | `tests/install.sh` |
 | `language/` | `make language`: it runs `tests/language.sh` itself |
 | who looks at a value and who gets a copy, in the compiler | also `tests/random.sh` |
 | `library/NAME/` | `tests/library.sh NAME`, then `tests/library.sh together` |
