@@ -95,16 +95,16 @@ fn copy_folder(l: Library, to: text) -> nothing? {
 fn put_copy(l: Library) {                         // whole, or not at all
   let new = ".onda/library-{l.name}.{own_number()}.new"; let old = ".onda/library-{l.name}.{own_number()}.old"
   let final = "library/{l.name}"; make_folder(".onda"); make_folder("library")
-  copy_folder(l, new) else why { remove_folder(new); give_up("{why}. Nothing was changed"); return }
+  copy_folder(l, new) else why { remove_folder(new); end_without("{why}. Nothing was changed"); return }
   let was_there = is_there(final)
   if was_there {
     rename_new(final, old) else why {
-      remove_folder(new); give_up("cannot move {shown(final)} away: {why}"); return
+      remove_folder(new); end_without("cannot move {shown(final)} away: {why}"); return
     }
   }
   rename_new(new, final) else why {
     if was_there { rename_new(old, final) else { } }
-    remove_folder(new); give_up("cannot make {shown(final)}: {why}")
+    remove_folder(new); end_without("cannot make {shown(final)}: {why}")
   }
   if was_there { remove_folder(old) }
 }
@@ -112,7 +112,7 @@ fn put_copy(l: Library) {                         // whole, or not at all
 // ---- onda add
 fn is_library(folder: text) -> bool = is_file("{folder}/library.conf")
 fn source_of(wanted: text) -> text {
-  if place_in(wanted, "/") < 0 && !(wanted in [".", ".."]) {
+  if place_in(wanted, "/") < 0 && place_in(wanted, ".") < 0 {
     let folder = "{root}/library/{wanted}"
     if is_library(folder) { return folder }
     let all = [name for name in names_in("{root}/library") if is_library("{root}/library/{name}")]
@@ -126,35 +126,51 @@ fn source_of(wanted: text) -> text {
   if !is_library(folder) { wrong_use("{folder} is no library: there is no library.conf in it") }
   return folder
 }
-export fn add_library(is_replaced: bool) {
+export fn add_library(is_replaced, is_cut: bool) {
   if asked_text() == "" { list_libraries(); return }
   enter()
   if [n for n in names_in(".") if ends_with(n, ".onda")].count == 0 {
     wrong_use("libraries are for films written in Onda, and this one is not")
   }
-  var all: [Library] = []; var folders: [text] = []; var i = 0
-  for wanted in split(asked_text(), line_break) {
-    let folder = source_of(wanted)
-    if !(parent_name(folder) in [parent_name(f) for f in folders]) { folders += [folder] }
+  var all: [Library] = []; var asked_ones: [Wanted] = []; var i = 0
+  let wanted_ones = split(asked_text(), line_break); let many = [w for w in wanted_ones if is_picture(w)].count
+  let option = asked_name() != "" ? "--name is for one picture" : is_cut ? "--cut is for pictures" : ""
+  if option != "" && (many == 0 || many > 1 && asked_name() != "") {
+    wrong_use("{option}, and here {(many == 0 ? "is none" : "are {many}")}")
+  }
+  for wanted in wanted_ones {
+    let one = is_picture(wanted) ? wanted_picture(wanted) : Wanted(source_of(wanted))
+    let name = parent_name(one.folder)
+    let same = [o.path for o in asked_ones if parent_name(o.folder) == name]
+    if same.count == 0 { asked_ones += [one] } else if same[0] != one.path {
+      wrong_use("two of these would be library/{name}. Add the picture alone, with --name NAME")
+    }
+  }
+  var folders = [o.folder for o in asked_ones]
+  for p in asked_ones {
+    if p.path == "" { continue }
+    make_picture_library(p, is_cut) else why { end_without("{p.file}: {why}. Nothing was done"); return }
   }
   let asked_for = folders.count
   while i < folders.count {                       // those that were asked for, then what they need
-    let l = library_at(folders[i]) else why { give_up("{folders[i]}: {why}"); return }
-    if is_page(l.name) { give_up("{folders[i]}: {page_name(l.name)}. Nothing was done") }
+    let l = library_at(folders[i]) else why { end_without("{folders[i]}: {why}"); return }
+    if is_page(l.name) { end_without("{folders[i]}: {page_name(l.name)}. Nothing was done") }
     all += [l]; i += 1
     for name in l.needs {
       let beside = "{parent(l.folder)}/{name}"; let own = "{root}/library/{name}"
       if name in [parent_name(f) for f in folders] { continue }
       if is_library(beside) { folders += [beside] } else if is_library(own) { folders += [own] }
-        else if !is_library("library/{name}") { give_up("{l.name} needs {name}, and there is no such library") }
+        else if !is_library("library/{name}") { end_without("{l.name} needs {name}, and there is no such library") }
     }
   }
-  for l in all[0..asked_for] {                    // before anything is done
+  for l, k in all[0..asked_for] {                 // before anything is done
     if !is_replaced && state_of(l) == .by_hand {
-      give_up("{shown("library/{l.name}")} has been changed by hand. Nothing was done. To lose the changes: \
-        onda add {l.name} --replace")
+      let again = asked_ones[k].again
+      end_without("{shown("library/{l.name}")} has been changed by hand. Nothing was done. To lose the changes: \
+        onda add {(again == "" ? l.name : again)} --replace")
     }
   }
+  for line in told_of_pictures { say(line) }
   for l, k in all {
     let state = state_of(l); let path = "library/{l.name}"; let was = version_there(l.name)
     if state == .alike { say("{shown(path)} is there already, the same: version {l.version}"); continue }
@@ -168,6 +184,7 @@ export fn add_library(is_replaced: bool) {
       : was != "{l.version}" ? "replaced {shown(path)}: version {l.version}, before {was}"
       : "replaced {shown(path)}: version {was} as before, but {which} different")
   }
+  drop_pictures()
   for l in all[0..asked_for] { tell_use(l) }
 }
 fn tell_use(l: Library) {

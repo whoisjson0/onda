@@ -28,6 +28,7 @@ shot "Instead" 4s {
 | You want | One tries | Better |
 | --- | --- | --- |
 | clouds, rain, smoke, fire, spray, the sea, trees, cloth, cliffs | to build it | `onda add` lists what is ready; look there first |
+| a drawing or a photo that is there already | to build its shapes by hand | `onda add fox.png`: it stands in the world as a board in its shape. `--cut` takes away white paper |
 | a wood, a meadow, waves, birds, clouds | one of a kind | many, of several sizes, near and far. One alone only if the story is about that one |
 | weather | one cloud | the whole sky: `use cloudy(.5)` of `onda add cumulus`; a storm leaves less than a tenth of it bare |
 | lightning | `flash`: the whole picture in three colours | `look = mix(night, bright, k)` and `cloud_light` for .1 s, a bolt of `line`s |

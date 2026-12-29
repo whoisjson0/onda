@@ -998,6 +998,85 @@ wrong "library/post exists already" new library -n post; wrong 'small letters, d
 (cd "$TMP" && onda new library -n alone) > "$TMP/out"; out "made alone: "; check "beside no film" test -f "$TMP/alone/alone.onda"
 run "one of its own can be added" 0 add "$TMP/alone"
 
+# ---- onda add PICTURE. How it looks in a film: tests/picture.sh
+cd "$TMP" && onda new workspace -n pictures > /dev/null && cd pictures; mkdir ../drawn
+draw() { ffmpeg -v error -y -f lavfi -i "color=$2,format=rgba${3:+,$3}" -frames:v ${4:-1} "$1"; } # FILE COLOUR:SIZE BOXES COUNT
+hole=drawbox=8:8:48:32:red:fill:replace=1,drawbox=20:16:16:16:black@0:fill:replace=1
+draw ../drawn/fox.png black@0:s=64x48 $hole; draw ../drawn/ink.png white:s=64x48 drawbox=8:8:48:32:blue:fill
+left() { find . -name 'library-*.*' -o -name 'pictures.*'; }
+state() { left; find . -type f | sort | while read -r file; do cksum "$file"; done; }
+run "a picture" 0 add ../drawn/fox.png
+out "fox.png: 64x48 points, one piece with one hole, painted from 48x32 colours"; out "added library/fox, version 1"
+check "what to write stands there" is "$(sed '1,/^use it:$/d;/^example:/,$d' "$TMP/out" | grep -v '^  ' | tr '\n' ' ')" 'use fox shot "fox" 8s { } '
+out "world { fox(foot, size: 3) }"; out "example: library/fox/example"; check "how is last" is "$(tail -1 "$TMP/out")" "how: onda guide fox"
+check "its files" is "$(cd library/fox && find . -type f | sort | tr '\n' ' ')" \
+  "./.added ./GUIDE.md ./example/film.onda ./example/onda.conf ./fox.onda ./library.conf ./points.onda "
+check "no mark is left in it" no grep -rqE '@[A-Z]+@' library/fox; check "nothing is left" is "$(left)" ""
+check "no path of this machine" no grep -rqF -e "$HOME_DIR" -e "$TMP" library/fox; check "red" grep -q 0xFF0000 library/fox/points.onda
+run "its page" 0 guide fox; out "# fox: the picture fox.png"; run "the list knows it" 0 add; out "Only this film has it"
+run "once more" 0 add ../drawn/fox.png; out "library/fox is there already, the same"
+draw ../drawn/fox.png black@0:s=64x48 ${hole/red/blue}; run "another picture now" 0 add ../drawn/fox.png
+out "replaced library/fox: version 1 as before, but one file is different"; check "it is that" no grep -q 0xFF0000 library/fox/points.onda
+echo "// mine" >> library/fox/fox.onda; draw ../drawn/fox.png black@0:s=64x48 $hole
+run "changed by hand" 1 add ../drawn/fox.png
+err "library/fox has been changed by hand. Nothing was done. To lose the changes: onda add ../drawn/fox.png --replace"
+check "the change is still there" grep -q "// mine" library/fox/fox.onda; check "nothing is left" is "$(left)" ""
+run "to lose the change" 0 add ../drawn/fox.png --replace; check "lost" no grep -q "// mine" library/fox/fox.onda
+strange='-we%03d?[x]:$(touch hacked).png'
+for name in "My Fox-2.PNG" "$strange" 12.png tan.png rain.png balloon.png bird.png; do /bin/cp ../drawn/fox.png "../drawn/$name"; done
+run "a name with signs" 0 add "../drawn/My Fox-2.PNG"; out "added library/my_fox_2"
+run "one that a shell or ffmpeg could misread" 0 add "../drawn/$strange"; out "added library/we_03d_x_touch_hacked"; check "none did" test ! -e hacked
+/bin/cp ../drawn/fox.png ./-bare.png; run "one that begins with -" 0 add ./-bare.png; out "added library/bare"
+wrong "the name of 12.png holds no letter from a to z. Give the picture another name: onda add ../drawn/12.png --name my_picture" add ../drawn/12.png
+wrong "it cannot be called tan: that is a word of Onda's own. Give the picture another name: onda add ../drawn/tan.png --name my_tan" add ../drawn/tan.png
+run "another name" 0 add ../drawn/tan.png --name my_tan; out "added library/my_tan"; out "world { my_tan("
+wrong 'small letters, digits and _ only, not "A-b"' add ../drawn/fox.png --name A-b
+wrong "--name is for one picture, and here are 2" add ../drawn/fox.png ../drawn/ink.png --name x
+mkdir other; /bin/cp ../drawn/ink.png other/fox.png; wrong "two of these would be library/fox. Add the picture alone, with --name NAME" add ../drawn/fox.png other/fox.png
+library "$TMP/kept" balloon 1 ""; run "a library that is no picture" 0 add ../kept/balloon
+wrong "library/balloon is there, and it is no picture" add ../drawn/balloon.png
+echo "thing robin(p: vec3) { }" >> film.onda; /bin/cp ../drawn/fox.png ../drawn/robin.png; wrong "film.onda has something of that name" add ../drawn/robin.png
+[ ! -d "$STORE" ] || mv "$STORE" "$STORE.kept"; library "$STORE" rain 1 ""
+wrong "it cannot be called rain: Onda has a library of that name" add ../drawn/rain.png
+run "pictures and libraries" 0 add ../drawn/ink.png rain ../drawn/fox.png ../drawn/fox.png
+check "each once, as they were named" is "$(grep '^how' "$TMP/out" | tr '\n' ' ')" "how: onda guide ink how: onda guide rain how: onda guide fox "
+out "its edge has one colour all round. To cut out what is drawn on it, add --cut"
+before=$(state); wrong 'there is no library "wnd"' add ../drawn/ink.png --cut wnd; wrong "cannot find gone.png" add gone.png
+wrong "--cut is for pictures, and here is none" add rain --cut
+no_picture() { # FILE WHY [--cut]
+  run "$2" 1 add "../drawn/$1" ${3:-}; err "$1: $2. Nothing was done"; check "nothing is left of $1" is "$(state)" "$before"
+}
+echo no > ../drawn/no.png; : > ../drawn/empty.png; draw ../drawn/clear.png black@0:s=9x9; draw ../drawn/faint.png red@.3:s=9x9
+draw ../drawn/snow.png white:s=20x20; draw ../drawn/film.avi red:s=16x16:r=25 "" 700
+for name in photo.png half.jpg; do ffmpeg -v error -y -f lavfi -i testsrc=s=300x200 -frames:v 1 ../drawn/$name; done
+head -c 3000 ../drawn/half.jpg > ../drawn/torn.jpg
+no_picture no.png "ffmpeg cannot read it as a picture"; no_picture empty.png "the file is empty"
+chmod 0 ../drawn/no.png; [ -r ../drawn/no.png ] || no_picture no.png "cannot read it: Permission denied"
+no_picture torn.jpg "the file is damaged or cut short: ffmpeg cannot read all of it"
+for name in clear.png faint.png; do no_picture $name "there is nothing to see in it: no point is more than half opaque"; done
+no_picture photo.png "--cut takes away paper of one colour round a drawing, and the edge of this picture has many" --cut
+no_picture fox.png "--cut is of no use: a part of the picture is transparent already" --cut
+no_picture snow.png "nothing is left of it without its paper" --cut
+draw ../drawn/thin.png red:s=3000x1; dots=drawbox=20:20:1:1:red:fill:replace=1,drawbox=300:200:1:1:red:fill:replace=1
+draw ../drawn/specks.png black@0:s=400x300 $dots; moving="split[a][b];[a]palettegen=reserve_transparent=1[p];[b][p]paletteuse"
+draw ../drawn/dots.gif black@0:s=400x300:r=5:d=0.6 "$dots,drawbox=200:90:1:1:blue:fill:replace=1:enable='eq(n,1)',$moving" 3
+for name in thin.png specks.png dots.gif; do
+  no_picture $name "all of it is too thin or too small to cut out. Draw it with bolder lines, or larger"
+done
+no_picture film.avi "it has more than 600 pictures: that is a video. Cut out a piece, such as its first two seconds: ffmpeg -i film.avi -t 2 piece.gif"
+mkdir ../without; ONDA_PATH=$TMP/without run "no ffmpeg" 2 add ../drawn/ink.png; err "ffmpeg is missing"
+check "the libraries are as before" is "$(state | grep library/)" "$(grep library/ <<< "$before")"
+run "cut out of its paper" 0 add ../drawn/ink.png --cut; out "one piece, painted from 48x32 colours"; out "replaced library/ink"
+check "what the one before left is gone" is "$(left)" ""
+draw ../drawn/many.gif black@0:s=40x30:r=50 drawbox=4:4:20:20:red:fill:replace=1 200; run "a GIF of 200 pictures" 0 add ../drawn/many.gif
+out "of its 200 pictures 67 are kept: it moves as fast as before, in larger steps"
+check "each with its time" grep -qF "let begins: [float] = [0, 0.06, 0.12," library/many/points.onda
+draw ../drawn/blink.gif black@0:s=400x300:r=5:d=0.6 "drawbox=40:40:90:90:red:fill:replace=1:enable='not(eq(n,1))',$moving" 3
+run "a GIF with an empty picture: it blinks" 0 add ../drawn/blink.gif; out "blink.gif: 400x300 points, 3 pictures in 0.6 s"
+check "the empty one is empty" grep -qx '  \[\],' library/blink/points.onda
+rm -r "$STORE"; [ ! -d "$STORE.kept" ] || mv "$STORE.kept" "$STORE"
+cd "$TMP" && wrong "not a workspace" add drawn/fox.png; cd options && wrong "libraries are for films written in Onda" add ../drawn/fox.png
+
 # ---- the first code of a new library goes to the end of a new film as it stands
 if [ $REAL = 1 ] && ! grep -qa "Put it there with: onda add" "$HOME_DIR/bin/onda-language"; then
   echo "skipped: the frame of a library needs a compiler that knows libraries"

@@ -11,9 +11,9 @@ let commands = [
   Command("new", "workspace -n NAME | library -n NAME", "make a folder for a new film, here; or the frame of a \
     library, in the film's library/ or here", "onda new workspace -n \"The hut\"",
     "a folder the-hut/ with the film, onda.conf and CLAUDE.md"),
-  Command("add", "[NAME | FOLDER]...", "list the libraries there are, or put some into the film with those \
-    they need",
-    "onda add cumulus", "library/NAME/ in the film, a copy"),
+  Command("add", "[NAME | FOLDER | PICTURE]...", "list the libraries there are, or put some into the film with those \
+    they need; or make one of a picture (png, jpg, gif ...), which then stands in the world, painted like the rest",
+    "onda add cumulus ../fox.png", "library/NAME/ in the film, a copy; of fox.png library/fox/"),
   Command("render", of_shots, "make the video, or a video of a part", "onda render 1:21-1:31",
     "out/FOLDER-720p.mp4, for a part with -shot05 or -0121.00-0131.00 before .mp4"),
   Command("still", "TIME", "make one picture, and say what it costs to draw", "onda still 1:18.5",
@@ -54,6 +54,9 @@ struct Choice { name, value, what: text; of: text }                    // of: th
 let choices_of = [
   Choice("--language", "L", "onda (as usual), the language made for films; or c", "new"),
   Choice("--replace", "", "also if somebody has changed the film's copy: the changes are lost", "add"),
+  Choice("--cut", "", "cut a drawing out of its paper: takes away the one colour round it, from the edge of the \
+    picture as far as it goes", "add"),
+  Choice("--name", "N", "what the picture is called in the film, where its file's name will not do", "add"),
   Choice("--size", "S", "480p 720p 1080p 4k or WIDTHxHEIGHT; gif and sheet: of each picture, 480 wide or \
     high as usual", "render still play gif sheet compare"),
   Choice("--pass", "N", "1 model; 2 colour, light and shadow; 3 marks on the ground, lines and powder, too; \

@@ -2,7 +2,7 @@
 # Runs the test suites, independent ones side by side. "make test" builds, then calls this.
 #
 #   tests/all.sh              compare, engine, engine-chip, bridge, look, cli, build, video, language,
-#                             library, what, layers, play
+#                             library, picture, what, layers, play
 #   tests/all.sh NAME...      only these
 #   tests/all.sh --real       with cli-real (tests/cli.sh --real) as well
 #
@@ -13,9 +13,9 @@
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd) || exit 2
 LOGS=$ROOT/build/tests
-ALL="compare engine engine-chip bridge look cli build video language library what layers play" # one at a time: this order
+ALL="compare engine engine-chip bridge look cli build video language library picture what layers play" # in this order
 # side by side: the longest first, and last those that run alone
-FIRST="bridge cli video compare engine engine-chip look language library what layers cli-real build play"
+FIRST="bridge cli video compare engine engine-chip look language library picture what layers cli-real build play"
 usage() { sed -n '4,7s/^# *//p' "$0" >&2; echo "NAME: $ALL cli-real" >&2; exit 2; }
 
 JOBS=${ONDA_TEST_JOBS:-3}
@@ -24,8 +24,8 @@ REAL= NAMED=
 for arg; do
   case $arg in
     --real) REAL=cli-real;;
-    compare | engine | engine-chip | bridge | look | cli | build | video | language | library | what | layers | play | \
-      cli-real) NAMED="$NAMED $arg";;
+    compare | engine | engine-chip | bridge | look | cli | build | video | language | library | picture | what | \
+      layers | play | cli-real) NAMED="$NAMED $arg";;
     *) usage;;
   esac
 done

@@ -20,7 +20,7 @@ and the film says `use NAME` at the top.
 
 | You want | Page |
 | --- | --- |
-| clouds, rain, a beam of light ... ready to use | `onda add` lists them; each brings a page. Several in one shot: `together` |
+| clouds, rain, a beam of light ... ready to use | `onda add` lists them; each brings a page. Several in one shot: `together`. A picture that you have (png, jpg, gif) stands in the film with `onda add fox.png` |
 | to know which command when, what to look at | `work` |
 | to look up a name or its arguments | `onda explain engine`: all calls, one after the other |
 | what looks wrong though it is allowed | `instead`: read it before the first shot |

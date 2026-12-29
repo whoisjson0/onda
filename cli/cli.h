@@ -98,7 +98,8 @@ extern int FILM_RATE;   // fps of onda.conf: with it a film in Onda counts its f
 void help(const char *command); // "": of all
 void guide(const char *page);   // "": lists them
 void new_library(const char *name);
-void add(const char *libraries, int is_replaced); // one a line; "": lists them
+void add(const char *libraries, int is_replaced, int is_cut, const char *name); // libraries, pictures: one a
+                                                  // line; "": lists them. name: of a picture, or ""
 void find_root(void);
 void enter_workspace(Settings *s);
 void new_workspace(const char *title, int language);
