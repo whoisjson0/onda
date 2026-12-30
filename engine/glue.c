@@ -6,7 +6,7 @@
 #include "engine-onda.c"
 #include "shadows.h"
 
-_Static_assert(PLAN_CAMS == 13 && ONDA_INKS == 32 && GRAIN_SIZE == 4096 &&
+_Static_assert(PLAN_CAMS == 13 && ONDA_INKS == 64 && GRAIN_SIZE == 4096 &&
                    GROUND == 1 && GRAIN_Y == 1 && ONDA_SOUND_RATE == 48000,
                "the .onda files have these, too");
 

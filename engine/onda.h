@@ -136,7 +136,7 @@ typedef struct { // a field left out (0) gets the default in brackets
 } Material;
 
 // ---- colours for one time of day ------------------------------------------------
-#define ONDA_INKS 32
+#define ONDA_INKS 64
 typedef struct {
   V ink[ONDA_INKS][3];   // marker colours: lit, half, shade
   V band[7];             // sky, horizon to zenith

@@ -155,6 +155,18 @@ fn coat(below: colour, m: Marker, c: Coat, at_: Place, wide0: float) -> colour {
 // the same as a colour, for a material of your own, such as the ground's. It wants
 // traits = [.even, .steady], gap = 0 and, on the ground, plain = true. zero: see Marked
 export fn marked(c: Ink, pen: Marker, zero: vec3 = (0, 0, 0)) -> colour {
+  // the thing's own directions: rows lie level on what stands, and run along x on what lies
+  let right = turned((1, 0, 0)); let up = turned((0, 1, 0)); let front = turned((0, 0, 1)); let p = spot.p - zero
+  let q = (dot(p, right), dot(p, up), dot(p, front))
+  let nx = abs(dot(spot.n, right)); let ny = abs(dot(spot.n, up)); let nz = abs(dot(spot.n, front))
+  return coats(c, pen, ny > .83 ? q.x : nx > 1.07 * nz ? q.z : q.x, ny > .83 ? q.z : q.y, q, 1)
+}
+// the same, but the thing says how its strokes run: up a trunk, along a bough, round a pot
+//   along: metres along a stroke, over: metres across it; spot.local can carry them, from a mesh or a ribbon. cross: how far
+//   the second and third coat are turned from the first: 1 they cross, 0 all run one way
+export fn marked_along(c: Ink, pen: Marker, along, over: float, cross: float = .4) -> colour =
+  coats(c, pen, along, over, (along, over, 0), cross)
+fn coats(c: Ink, pen: Marker, s, t_: float, q: vec3, cross: float) -> colour {
   let unit = spot.dist * (cam.cy / 540) / plan.zoom   // 1/1080 of the picture there, when the camera is closest
   let now = max(len(spot.p - cam.o), .001) / cam.zoom; let melts = smooth(.10, .32, spot.dist / plan.zoom / now)
   let level = spot.shadow ? -1.0 : spot.light
@@ -162,11 +174,6 @@ export fn marked(c: Ink, pen: Marker, zero: vec3 = (0, 0, 0)) -> colour {
   let whole = tone == 0 ? c.lit : tone == 1 ? c.half : c.shade
   let flat_ = mix(sheet.lit, whole, mix(pen.tip == .fine ? .3 : .8, 1, pen.press) * (.5 + .5 * pen.cover))
   if melts <= 0 { return flat_ }                      // far off, strokes are too small to be seen
-  // the thing's own directions: rows lie level on what stands, and run along x on what lies
-  let right = turned((1, 0, 0)); let up = turned((0, 1, 0)); let front = turned((0, 0, 1)); let p = spot.p - zero
-  let q = (dot(p, right), dot(p, up), dot(p, front))
-  let nx = abs(dot(spot.n, right)); let ny = abs(dot(spot.n, up)); let nz = abs(dot(spot.n, front))
-  let s = ny > .83 ? q.x : nx > 1.07 * nz ? q.z : q.x; let t_ = ny > .83 ? q.z : q.y
   // widths are powers of two times the marker's; near a step two are mixed
   let k = log2(max(unit, 1e-6)); let set = floor(k); let more = smooth(.70, 1, k - set)
   let gx = (q.x + .47 * q.z) / unit; let gy = (q.y + .39 * q.z) / unit                  // the paper: three grains, turned
@@ -179,7 +186,7 @@ export fn marked(c: Ink, pen: Marker, zero: vec3 = (0, 0, 0)) -> colour {
     var col = sheet.lit
     for n in 0..3 {
       // where a coat ends, it ends with its strokes, not in a line
-      let way = pen.way + (n == 0 ? 4° : n == 1 ? 38° : -33°); let far = s * cos(way) + t_ * sin(way)
+      let way = pen.way + (n == 0 ? 4° : n == 1 ? 38° : -33°) * cross; let far = s * cos(way) + t_ * sin(way)
       let over = t_ * cos(way) - s * sin(way)
       let ragged = .08 * (rnd(int(floor(over / wide)), int(floor(far / (9 * wide))), 51 + n) - .5)
       if n == 1 && level + ragged > lit_from { continue }

@@ -14,7 +14,7 @@ static float height(float x, float z) {
 static int kind(V p, V n) {
   if (p.x < 0)
     return GRASS;
-  return FILM_CASE == BAD_KIND ? 40 : FILM_CASE == NO_LIE ? RED : GRASS;
+  return FILM_CASE == BAD_KIND ? ONDA_INKS : FILM_CASE == NO_LIE ? RED : GRASS;
 }
 
 static const Lie lies[] = {{.tuft = 1}};

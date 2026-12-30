@@ -10,7 +10,7 @@ static float height(float x, float z) { return 0; }
 static int kind(V p, V n) {
   if (now < 1.5f || p.x < 3 || p.x > 3.3f)
     return GRASS;
-  return shot_id == 1 ? 40 : RED; // no such ink; an ink that has no entry in lie
+  return shot_id == 1 ? ONDA_INKS : RED; // no such ink; an ink that has no entry in lie
 }
 
 static const Lie lies[] = {{.tuft = 1}};

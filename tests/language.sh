@@ -480,6 +480,7 @@ shapes() { # skin(), ribbon(), plate() and so on: the film stops if one is not w
 a skin with a seam|2|s/round_a_row ? b % columns : b/b/
 a ribbon that runs backwards|4|s/, far - run)/, far + run)/
 a hole that is not cut|1|s/if p.y <= eye.y && q.y > eye.y {/if (p.y > eye.y) != (q.y > eye.y) {/
+a cut that goes the wrong way|1|s/if p.x < eye.x { continue }//
 a bevel wider than its plate|1|s,while by > bevel / 99 {,while by > bevel {,
 a body unrolled with a seam|9|s,a + 360° / sides\, far,b\, far,
 a band that is turned where it falls|10|s/stands ? norm(up) : first_side(way, up)/norm(up)/
@@ -820,9 +821,11 @@ material reeds_Head { ink = reeds_reed }' | sed 's/reeds_Head/Reeds_Head/' >> fi
   run "a stop in a library: the film" 1 sh -c "./film $W $H 1 0 1 > /dev/null"
   err "a stop in a library: the film" 'library/reeds/reeds.onda:13: in the library reeds: too far out: '
   with_reeds closed && chmod 000 library/reeds
-  run "a library that cannot be read" 1 "$COMPILER" check "$OWN" film.onda
+  if [ -r library/reeds ]; then echo "skipped: a library that cannot be read, for root may read everything"; else
+    run "a library that cannot be read" 1 "$COMPILER" check "$OWN" film.onda
+    err "a library that cannot be read" "library/reeds/: Permission denied"
+  fi
   chmod 755 library/reeds
-  err "a library that cannot be read" "library/reeds/: Permission denied"
   # A library that asks for kind, and the film has none: all land has the ink of material 1
   its='s/reed\.shade/asked(kind, foot).shade/; s/reed\.half)$/kind(foot, up_there(foot)).half)/
     $s/$/\nfn asked(of: fn(vec3, vec3) -> Ink, p: vec3) -> Ink = of(p, p)\nfn up_there(p: vec3) -> vec3 = p/'
@@ -1171,6 +1174,14 @@ all is right"
   out "onda explain" film.onda; out "onda explain" plan
   run "onda shots" 0 "$ONDA" shots; out "onda shots" "8.00  The hut on the hill"
   check "of a good film a build says no more" is "$(cat "$TMP/err")" "building the film"
+  # with -flto gcc says so if what a film knows of the engine is not what the engine has
+  mkdir "$TMP/finished" && cp film.onda onda.conf "$TMP/finished/"
+  echo 'pass finished[x, y]() -> colour { return distance_at(x, y) > 40 ? colour_at(x, y) : colour_at(x + 1, y) }' \
+    >> "$TMP/finished/film.onda"
+  cd "$TMP/finished" || exit 2
+  run "a film with a pass" 0 "$ONDA" shots
+  cd "$TMP/the-old-hut" || exit 2
+  check "of a film with a pass, too, a build says no more" is "$(cat "$TMP/err")" "building the film"
   mkdir "$TMP/c" && "$COMPILER" film --rate 24 "$OWN" "$TMP/c" film.onda
   check "its C is kept, for whoever looks for a fault" cmp "$TMP/c/film.c" .onda/build/*/film.c
   run "a still" 0 "$ONDA" still 0:03 --size 320x180

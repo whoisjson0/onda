@@ -201,9 +201,11 @@ on_exfat "new on exFAT" 0 new workspace -n exFAT
 check "its files" is "$(find exfat | wc -l | tr -d ' ')" 6; rm -r exfat; : > meanwhile
 on_exfat "new on exFAT, too late" 1 new workspace -n exFAT; err "cannot make the folder exfat: File exists"
 check "nothing was replaced" rmdir exfat; rm disk.* meanwhile
-mkdir shut && chmod 555 shut && cd shut
-run "a folder that cannot be written" 1 new workspace -n x; err "cannot make a folder here"
-cd .. && rmdir shut
+mkdir shut && chmod 555 shut
+if [ -w shut ]; then echo "skipped: a folder that cannot be written, for root may write everywhere"; else
+  cd shut && run "a folder that cannot be written" 1 new workspace -n x; err "cannot make a folder here"; cd ..
+fi
+rmdir shut
 mkdir -p broken/templates && /bin/cp -f "$HOME_DIR/templates/onda.conf" broken/templates/
 ONDA_HOME=broken run "missing templates" 1 new workspace -n x --language c
 err "templates/film.c"; err "Nothing was changed"

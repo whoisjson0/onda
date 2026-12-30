@@ -1,0 +1,28 @@
+// A gust goes through an oak in autumn, a fir, a willow and a redwood, and through the forest behind them
+use wind
+use markers
+use arboreal
+film "Arboreal" { haze_range = Haze(near: 120, far: 900, most: .8) }
+ink grass
+look day {
+  grass .74 .84 .40 | .40 .66 .38 | .14 .36 .42
+  sky     1 .93 .74 | .92 .92 .84 | .72 .88 .93 | .52 .80 .94 | .34 .68 .92 | .20 .56 .88 | .10 .42 .80
+  sun     1 .95 .78; haze .74 .86 .92; under .90 .62 .38
+}
+ground { size = 4096
+  fn height(x, z: float) -> float = 2 * noise(x / 40, z / 40, 1) + 90 * smooth(260, 900, hypot(x, z)) * noise(x / 200, z / 200, 2)
+  fn lie(here: Ink) -> Lie = Lie(length: .02, plain: true)
+}
+material Ground 1 { ink = grass; traits = [.even, .steady]; plain = true; gap = 0
+  paint = marked(grass, marker(.watercolour, press: .7, wide: 26)) }
+fn on(x, z: float) -> vec3 = (x, height(x, z), z)
+let wash = marker(.alcohol, press: .75, wide: 24)
+world {
+  arbor(on(-15, 2), .oak, height: 13, seed: 3, pen: wash, leaf: [arbor_gold, arbor_rust, arbor_gold], fall: .4)
+  arbor(on(-3, 6), .fir, height: 16, seed: 5, pen: wash); arbor(on(8, 3), .willow, height: 11, seed: 8, pen: wash)
+  arbor(on(19, 8), .redwood, height: 24, seed: 2, pen: wash)
+  for i in 0..9 { let x = -20 + 5 * i; shrub(on(x, -7 + 2 * (i % 3)), [.fern, .blossom, .tussock, .bush][i % 4], seed: i, pen: wash) }
+  forest((0, 0, 120), wide: 260, deep: 110, gap: 12, kinds: [.fir, .beech, .birch, .fir, .pine], seed: 4, pen: wash)
+}
+shot "A gust" 6s { wind = (mix(3, 23, smooth(.6, 1.2, t)), 0, 4); gusts = .5; wind_front = (-14, 0, 4)
+  camera = Camera(from: (0, 5, -36), to: (1, 8, 6), angle: 46°); sun = (-.6, .5, -.5) }

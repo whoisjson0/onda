@@ -1,13 +1,13 @@
 // looks.onda: the colours for the time of day.
 use system
 
-extern struct Look { ink: [[vec3; 3]; 32]; band: [vec3; 7]; sun, haze, under: vec3; lit: [vec3; 3] }
+extern struct Look { ink: [[vec3; 3]; 64]; band: [vec3; 7]; sun, haze, under: vec3; lit: [vec3; 3] }
 extern struct FrameRing { size, amount: float; c: vec3 }
 extern struct Sky {
   band: [vec3; 7]; disc: vec3; disc_size: float; ring: [FrameRing; 4]; cloud, opening: [vec3; 2]
   clouds: int; stars, drift, turn: float
 }
-extern struct Frame { ink: [[vec3; 3]; 32]; lit: [vec3; 3]; haze, under: vec3; sky: Sky }
+extern struct Frame { ink: [[vec3; 3]; 64]; lit: [vec3; 3]; haze, under: vec3; sky: Sky }
 
 // Half way between two looks colours go grey, so they are pushed back out.
 fn vivid(c: vec3, l: float) -> vec3 {

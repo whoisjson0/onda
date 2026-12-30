@@ -256,7 +256,7 @@ fn is_left_out(d: int) -> bool = decls[d].library > 0 && !decls[d].used
 fn is_in_film(d: int) -> bool = !decls[d].own && !is_left_out(d)       // the film has it or reaches it
 
 // ---- places for inks and materials ----
-let most_inks = 32
+let most_inks = 64
 let most_materials = 254
 fn give_places() {
   let inks = [i for d, i in film.inks if is_in_film(d)]

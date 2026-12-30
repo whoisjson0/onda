@@ -414,10 +414,10 @@ ink red = look.sun | look.haze | look.under
 === too_many_inks F
 film "One" { }
 use smoke
-@31 ink a#
+@63 ink a#
 look day { sky .34 .72 .94 | .34 .72 .94 | .28 .66 .93 | .24 .62 .93 | .20 .58 .92 | .16 .53 .91 | .10 .42 .86
   sun 1 .97 .80; haze .60 .74 .97; under 1 .46 .24
-@31 a# .5 .5 .5 | .5 .5 .5 | .5 .5 .5
+@63 a# .5 .5 .5 | .5 .5 .5 | .5 .5 .5
 }
 world { puff((0, 1, 0)) }
 shot "One" 2s { camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
@@ -426,7 +426,7 @@ ink grey = look.sun | look.haze | look.under
 ink red = look.sun | look.haze | look.under
 ink not_used = look.sun | look.haze | look.under
 export thing puff(p: vec3) { line(p, p + (0, 1, 0), .1, grey.lit); line(p, p + (0, 1, 0), .1, red.lit) }
---- library/smoke/a.onda:2:5: in the library smoke: a film can have 32 inks, and here are 33: 31 of the film, 2 of smoke
+--- library/smoke/a.onda:2:5: in the library smoke: a film can have 64 inks, and here are 65: 63 of the film, 2 of smoke
 === one_that_needs_another T
 use rain
 world { drop((0, 9, 0)) }

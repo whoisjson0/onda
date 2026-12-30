@@ -47,13 +47,13 @@ material Ground 1 { ink = felt_green; traits = [.even, .steady]; gap = 0; plain 
 
 Colours that are ready: `felt_red` `felt_orange` `felt_yellow` `felt_green` `felt_blue` `felt_violet` `felt_brown` `felt_grey`. The
 paper is `sheet`, its shade the black of the lines. All follow the look into the night; a row of that name in the look wins.
-`Kind`, `Tip` and `Marker` are types: a list is `let pens: [Marker] = [marker(.chalk), marker(.acrylic)]`.
+`Kind`, `Tip` and `Marker` are types: `let pens: [Marker] = [marker(.chalk), marker(.acrylic)]`. To say yourself how strokes run, up a trunk,
+down a waterfall: `paint = marked_along(ink, pen, spot.local.y, spot.local.x)`, metres along them and across; `cross: 0` all one way, 1 crossing.
 
 ## What goes wrong
 - **The film stops, two parts with one id:** another ink or marker wants another `id`.
 - **It looks flat:** the sun is behind the camera; let it come from the side. **All is pale:** `.watercolour` and `.highlighter` let the paper through. `press: .9`, or a darker ink.
 - **Small things turn to mush:** give them the same marker with `wide` halved, and `press: .9`.
-- **Stripes across a wall:** the light there is just at `lit_from`. Turn the sun a little.
 - **The chip does not draw it:** a film with a `pass` is drawn by the C engine. `Marked` without a pass runs on both.
 ## What it costs
 No triangles: it only colours what the film draws. With the C engine a picture full of it took two thirds longer than the

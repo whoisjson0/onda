@@ -229,9 +229,9 @@ extern var list: [text]
 --- 2:21: some crosses the border, and there only numbers, places, colours, structs of these and lists of fixed length pass, not a text
 --- 4:1: C has no [text]: numbers, places, colours, structs of these and lists of fixed length cross the border
 === ink33 T
-ink a1, a2, a3, a4, a5, a6, a7, a8, a9, b1, b2, b3, b4, b5, b6, b7, b8, b9, c1, c2, c3, c4, c5, c6, c7, c8, c9, d1, d2, d3, d4
+ink a1, a2, a3, a4, a5, a6, a7, a8, a9, b1, b2, b3, b4, b5, b6, b7, b8, b9, c1, c2, c3, c4, c5, c6, c7, c8, c9, d1, d2, d3, d4, d5, d6, d7, d8, d9, e1, e2, e3, e4, e5, e6, e7, e8, e9, f1, f2, f3, f4, f5, f6, f7, f8, f9, g1, g2, g3, g4, g5, g6, g7, g8, g9
 look night { rest from day }
---- 1:125: a film can have 32 inks, and here are 33
+--- 1:253: a film can have 64 inks, and here are 65
 === rate F
 film "Small" { rate = 100; tempo = "fast" }
 ink grass
@@ -1767,9 +1767,9 @@ shot "One" 2s { take = 1; k = 0 ~> 1; camera = Camera(from: (0, 2, -9), to: (0, 
 shot "Two" 3s { take = 1; k = 0 ~> 1; camera = Camera(from: (0, 2, -9), to: (0, 1, 0)) }
 --- 2:16: scenery is built once for the take of "One" and "Two", and this leans on k, which is not the same in both: a glide takes as long as its shot
 === inks_many T
-ink a1, a2, a3, a4, a5, a6, a7, a8, a9, b1, b2, b3, b4, b5, b6, b7, b8, b9, c1, c2, c3, c4, c5, c6, c7, c8, c9, d1, d2, d3, d4
---- -7:6: look day has no colours for a1, a2, a3, a4, a5, a6, a7, a8, a9, b1, b2, b3, b4, b5, b6, b7, b8, b9, c1, c2, c3, c4, c5, c6, c7, c8, c9, d1, d2, d3, d4. Give them, or take them over: rest from ANOTHER_LOOK
---- 1:125: a film can have 32 inks, and here are 33
+ink a1, a2, a3, a4, a5, a6, a7, a8, a9, b1, b2, b3, b4, b5, b6, b7, b8, b9, c1, c2, c3, c4, c5, c6, c7, c8, c9, d1, d2, d3, d4, d5, d6, d7, d8, d9, e1, e2, e3, e4, e5, e6, e7, e8, e9, f1, f2, f3, f4, f5, f6, f7, f8, f9, g1, g2, g3, g4, g5, g6, g7, g8, g9
+--- -7:6: look day has no colours for a1, a2, a3, a4, a5, a6, a7, a8, a9, b1, b2, b3, b4, b5, b6, b7, b8, b9, c1, c2, c3, c4, c5, c6, c7, c8, c9, d1, d2, d3, d4, d5, d6, d7, d8, d9, e1, e2, e3, e4, e5, e6, e7, e8, e9, f1, f2, f3, f4, f5, f6, f7, f8, f9, g1, g2, g3, g4, g5, g6, g7, g8, g9. Give them, or take them over: rest from ANOTHER_LOOK
+--- 1:253: a film can have 64 inks, and here are 65
 === material_seed T
 material Lamp 0 { ink = grass }
 material Lamb 255 { ink = grass }

@@ -1,0 +1,569 @@
+// arboreal: trees and shrubs drawn stroke by stroke with a marker, whose leaves live in the wind of the film.
+//   world { arbor((0, height(0, 20), 20), .redwood, height: 70, pen: marker(.watercolour, press: .6)) }
+// Strokes go where a hand would put them: up a trunk, along a limb, out from the middle of a bough to its needles,
+// down a clump of leaves. Every clump asks for the wind at its own place, and every leaf that stands out of it lies
+// down in it, turns its pale side up and trembles; in a storm leaves tear off, fly, land and run over the ground.
+// How fine a tree is drawn is chosen once a shot, by how near the camera ever comes.
+use wind
+use markers
+
+// The trees
+export enum Arbor { fir, pine, redwood, cedar, cypress, oak, beech, birch, maple, willow }
+// What grows below them
+export enum Shrub { bush, blossom, juniper, fern, tussock }
+
+// ---- colours: in the light, half in it, in the shade
+fn grey_of(c: colour) -> float = .3 * c.r + .6 * c.g + .1 * c.b
+fn day_of() -> colour {                               // white by day, by night the blue of the sky
+  let l = grey_of(look.sky[2])
+  return mix(mix(rgb(1, 1, 1), look.sun, .35) * clamp(.16 + 1.15 * l, .26, 1), look.sky[0] * rgb(1.35, 1.35, 1.25),
+    smooth(.55, .30, l))
+}
+fn lit_by(c: colour) -> colour = mix(look.haze, c, .95) * day_of()
+// Leaves of an oak, a maple, a bush
+export ink arbor_green = lit_by(#98C44C) | lit_by(#43924A) | lit_by(#184A4C)
+// Needles
+export ink arbor_deep = lit_by(#7FB262) | lit_by(#2F7A5A) | lit_by(#163F50)
+// Young leaves: birch, beech, willow, fern
+export ink arbor_fresh = lit_by(#B2CF54) | lit_by(#6AAA48) | lit_by(#266250)
+// Autumn, and the trees of a fairy tale
+export ink arbor_gold = lit_by(#FFD75A) | lit_by(#E9A93C) | lit_by(#A8683A)
+// Autumn, red
+export ink arbor_rust = lit_by(#F58A4A) | lit_by(#CC4B3C) | lit_by(#74284C)
+// Brown bark
+export ink arbor_bark = lit_by(#C79A74) | lit_by(#8A6256) | lit_by(#46304E)
+// Pale bark: birch, beech
+export ink arbor_pale = lit_by(#F2ECDF) | lit_by(#B9B2BE) | lit_by(#686488)
+// Red bark: redwood, pine
+export ink arbor_red = lit_by(#DD8C62) | lit_by(#A4543F) | lit_by(#562A46)
+
+// ---- what makes a kind. Lengths are in heights of the tree
+struct Habit {
+  tall: float                                         // metres, if one says nothing
+  thick: float                                        // radius of the trunk above its foot
+  bole: float                                         // how far up it goes
+  low, high, wide: float                              // of the crown: from, to, half its width
+  clumps: int                                         // of leaves; of conifers: rows of boughs
+  size, squash: float                                 // of a clump: its radius, how flat
+  tiers: int                                          // the clumps lie in so many floors; 0: anywhere
+  hang: float                                         // how its leaves point: 1 down, -1 up
+  leaf: float                                         // how long a stroke for leaves is, of a clump
+  soft: float                                         // how far it gives way to the wind
+  boughs: int                                         // 0: a crown of clumps; else so many boughs a row
+}
+fn habit(kind: Arbor) -> Habit {
+  if kind == .fir { return Habit(18, .018, .98, .07, 1, .22, 21, 0, 0, 0, .8, .34, .7, 9) }
+  if kind == .redwood { return Habit(70, .032, .97, .32, 1, .125, 25, 0, 0, 0, .9, .36, .35, 6) }
+  if kind == .pine { return Habit(20, .020, .88, .52, 1, .25, 19, .092, .46, 0, -.7, .34, .7, 0) }
+  if kind == .cedar { return Habit(22, .034, .92, .22, .98, .42, 34, .105, .26, 6, -.6, .28, .45, 0) }
+  if kind == .cypress { return Habit(18, .020, .90, .05, 1, .085, 30, .058, 1.9, 0, -1, .50, 1, 0) }
+  if kind == .beech { return Habit(24, .026, .72, .24, 1, .31, 38, .098, .72, 0, .4, .19, .8, 0) }
+  if kind == .birch { return Habit(15, .015, .94, .28, 1, .19, 26, .068, .9, 0, 1, .25, 1.3, 0) }
+  if kind == .maple { return Habit(16, .025, .62, .26, 1, .38, 34, .115, .74, 0, .5, .21, .9, 0) }
+  if kind == .willow { return Habit(13, .038, .55, .52, 1, .46, 26, .115, .62, 0, 1, .22, 1.4, 0) }
+  return Habit(15, .038, .50, .26, .98, .52, 50, .104, .70, 0, .3, .18, .75, 0)
+}
+
+// ---- one plant in this picture
+struct Plant {
+  h: Habit
+  kind: Arbor
+  foot: vec3
+  tall: float
+  seed: int
+  own: vec3                                           // its wind
+  fine: int                                           // 4 close by, 3 near, 2, 1, 0 at the horizon
+  bend: vec3                                          // where the wind has its top, of its height
+  bare: float                                         // the share of its leaves that is gone
+  pen, thin, nib: Marker                              // for broad places, for what is small, and for single leaves
+  leaf, wood: [Ink]
+}
+
+// ---- in the wind
+fn is_film(own: vec3) -> bool = len(own - wind) < 1e-6
+fn blows(own, p: vec3, time: float) -> vec3 = is_film(own) ? wind_then(p, time) : wind_at(p, own)
+// How hard it presses, 0 to about 1, and where to: 3 m/s .03, 10 .23, 20 .55, 30 .73
+fn press_of(v: vec3) -> vec3 { let s = hypot(v.x, v.z); return (v.x, 0, v.z) * (s / (s * s + 330)) }
+fn pressed(own, p: vec3) -> vec3 =                    // what is slow feels the mean of the last half second
+  (press_of(blows(own, p, t)) + press_of(blows(own, p, t - .17)) + press_of(blows(own, p, t - .36))) / 3
+// A mast that swings in its own time, driven by the wind of the last seconds: past where the wind would hold it, and
+// back past the upright when the gust is over
+fn swung(own, top: vec3, swing: float, steps: int) -> vec3 {
+  let quick = 360° / swing; let d = swing * 2 / steps
+  var lean = (0.0, 0.0, 0.0); var all = 0.0
+  for i in 0..steps {
+    let ago = (i + .5) * d; let share = exp(-quick * .17 * ago) * sin(quick * ago)
+    all += share; lean += press_of(blows(own, top, t - ago)) * share
+  }
+  return lean / all
+}
+// The strongest wind that it has had in this shot: a leaf that is gone does not come back
+fn worst(own, p: vec3) -> float {
+  var most = len(blows(own, p, 0))
+  for i in 1..int(min(t, 40) * 2) + 1 { most = max(most, len(blows(own, p, i * .5))) }
+  return most
+}
+// A place of the tree, leaning
+fn leant(c: Plant, q: vec3) -> vec3 {
+  let y = clamp(q.y / c.tall, 0, 1.1); let k = c.tall * y * y
+  return c.foot + q + c.bend * k - (0, .5 * dot(c.bend, c.bend) * k, 0)
+}
+// How a clump gives way: with the wind, and round where it hangs, each in its own time
+fn gives(c: Plant, f: vec3, far: float, i: int) -> vec3 {
+  let much = len(f); if much < .002 { return (0, 0, 0) }
+  let a = t * (2.1 + 1.6 * rnd(i, c.seed, 11)) + 360° * rnd(i, c.seed, 12); let to = f / much
+  let side = (-to.z, 0, to.x); let k = far * c.h.soft * much
+  return to * (k * (.55 + .22 * sin(a))) + side * (k * .20 * sin(1.7 * a)) + (0,
+      k * (.16 * sin(1.3 * a) - .14 * much), 0)
+}
+
+// ---- strokes. The values of a material need an id of their own: it is made of them
+fn mark_of(c: colour) -> int = int(c.r * 4000) * 31 + int(c.g * 4000) * 1009 + int(c.b * 4000) * 5
+fn id_of(c: Ink, m: Marker, more: int) -> int = hash(mark_of(c.lit) + mark_of(c.half) + 7 * mark_of(c.shade),
+  int(m.press * 999) + 1000 * int(m.wide * 20) + int(m.way * 700),
+  int(m.bleed * 99) + 100 * int(m.cover * 99) + 7919 * more
+    + 104729 * int(m.rim * 99 + 99)) & 65535
+// Foliage of a clump: strokes run along the clump's own y. No dark edge: leaves have none
+material Leaves (c: Ink, pen: Marker) {
+  ink = sheet; traits = [.even, .steady, .casts, .nocrease, .noedge, .local]; gap = 0; paint = leafy(c, pen)
+}
+// The last two bits of its id say which way: a clump's place is no value of the part, or each would need an id
+fn leafy(c: Ink, pen: Marker) -> colour {
+  let l = spot.local; let n = norm(l + (1e-6, 0, 0)); var m = pen; m.way += [68°, 84°, 102°, 118°][spot.id & 3]
+  let lies = abs(n.y) > .83
+  return marked_along(c, m, lies ? l.x : abs(n.x) > 1.07 * abs(n.z) ? l.z : l.x, lies ? l.z : l.y, 1)
+}
+// What brings along how its strokes run: spot.local is (metres along, metres across)
+material Bough (c: Ink, pen: Marker) {
+  ink = sheet; traits = [.even, .steady, .casts, .nocrease, .noedge, .local]; gap = 0
+  paint = marked_along(c, pen, spot.local.x, spot.local.y, .5)
+}
+material Trunk (c: Ink, pen: Marker) {
+  ink = sheet; traits = [.even, .steady, .casts, .nocrease, .local]; gap = 0
+  paint = marked_along(c, pen, spot.local.x, spot.local.y, .25)
+}
+// A single stroke of leaves, as wide as the pen for them makes it: wide is that of a leaf, metres
+thing dab(p, way: vec3, wide: float, c: colour, nib: Marker) {
+  line(p, p + way, wide * min(.42 + .058 * nib.wide, 1.7) * (.7 + .5 * nib.press), c, Pen(min: .55 + .5 * nib.press,
+      taper: nib.tip != .bullet))
+}
+// How many more strokes a fine pen sets than a broad one
+fn dense(nib: Marker) -> float = clamp(2.9 / (1 + .16 * nib.wide), .55, 2.2)
+
+// ---- wood
+// A trunk or limb along a way. r: its radius at each place; flutes: folds of old bark, that run up it
+thing wood_along(c: Plant, way: [vec3], r: [float], sides: int, flutes: float, ink_: Ink, id: int) {
+  let n = way.count; if n < 2 { return }
+  var ps: [vec3] = []; var marks: [vec3] = []; var run = 0.0; let whole = way[n - 1] - way[0]
+  let side = norm(cross(whole, abs(whole.y) > .8 * len(whole) ? (0, 0, 1) : (0, 1, 0)) + (1e-6, 0, 0))
+  for p, j in way {
+    let to = norm(way[min(j + 1, n - 1)] - way[max(j - 1, 0)] + (0, 1e-6, 0)); let u = norm(side - to * dot(side, to))
+    let v = cross(to, u); if j > 0 { run += len(p - way[j - 1]) }
+    let folds = flutes * exp(-2.2 * j / (n - 1.0))
+    for i in 0..=sides {
+      let a = 360° * i / sides
+      let f = 1 + folds * (.62 * sin(5 * a + id) + .38 * sin(8 * a + 2 * id + .4 * j))
+      ps += [p + (u * cos(a) + v * sin(a)) * (r[j] * f)]; marks += [(run, a * r[0], 0)]
+    }
+  }
+  mesh(sides, ps, Trunk(ink_, c.pen, id: id_of(ink_, c.pen, 0)), marks)
+}
+// The middle of the trunk, not quite straight; x: 0 the foot, 1 its top
+fn stem(c: Plant, x: float) -> vec3 {
+  let k = c.tall * (c.h.boughs > 0 ? .004 : c.h.wide > .25 ? .030 : .014) * x
+  return (k * wander(2.1 * x + .3, c.seed + 50), c.tall * c.h.bole * x, k * wander(2.1 * x + .3, c.seed + 90))
+}
+fn girth(c: Plant, x: float) -> float {               // wide at the foot
+  let old = c.kind == .redwood ? .95 : c.kind == .oak || c.kind == .cedar ? .7 : .45
+  return c.tall * c.h.thick * (1 + old * exp(-15 * x)) * mix(1, c.h.boughs > 0 ? .06 : .34, pow(x, .9))
+}
+thing trunk(c: Plant) {
+  let n = c.fine >= 2 ? 9 : 4; let ink_ = c.wood[0]
+  if c.fine < 1 {
+    line(leant(c, (0, 0, 0)), leant(c, stem(c, .7)), 1.7 * c.tall * c.h.thick, ink_.half, Pen(min: .7)); return
+  }
+  let xs = [pow(j / (n - 1.0), 1.5) for j in 0..n]
+  let way = [leant(c, stem(c, x) - (0, x == 0 ? .02 * c.tall : 0, 0)) for x in xs]
+  let sides = c.fine >= 3 ? (c.kind == .redwood ? 26 : 14) : c.fine == 2 ? 9 : 5
+  let folds = c.fine >= 2 ? (c.kind == .redwood ? .16 : c.kind == .oak || c.kind == .cedar ? .10 : .04) : 0
+  wood_along(c, way, [girth(c, x) for x in xs], sides, folds, ink_, c.seed & 63)
+  if c.fine < 2 { return }
+  // single strokes of the pen: bark
+  let many = c.fine >= 3 ? 70 : 26; let r0 = c.tall * c.h.thick
+  for i in 0..many {
+    let x = .015 + .8 * pow(rnd(i, c.seed, 21), 1.35); let a = 360° * rnd(i, c.seed, 22); let r = girth(c, x) * 1.02
+    let out = (cos(a), 0, sin(a)); if dot(out, cam.o - c.foot) < 0 { continue }
+    let tone = dot(out, norm(sun)) + .5 * (rnd(i, c.seed, 23) - .5)
+    let ring = c.kind == .birch                       // a birch has marks that lie across
+    let long = ring ? (0, 0, 0) : (0, r0 * (1.2 + 2.6 * rnd(i, c.seed, 24)), 0)
+    let b = a + (ring ? 50° + 40° * rnd(i, c.seed, 25) : 5°); let p = stem(c, x)
+    line(leant(c, p + out * r), leant(c, p + (cos(b), 0, sin(b)) * (r * (ring ? 1.02 : .99)) + long),
+      r0 * (ring ? .16 : .09), ring || tone < .35 ? ink_.shade : ink_.half, Pen(min: .8, taper: true))
+  }
+}
+
+// ---- a crown of clumps
+// i of n places on its outline, evenly spread; y from -1 to 1
+fn on_crown(c: Plant, i, n: int) -> vec3 {
+  let u = (i + .5) / n; let a = 137.5° * i + 50° * (rnd(i, c.seed, 31) - .5) + 360° * rnd(0, c.seed, 32)
+  var y = mix(-.62, .96, u) + .16 * (rnd(i, c.seed, 33) - .5)
+  if c.h.tiers > 0 { y = (floor((y + 1) / 2 * c.h.tiers) + .5) / c.h.tiers * 2 - 1 + .16 * (rnd(i, c.seed,
+      34) - .5) + .10 * (rnd(int((y + 1) * 3), c.seed, 38) - .5) }
+  let flat_ = c.kind == .cypress ? pow(clamp((1.02 - y) / 1.5, 0, 1), .8) * min(1, 1.55 + 1.2 * y)
+    : c.kind == .cedar ? clamp(1.15 - .62 * (y + 1) / 1.6, .16, 1) : sqrt(max(1 - y * y, .04))
+  let out = flat_ * (.70 + .30 * sqrt(rnd(i, c.seed, 35)))
+  return (cos(a) * out, clamp(y, -.8, .95), sin(a) * out)
+}
+thing clumps(c: Plant) {
+  let k = c.h; let n = c.fine == 4 ? k.clumps * 4 : c.fine == 3 ? div(k.clumps * 9,
+      5) : c.fine == 2 ? div(k.clumps * 7, 5) : c.fine == 1 ? max(div(k.clumps, 2), 9) : c.kind == .cypress ? 4 : 5
+  let more = c.fine == 4 ? .58 : c.fine == 3 ? .80 : c.fine == 2 ? .88 : c.fine == 1 ? 1.34
+    : c.kind == .cypress ? 2.3 : 2.35
+  let middle = (k.low + k.high) / 2 * c.tall; let half = (k.high - k.low) / 2 * c.tall
+  let calm = pressed(c.own, c.foot + (0, middle, 0))
+  for i in 0..n {
+    let o = on_crown(c, i, n); let r = k.size * c.tall * more * (.80 + .45 * rnd(i, c.seed,
+        36)) * (c.kind == .cypress ? 1.05 - .62 * smooth(.2, 1, o.y) : 1)
+    let inner = 1 - .55 * r / (k.wide * c.tall)
+    let rest = (o.x * k.wide * c.tall * inner, middle + o.y * (half - .4 * r * k.squash),
+        o.z * k.wide * c.tall * inner)
+    let f = c.fine >= 2 ? pressed(c.own, c.foot + rest) : calm
+    let q = rest + gives(c, f, .22 * c.tall * k.wide + .35 * r, i)
+    if c.fine >= 1 && i % (c.fine == 4 ? 5 : 3) == 0 && c.kind != .cypress {           // the limb that carries it
+      let x = clamp((rest.y / c.tall - (k.tiers > 0 ? .02 : .20) * k.high) / k.bole, .30, .97)
+      let from = stem(c, x); let r1 = girth(c, x) * .46
+      let knee = mix(from, q, .5) + (0, (k.tiers > 0 ? .02 : -.05) * c.tall, 0)
+      let steps = c.fine >= 3 ? 6 : 4; var way: [vec3] = []; var rs: [float] = []
+      for j in 0..steps {
+        let u = j / (steps - 1.0) * .92
+        way += [leant(c, from * ((1 - u) * (1 - u)) + knee * (2 * u * (1 - u)) + q * (u * u))]
+        rs += [r1 * (1 - .82 * u)]
+      }
+      wood_along(c, way, rs, c.fine >= 3 ? 7 : 4, 0, c.wood[c.wood.count - 1], i)
+    }
+    if c.bare < .97 { clump(c, leant(c, q), r, k.squash, f, o, i) }
+    if k.hang == 1 && c.kind == .willow && c.bare < .97 { strands(c, rest, q, r, f, i) }
+  }
+}
+// One clump: a soft body with the strokes of a broad marker, and single leaves that stand out of it
+thing clump(c: Plant, p: vec3, r0, squash: float, f, out: vec3, i: int) {
+  let r = r0 * sqrt(1 - .8 * c.bare); let much = min(len(f), 1)
+  let which = c.leaf[int(rnd(i, c.seed, 41) * c.leaf.count)]
+  let flows = much > .002 ? norm(f) : (1, 0, 0)
+  let hair = norm((0, 1, 0) * (1 - .6 * much) + flows * (1.1 * much) + (.0003, 0, .0002))
+  let axis = norm(cross((0, 1, 0), hair) + (.0001, 0, 0)); let lean = acos(clamp(hair.y, -1, 1))
+  place (p, turn: lean, axis: axis) {
+    lump((0, 0, 0), r, Leaves(which, c.thin, id: (id_of(which, c.thin, 1) & 65532) + (hash(i, c.seed, 42) & 3)),
+      squash: squash * (1 + .35 * much), rough: .55, seed: c.seed * 13 + i,
+      around: c.fine >= 3 ? 12 : c.fine == 2 ? 9 : 6,
+      down: c.fine >= 3 ? 7 : c.fine == 2 ? 5 : 4)
+  }
+  if c.fine < 1 { return }
+  let many = int([0, 40, 150, 340, 420][c.fine] * dense(c.nib) * (1 - c.bare)); let to_sun = norm(sun)
+  for j in 0..many { leaf_of(c, which, p, r, squash * (1 + .35 * much), axis, lean, flows, much, to_sun,
+      i * 1024 + j) }
+}
+fn tilted(v, axis: vec3, a: float) -> vec3 =          // as `place` turns the clump
+  a < .01 ? v : v * cos(a) + cross(axis, v) * sin(a) + axis * (dot(axis, v) * (1 - cos(a)))
+// Leaves come as a hand sets them down: four or five strokes side by side, then the next few somewhere else
+thing leaf_of(c: Plant, which: Ink, p: vec3, r, squash: float, axis: vec3, lean: float, flows: vec3, much: float,
+    to_sun: vec3, id: int) {
+  let few = div(id, 5); let needles = c.h.hang < 0
+  let edge = few % 5 < 3               // most stand out over the edge
+  let a = 360° * rnd(few, c.seed, 43); let y = 1.75 * rnd(few, c.seed, 44) - .80; let s = sqrt(max(1 - y * y, 0))
+  let long = c.h.leaf * r * (.65 + .6 * rnd(id, c.seed, 47)) * [1, 1.5, 1.05, .82, .80][c.fine] * (edge ? 1.25 : 1)
+  let out = (cos(a) * s, y, sin(a) * s); let luck = (rnd(few, c.seed, 49) - .5, rnd(few, c.seed, 50) - .5, rnd(few,
+      c.seed, 58) - .5)
+  // out of the clump and as this kind holds its leaves; in the wind along with it, each trembling in its own time
+  let beat = t * (7 + 6 * rnd(id, c.seed, 45)) + 360° * rnd(id, c.seed, 46)
+  let shake = min(much * 2.2, .75) * sin(beat); let side = (-flows.z, 0, flows.x)
+  let way = norm((out.x * (edge ? 1.1 : .6), .45 * out.y - .8 * c.h.hang, out.z * (edge ? 1.1 : .6)) * (1 - .75 * much)
+    + luck * (needles ? .5 : 1.2) + flows * (2.3 * much) + (side * .7 + (0, 1, 0)) * shake
+    + (rnd(id, c.seed, 59) - .5, rnd(id, c.seed, 60) - .5, 0) * .35)
+  let next = norm(cross(way, out) + (1e-5, 0, 0)) * ((id % 5 - 2) * (needles ? .30 : .52) * long / r)
+    + way * (.3 * (rnd(id, c.seed, 57) - .5) * long / r)
+  let d = norm(out + next); let o = p + tilted((d.x * r, d.y * r * squash, d.z * r), axis,
+      lean) * (edge ? 1.02 + .10 * rnd(few, c.seed, 39) : 1.0)
+  // a few leaves have the colour of the next clump, so that clumps do not end like balls
+  let own = rnd(few, c.seed, 40) < .34 ? c.leaf[int(rnd(few, c.seed, 37) * c.leaf.count)] : which
+  // its tone is that of the body there; a gust turns the pale sides up
+  let l = .72 * dot(d, to_sun) + .34 * d.y + .60 * (rnd(few, c.seed, 48) - .5) + .30 * (rnd(id, c.seed, 48) - .5)
+  let pale = much > .22 && sin(beat * .63) > .55
+  let col = pale ? mix(own.lit, sheet.lit, .35) : l > .34 ? own.lit : l > -.10 ? own.half : own.shade
+  dab(o - way * (needles ? 0 : .35 * long), way * long, (needles ? .15 : .40) * long, col, c.nib)
+}
+// What hangs from a willow: long strokes, that swing like ropes
+thing strands(c: Plant, rest, q: vec3, r: float, f: vec3, i: int) {
+  if rest.y > .93 * c.tall { return }
+  let many = c.fine >= 3 ? 22 : c.fine == 2 ? 11 : c.fine == 1 ? 5 : 3; let which = c.leaf[i % c.leaf.count]
+  for j in 0..many {
+    if rnd(i, j, c.seed + 51) < c.bare { continue }
+    let id = i * 40 + j; let a = 360° * rnd(id, c.seed, 52); let k = r * (.5 + .5 * rnd(id, c.seed, 53))
+    let from = q + (cos(a) * k, -.1 * r, sin(a) * k); let low = c.tall * (.06 + .22 * rnd(id, c.seed, 54))
+    let long = max(from.y - low, .1) * mix(.55, 1, rnd(id, c.seed, 55)); let steps = c.fine >= 2 ? 5 : 3
+    let beat = t * 1.5 + 5 * rnd(id, c.seed, 56) + .5 * from.x; var last = leant(c, from)
+    let tone = dot(norm((cos(a), .3, sin(a))), norm(sun)) + .7 * (rnd(id, c.seed, 57) - .5)
+    let col = tone > .3 ? which.lit : tone > -.3 ? which.half : which.shade
+    for s in 1..=steps {
+      let u = s / (steps * 1.0); let swing = long * u * u
+      let next = leant(c, from - (0, long * u * (1 - .35 * min(len(f), 1) * u), 0) + f * (.95 * swing)
+        + (-f.z, 0, f.x) * (.35 * swing * sin(beat - 1.6 * u)) + (.012 * swing * sin(beat * .7 - 2 * u), 0, 0))
+      line(last, next, c.tall * (c.fine >= 2 ? .0085 : .016) * (1.1 - .5 * u), col, Pen(min: .9, taper: s == steps))
+      last = next
+    }
+  }
+}
+
+// ---- rows of boughs
+fn reach_of(c: Plant, x: float) -> float {            // half the width at a height of the crown, 0 to 1
+  if c.kind == .redwood { return c.h.wide * min(pow(max(1 - x, 0), .55) * 1.05, .55 + 1.6 * x) }
+  return c.h.wide * pow(max(1 - x, 0), .82) * min(1, .80 + 2 * x)
+}
+thing boughs(c: Plant) {
+  let k = c.h; let calm = pressed(c.own, c.foot + (0, .6 * c.tall, 0))
+  let rows = c.fine >= 2 ? k.clumps : c.fine == 1 ? div(k.clumps * 2, 3) : 5
+  for i in 0..rows {
+    let x = (i + .5 * rnd(i, c.seed, 61)) / rows; let y = mix(k.low, k.high, x) * c.tall
+    let far = max(reach_of(c, x), .022) * c.tall * (c.fine < 1 ? 1.12 : 1)
+    if c.fine < 2 { skirt(c, y, far, (k.high - k.low) * c.tall / rows, calm, i); continue }
+    let many = x > .92 ? 5 : k.boughs + (i & 1)
+    for j in 0..many {
+      let id = i * 16 + j; if rnd(id, c.seed, 62) < (c.kind == .redwood ? .10 : 0) { continue }
+      let a = 360° * (j + .55 * rnd(id, c.seed, 63)) / many + 77° * i
+      bough(c, y + .03 * c.tall * (rnd(id, c.seed, 64) - .5), a, far * (.78 + .40 * rnd(id, c.seed, 65)), x, id)
+    }
+  }
+  let top = leant(c, (0, c.tall, 0)); line(leant(c, (0, .955 * c.tall, 0)), top, .006 * c.tall, c.leaf[0].half,
+      Pen(min: 1, taper: true))
+}
+// Far away a row is one skirt with a torn hem
+thing skirt(c: Plant, y, far, step: float, f: vec3, i: int) {
+  let n = c.fine == 1 ? 14 : 8; var ps: [vec3] = []; var marks: [vec3] = []; let which = c.leaf[i % c.leaf.count]
+  let p = stem(c, 0) + (0, y, 0) + gives(c, f, .3 * far, i)
+  for row in 0..3 { for j in 0..=n {
+    let a = 360° * j / n + 40° * i; let teeth = row < 2 ? 1 : j % 2 == 0 ? 1.12 : .74 + .2 * rnd(j % n, i, c.seed)
+    let r = [.04, .55, 1][row] * far * teeth; let low = [1.15, .35,
+        -.42][row] * step * (row == 2 ? .8 + .3 * teeth : 1)
+    ps += [leant(c, p + (cos(a) * r, low, sin(a) * r))]; marks += [(r + (1.15 * step - low) * .6, a * far * .7, 0)]
+  } }
+  mesh(n, ps, Bough(which, c.thin, id: id_of(which, c.thin, 9)), marks)
+}
+// One bough: a roof of needles with a torn edge, whose strokes run from its middle outwards
+thing bough(c: Plant, y, a, long, x: float, id: int) {
+  let old = c.kind == .redwood; let out = (cos(a), 0, sin(a)); let aside = (-sin(a), 0, cos(a))
+  let from = stem(c, 0) + (0, y, 0); let which = c.leaf[int(rnd(id, c.seed, 71) * c.leaf.count)]
+  let f = pressed(c.own, c.foot + from + out * long * .6)
+  let sink = (old ? .42 : mix(.42, -.35, x * x)) + .16 * (rnd(id, c.seed, 72) - .5)     // the lower, the more it hangs
+  let rows = c.fine >= 3 ? 7 : 5; var ps: [vec3] = []; var marks: [vec3] = []
+  let wide = long * (old ? .42 : .34) * (.85 + .4 * rnd(id, c.seed, 73)); let push = gives(c, f, .55 * long, id)
+  let keep = sqrt(1 - .7 * c.bare); let slope = 1.1
+  for j in 0..=rows {
+    let u = j / (rows * 1.0); let run = long * mix(.06, 1, u)
+    let ridge = from + out * run + (0, long * (.10 * u - sink * u * u + .16 * u * u * u), 0) + push * (u * u)
+    let w = wide * keep * (j == rows ? 0.02 : min(1, .35 + 2.2 * u) * pow(1.06 - u, .62)) * (j % 2 == 1 ? 1.16 : .80)
+    for s in [-1.0, -.5, 0, .5, 1] {
+      let e = abs(s) * w; ps += [leant(c, ridge + aside * (s * w) + out * (.42 * e) - (0, .50 * e * (.6 + abs(s)), 0))]
+      marks += [(e + .45 * run, (run - .8 * e) * slope + (s < 0 ? 31 : 0), 0)]
+    }
+  }
+  mesh(4, ps, Bough(which, c.thin, id: id_of(which, c.thin, 9)), marks)
+  // needles that stand out over the edge, and hang
+  let many = int((c.fine >= 3 ? 40 : 14) * dense(c.nib) * (1 - c.bare)); let much = min(len(f), 1)
+  let to_sun = norm(sun)
+  for n in 0..many {
+    let k = id * 128 + n; let u = .14 + .86 * rnd(k, c.seed, 74); let s = n % 2 == 0 ? 1 : -1
+    let run = long * mix(.06, 1, u)
+    let w = wide * keep * min(1, .35 + 2.2 * u) * pow(1.06 - u, .62) * (.55 + .45 * rnd(k, c.seed, 75))
+    let ridge = from + out * run + (0, long * (.10 * u - sink * u * u + .16 * u * u * u), 0) + push * (u * u)
+    let shake = .5 * min(much * 2, .7) * sin(t * (8 + 5 * rnd(k, c.seed, 76)) + 9 * u)
+    let way = norm(aside * (s * (.9 - .5 * u)) + out * (.75 + .5 * u) - (0, .62 * c.h.hang - shake, 0) + f * 1.3)
+    let o = ridge + aside * (s * w) + out * (.42 * w) - (0, .7 * w - .02 * long, 0)
+    let l = .55 * dot(norm(aside * s + out + (0, .8, 0)), to_sun) + .5 * (rnd(k, c.seed, 77) - .3)
+    let size = c.h.leaf * wide * (.55 + .6 * rnd(k, c.seed, 78))
+    dab(leant(c, o), way * size, .20 * size, l > .34 ? which.lit : l > -.05 ? which.half : which.shade, c.nib)
+  }
+}
+
+// ---- leaves that let go
+// They sink as leaves do, swinging to and fro and turning over; the wind takes them along. Down on the ground they lie,
+// until it blows hard enough to roll them on
+thing let_go(crown, half: vec3, many: int, share: float, size: float, leaf: [Ink], own: vec3, seed: int, nib: Marker) {
+  for i in 0..many {
+    let life = 11.0; let clock = t / life + rnd(i, seed, 81); let turn = floor(clock); let age = (clock - turn) * life
+    let id = i + 211 * int(turn); let born = t - age
+    let q = crown + (half.x * (2 * rnd(id, seed, 82) - 1), half.y * (1.6 * rnd(id, seed, 83) - 1),
+        half.z * (2 * rnd(id, seed, 84) - 1)) * .8
+    let v = len(blows(own, q, born)); if rnd(id, seed, 85) > share + .9 * smooth(9, 25, v) { continue }
+    let sinks = 1.05 + .7 * rnd(id, seed, 86); let falls = max(q.y - height(q.x, q.z), 0) / sinks
+    let film = is_film(own); let up = min(age, falls)
+    let flown = film ? wind_run(q, born, born + up) : (own.x, 0, own.z) * up
+    let low = (q.x + .86 * flown.x, 0, q.z + .86 * flown.z)
+    // on the ground the wind is slower, and grass holds them back
+    let since = max(age - falls, 0); let speed = len(blows(own, (low.x, height(low.x, low.z) + .3, low.z), t))
+    let rolls = since > 0 ? (film ? wind_run((low.x, height(low.x, low.z) + .3, low.z), t - since, t) : own * since)
+      * (.40 * smooth(3.5, 11, v)) : (0, 0, 0)
+    let beat = age * (2.2 + 1.5 * rnd(id, seed, 87)) + 9 * rnd(id, seed, 88)
+    let swing = since > 0 ? 0 : min(age, 1) * .42
+    let x = low.x + rolls.x + swing * sin(beat); let z = low.z + rolls.z + swing * cos(.8 * beat)
+    let ground = height(x, z); let hop = since > 0 ? .5 * smooth(5, 14, speed) * abs(sin(3.1 * beat)) * rnd(id, seed,
+        89) : 0
+    let y = since > 0 ? ground + .03 + hop : max(q.y - sinks * age - .14 * cos(2 * beat), ground + .03)
+    let still = since > 0 && speed < 4; let spin = still ? 9 * rnd(id, seed, 88) : beat * 1.7
+    let way = norm((cos(spin), still || since > 0 && hop < .05 ? 0 : .8 * sin(beat * 1.3), sin(spin)))
+    let grown = size * smooth(0, .25, age) * smooth(life, life - .6, age); if grown < .001 { continue }
+    let c = leaf[int(rnd(id, seed, 90) * leaf.count)]; let tone = sin(beat * 1.3)
+    line((x, y, z) - way * grown, (x, y, z) + way * grown, grown * (still ? 1.1 : .5 + .8 * abs(tone)),
+      tone > -.2 ? c.lit : c.half, Pen(min: 1.1, most: 16, taper: true))
+  }
+}
+
+// ---- what one calls
+fn usual_leaf(kind: Arbor) -> [Ink] {
+  if kind in [.fir, .pine, .cedar, .cypress] { return [arbor_deep] }
+  if kind == .redwood { return [arbor_deep, arbor_deep, arbor_green] }
+  if kind in [.beech, .birch, .willow] { return [arbor_fresh, arbor_fresh, arbor_green] }
+  return [arbor_green, arbor_green, arbor_fresh]
+}
+fn usual_wood(kind: Arbor) -> [Ink] {
+  if kind in [.redwood, .pine] { return [arbor_red] }
+  return kind == .birch ? [arbor_pale, arbor_bark] : kind == .beech ? [arbor_pale] : [arbor_bark]
+}
+fn matters(foot: vec3, tall: float) -> bool {         // is it in the picture, or does its shadow fall there?
+  if seen(foot + (0, .5 * tall, 0), .75 * tall) { return true }
+  let s = norm(sun); let far = (-s.x, 0, -s.z) * (tall * min(1 / max(s.y, .05), 4))
+  return seen(foot + far * .5, .7 * tall) || seen(foot + far, .7 * tall)
+}
+fn small_tip(pen: Marker, k: float) -> Marker { var m = pen; m.wide = max(pen.wide * k, 2); return m }
+// A tree.
+//   kind: which, .redwood or .willow
+//   height: metres; left out, as that kind usually is
+//   pen: with what marker it is coloured; nib: the finer pen that sets every leaf on it, leaf by leaf.
+//   leaf, bark: one ink or several, which it mixes; left out, its own
+//   leaves: 1 full, 0 bare. fall: how many leaves come down in still air, 0 to 1; a storm takes more by itself
+//   wind: left out, that of the film. near: 2 finer, .5 coarser than it would be
+export thing arbor(foot: vec3, kind: Arbor = .oak, height: float = 0, seed: int = 0, pen: Marker = marker(.alcohol),
+    nib: Marker = marker(.fineliner),
+    leaf: [Ink] = [], bark: [Ink] = [], leaves: float = 1, fall: float = 0, wind: vec3 = wind, near: float = 1) {
+  let h = habit(kind); let tall = height > 0 ? height : h.tall; let colours = leaf.count > 0 ? leaf : usual_leaf(kind)
+  let middle = foot + (0, (h.low + h.high) / 2 * tall, 0); let fades = h.boughs > 0 || h.hang < 0
+  let px = near * tall / stroke_size(foot + (0, .5 * tall, 0))
+  let fine = px > 1000 ? 4 : px > 380 ? 3 : px > 170 ? 2 : px > 42 ? 1 : 0
+  if fine >= 1 && (fall > 0 || !fades) && leaves > 0 && seen(middle, 3 * tall) {
+    let half = (h.wide, (h.high - h.low) / 2, h.wide) * tall
+    let_go(middle, half, fine >= 3 ? 260 : fine == 2 ? 170 : 40, .8 * fall, clamp(.016 * tall, .12, .34), colours,
+        wind, seed, pen)
+  }
+  if !matters(foot, tall) { return }
+  let torn = fades ? 0 : .55 * smooth(15, 36, worst(wind, middle))
+  var c = Plant(h, kind, foot, tall, seed, wind, fine, (0, 0, 0), clamp(1 - leaves * (1 - torn), 0, 1), pen,
+    small_tip(pen, kind == .redwood || fine < 2 ? .42 : .5), nib, colours, bark.count > 0 ? bark : usual_wood(kind))
+  c.bend = fine >= 1 ? swung(wind, middle, clamp(.17 * tall, 1.4, 6), fine >= 2 ? 26 : 12) * (.34 * h.soft)
+    : pressed(wind, middle) * (.3 * h.soft)
+  trunk(c); if h.boughs > 0 { boughs(c) } else { clumps(c) }
+}
+// What grows below the trees.
+//   kind: .bush, .blossom with flowers, .juniper, .fern, .tussock of grass
+//   size: metres across. The other settings are those of arbor; flower: the ink of the blossoms
+export thing shrub(foot: vec3, kind: Shrub = .bush, size: float = 0, seed: int = 0, pen: Marker = marker(.alcohol),
+    nib: Marker = marker(.fineliner),
+    leaf: [Ink] = [], flower: Ink = arbor_rust, wind: vec3 = wind, near: float = 1) {
+  let wide = size > 0 ? size : kind == .tussock ? 1.1 : kind == .fern ? 1.8 : 2.6
+  if !seen(foot + (0, .4 * wide, 0), wide) { return }
+  let colours = leaf.count > 0 ? leaf : kind == .fern ? [arbor_fresh] : kind == .juniper ? [arbor_deep] : [arbor_green]
+  let px = near * wide / stroke_size(foot + (0, .3 * wide, 0)); let fine = px > 150 ? 3 : px > 60 ? 2 : px > 16 ? 1 : 0
+  if kind == .fern || kind == .tussock { blades(foot, kind == .fern, wide, seed, colours, wind, fine, nib); return }
+  let h = Habit(wide, .01, .2, 0, .7, .4, 9, .2, .75, 0, kind == .juniper ? -1 : .1, kind == .juniper ? .5 : .34,
+      1.2, 0)
+  let c = Plant(h, .oak, foot, wide, seed, wind, fine, (0, 0, 0), 0, pen, small_tip(pen, .42), nib, colours,
+      [arbor_bark])
+  let n = fine >= 2 ? 9 : fine == 1 ? 5 : 2
+  for i in 0..n {
+    let a = 137.5° * i + 360° * rnd(0, seed, 101); let u = sqrt((i + .3) / n)
+    let r = wide * (fine == 0 ? .36 : fine == 1 ? .25 : .20) * (1.15 - .35 * u) * (.85 + .3 * rnd(i, seed, 102))
+    let tall = kind == .juniper ? 1.5 : 1.0; let x = foot.x + cos(a) * .36 * wide * u
+    let z = foot.z + sin(a) * .36 * wide * u
+    let rest = (x, height(x, z) + r * .35 + wide * .26 * tall * (1 - u * u), z); let f = pressed(wind, rest)
+    let p = rest + gives(c, f, .22 * wide * (1.1 - u), i)
+    clump(c, p, r, kind == .juniper ? 1.25 : .82, f, (0, 0, 0), i)
+    if kind != .blossom || fine < 1 { continue }
+    for j in 0..(fine == 3 ? 16 : fine == 2 ? 8 : 4) {
+      let id = i * 32 + j; let b = 360° * rnd(id, seed, 103); let y = .1 + .85 * rnd(id, seed, 104)
+      let s = sqrt(1 - y * y)
+      let o = p + (cos(b) * s, .85 * y, sin(b) * s) * (r * 1.06); let k = r * .11 * (.7 + .6 * rnd(id, seed, 105))
+      let lit = dot((cos(b) * s, y, sin(b) * s), norm(sun)) > .1
+      for e in 0..3 { let g = 60° * e + b; let w = (cam.right * cos(g) + cam.up * sin(g)) * k
+        line(o - w, o + w, .8 * k, lit ? flower.lit : flower.half, Pen(min: 1.1)) }
+    }
+  }
+}
+// Fronds of a fern, or blades of grass: each an arch that the wind lays over
+thing blades(foot: vec3, fern: bool, wide: float, seed: int, leaf: [Ink], own: vec3, fine: int, nib: Marker) {
+  let n = fern ? (fine >= 2 ? 11 : fine == 1 ? 7 : 4) : (fine == 3 ? 44 : fine == 2 ? 26 : fine == 1 ? 10 : 4)
+  let f = pressed(own, foot + (0, .5 * wide, 0)); let steps = fine >= 2 ? (fern ? 9 : 4) : 3
+  for i in 0..n {
+    let a = 137.5° * i + 40° * rnd(i, seed, 111); let long = wide * (fern ? .62 : .8) * (.7 + .5 * rnd(i, seed, 112))
+    let flat_ = fern ? .62 + .3 * rnd(i, seed, 113) : .12 + .55 * rnd(i, seed, 113); let out = (cos(a), 0, sin(a))
+    let c = leaf[i % leaf.count]; let beat = t * (3 + 2 * rnd(i, seed, 114)) + 7 * rnd(i, seed, 115)
+    let tone = .7 * dot(out, norm(sun)) + .9 * rnd(i, seed, 116) - .25
+    let base = tone > .45 ? c.lit : tone > .05 ? c.half : c.shade
+    let root = foot + out * (.05 * wide) + (fern ? (0, 0, 0) : (cos(5 * a), 0, sin(5 * a)) * (.13 * wide))
+    var last = root
+    for s in 1..=steps {
+      let u = s / (steps * 1.0); let give = f * (long * u * u * (.8 + .25 * sin(beat - u))) + (-f.z, 0,
+          f.x) * (.22 * long * u * u * sin(1.4 * beat))
+      let up = long * (1.15 * u - (fern ? .95 : .55) * flat_ * 1.25 * u * u) * (1 - .4 * len(f) * u)
+      let next = root + out * (long * flat_ * u) + (0, up, 0) + give
+      line(last, next, wide * (fern ? .016 : .022) * (1.15 - .8 * u), fern ? c.half : base, Pen(min: .9,
+          taper: s == steps))
+      if fern && fine >= 1 {                          // the leaflets, both ways, shorter to the tip
+        let way = norm(next - last); let side = norm(cross(way, (0, 1, 0)) + (1e-5, 0, 0))
+        let k = long * .30 * sin(180° * pow(1 - .9 * u, .8)) + .02 * long
+        for e in [-1, 1] { for m in 0..(fine == 3 ? 3 : 1) {
+          let o = mix(last, next, (m + .5) / 3); let sway = .12 * sin(beat * 1.7 + 3 * u + e) * min(3 * len(f), 1)
+          let bright = e * dot(side, norm(sun)) + .8 * (rnd(i * 32 + s * 3 + m, seed, 117) - .4)
+          dab(o, (side * e + way * .55 - (0, .25 - sway, 0)) * k, (fine == 3 ? .24 : .5) * k,
+              bright > .15 ? c.lit : bright > -.35 ? c.half : c.shade, nib)
+        } }
+      }
+      last = next
+    }
+  }
+}
+// Leaves that lie about and fly up when it blows, metres r round a place.
+//   fall: how many are on their way down in still air
+export thing leaf_fall(centre: vec3, r: float = 12, tall: float = 9, many: int = 160, fall: float = .6,
+    leaf: [Ink] = [arbor_gold, arbor_rust],
+    size: float = .16, seed: int = 0, wind: vec3 = wind, pen: Marker = marker(.alcohol)) {
+  if !seen(centre + (0, .5 * tall, 0), 3 * (r + tall)) { return }
+  let_go(centre + (0, .55 * tall, 0), (r, .5 * tall, r), many, fall, size, leaf, wind, seed, pen)
+}
+fn anywhere(p: vec3) -> bool = true
+// A forest on the ground of the film, with undergrowth.
+//   centre, wide, deep: where, metres along x and z. gap: from tree to tree.
+//   height: of a tree, as a share of its usual one
+//   kinds: which, by luck; one named twice comes twice as often. under: shrubs for each tree, 0 none
+//   free: false where nothing may stand: a path, the subject
+export thing forest(centre: vec3, wide: float = 160, deep: float = 100, gap: float = 9, height: float = 1,
+    seed: int = 0,
+    kinds: [Arbor] = [.fir, .fir, .oak, .beech], under: float = .6, pen: Marker = marker(.alcohol),
+    nib: Marker = marker(.fineliner), leaf: [Ink] = [],
+    fall: float = 0, wind: vec3 = wind, near: float = .6, free: fn(vec3) -> bool = anywhere) {
+  let nx = max(int(wide / gap), 1); let nz = max(int(deep / gap), 1)
+  for i in 0..nx { for j in 0..nz {
+    let id = i * 131 + j; let u = (i + .15 + .7 * rnd(id, seed, 121)) / nx * 2 - 1
+    let v = (j + .15 + .7 * rnd(id, seed, 122)) / nz * 2 - 1
+    if u * u + v * v > 1.05 + .5 * (rnd(id, seed, 123) - .5) { continue }
+    let x = centre.x + .5 * wide * u; let z = centre.z + .5 * deep * v; let foot = (x, land(x, z) - .15, z)
+    let kind = kinds[int(rnd(id, seed, 124) * kinds.count)]
+    if free(foot) { arbor(foot, kind, height: habit(kind).tall * height * (.72 + .5 * rnd(id, seed, 125)),
+        seed: seed * 7 + id, pen: pen, nib: nib, leaf: leaf, fall: fall, wind: wind, near: near) }
+    for k in 0..int(under + rnd(id, seed, 126)) {
+      let a = 360° * rnd(id, k, seed + 127); let far = gap * (.3 + .4 * rnd(id, k, seed + 128))
+      let sx = x + cos(a) * far; let sz = z + sin(a) * far
+      let at_ = (sx, land(sx, sz) - .05, sz)
+      if free(at_) { shrub(at_, [.bush, .fern, .bush, .tussock, .fern][int(5 * rnd(id, k, seed + 129))],
+          seed: seed * 11 + id + k, pen: pen, nib: nib, wind: wind, near: near) }
+    }
+  } }
+}
+fn land(x, z: float) -> float = height(x, z)          // in forest and arbor `height` is a tree's

@@ -189,7 +189,7 @@ typedef struct { // a field left out (0) gets the default in brackets
 } Material;
 
 // ---- colours for one time of day ------------------------------------------------
-#define ONDA_INKS 32
+#define ONDA_INKS 64
 typedef struct {
   V ink[ONDA_INKS][3];   // marker colours: lit, half, shade
   V band[7];             // sky, horizon to zenith
@@ -1364,6 +1364,10 @@ fault can hide behind that, so look at new ones.
   farthest corner, since one just before the camera may lie millions of pixels away; `plane_between()` in
   `both/runs.onda` takes cross products instead of `aa * bb - ab * ab`; and an edge that two triangles share is
   cut at the near plane from the same end, so that both cut it alike. `early` films keep the older ways.
+- **Which side of a line?** A cross product of floats gets the wrong sign where three corners almost lie in one line, and
+  with `-ffast-math` and fused multiply-add even where they do. The window frames of `plate` lost their holes by that. So
+  `turn_left()` in `language/own/shapes.onda` is C (`onda-film.h`) and works in doubles, which hold the products of two
+  differences of floats without rounding: its sign is right in every build.
 - **A long thin triangle blurs places.** `Spot.local` comes from where the pixel lies in its triangle, and
   floats run out: on a strip .1 m wide about 100 m from the origin it was wrong by up to .001 m at 320 times
   its width and .006 m at 1000 times. A film that calls `tri()` or `quad()` with paint by place on something
@@ -2513,7 +2517,7 @@ and an M1 or later; the refusal before macOS 15 was only imitated).
    needs another interface; wait until a film asks. The hut film draws its footpath as a kind of ground.
 3. **Only one ground**, a height for each x and z. Caves and overhangs must be built from shapes with a
    `hole`.
-4. **Numbers**: 60,000 powder puffs a frame (more are left out, with one warning), 254 materials, 32 inks,
+4. **Numbers**: 60,000 powder puffs a frame (more are left out, with one warning), 254 materials, 64 inks,
    part ids to 65535.
 5. **Marker sizes were tuned for one film.** Haze and the small shadow map can be set. Other constants, such as
    the 900 m of the big shadow map, cannot. Add a field when a second film needs it, not before.

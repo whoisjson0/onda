@@ -3933,7 +3933,7 @@ static S_Names v_by_onda;
 static L_S_Names v_seen_from = {0, 0, STAYS_};
 static const int v_ink_type = 12;
 static const int v_look_type = 14;
-static const int v_most_inks = 32;
+static const int v_most_inks = 64;
 static const int v_material_type = 13;
 static bool v_asks_facts = false;
 static Str v_tempo_digits = {"120", 3, LITERAL_};
