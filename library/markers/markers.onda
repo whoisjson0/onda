@@ -1,0 +1,263 @@
+// markers: things coloured with a marker: which one, with what tip, how hard it is pressed, how much it bleeds.
+//   let felt = marker(.alcohol, tip: .chisel, press: .8, bleed: .1)
+//   world { box((0, 2, 0), (3, 2, 2), Marked(stone, felt)) }
+//   pass lines[x, y]() -> colour { return pen_lines(x, y, marker(.brushpen)) }
+// A thing gets up to three coats, as on paper: one all over, one more laid across it where it is half lit, a third
+// in the shade. What does not cover lets the paper and the coats below through. The strokes are cut out of the thing's
+// own space by planes, so they meet round every corner. Every pixel works out the strokes over it.
+
+// What is in the marker
+export enum Kind { permanent, alcohol, watercolour, acrylic, fineliner, brushpen, highlighter, chalk }
+// Its end. chisel: broad one way, thin the other. bullet: round. brush: swells and ends in a point. fine: single lines
+export enum Tip { usual, chisel, bullet, brush, fine }
+// A marker as `marker` makes it. Of its values a film may change those that `marker` takes
+export struct Marker {
+  tip: Tip = .chisel
+  press, bleed, wide, way: float = 0
+  cover: float = 1                                    // how much it hides of what is below
+  rim: float = 0                                      // darker towards the edge of a stroke; below 0: it stands up
+  streak: float = 0                                   // lines along a stroke, of the fibres
+  grain: float = 0                                    // how much it leaves out of rough paper
+  pool: float = 0                                     // lighter and darker clouds, where it was wet
+}
+// What a marker is like if one says no more: the presets
+fn usual(kind: Kind) -> Marker {
+  if kind == .permanent { return Marker(.bullet, .75, .35, 13, 0, cover: .90, rim: .16, streak: .22, grain: .08, pool: .10) }
+  if kind == .alcohol { return Marker(.chisel, .65, .40, 30, 0, cover: .66, rim: .20, streak: .10, grain: 0, pool: .20) }
+  if kind == .watercolour { return Marker(.brush, .50, .75, 36, 0, cover: .56, rim: .60, streak: .04, grain: .22, pool: .80) }
+  if kind == .acrylic { return Marker(.bullet, .85, 0, 17, 0, cover: 1, rim: -.55, streak: .16, grain: .04, pool: 0) }
+  if kind == .fineliner { return Marker(.fine, .60, .05, 2.2, 0, cover: .94, rim: 0, streak: 0, grain: .03, pool: 0) }
+  if kind == .brushpen { return Marker(.brush, .60, .10, 11, 0, cover: .96, rim: .08, streak: .50, grain: .30, pool: 0) }
+  if kind == .highlighter { return Marker(.chisel, .55, .12, 40, 0, cover: .56, rim: .24, streak: .40, grain: .04, pool: .05) }
+  return Marker(.bullet, .50, 0, 22, 0, cover: .86, rim: 0, streak: .16, grain: .66, pool: 0)        // chalk
+}
+// a marker: what is in it, and if wanted another tip and hand. What is left out is as that marker usually is
+//   press: 0 barely touching, the paper shows; 1 leaning on it, solid; bleed: 0 a clean edge, 1 it runs into the paper
+//   wide: a stroke's width, in 1/1080 of the picture's height; way: how far strokes are turned from level, an angle
+export fn marker(kind: Kind = .alcohol, tip: Tip = .usual, press: float = -1, bleed: float = -1, wide: float = 0,
+    way: float = 0) -> Marker {
+  var m = usual(kind)
+  if tip != .usual && tip != m.tip {                  // the same ink out of another end
+    if wide <= 0 { m.wide = tip == .fine ? 2.4 : tip == .bullet ? 15 : tip == .brush ? 20 : 30 }
+    m.tip = tip
+  }
+  if press >= 0 { m.press = min(press, 1) }
+  if bleed >= 0 { m.bleed = min(bleed, 1) }
+  if wide > 0 { m.wide = wide }
+  m.way = way
+  return m
+}
+
+// The paper: below what does not cover, and between strokes. Lit is the sheet, shade the black of a line
+export ink sheet = mix(#FFFAEE, look.sky[0], .2) * day_of() | mix(#D8CCC8, look.haze, .3) * day_of() |
+  mix(#1A1218, look.under, .08) * day_of()
+// The light that a sky gives: by day white, by night blue like the sky itself
+fn day_of() -> colour {
+  let l = .3 * look.sky[2].r + .6 * look.sky[2].g + .1 * look.sky[2].b
+  return mix(rgb(1, 1, 1) * clamp(.16 + 1.15 * l, .26, 1), look.sky[0] * rgb(1.35, 1.35, 1.25), smooth(.55, .30, l))
+}
+
+// A box of colours, for a film without its own: each in the light, half in it, in the shade.
+
+// A warm red
+export ink felt_red = in_light(#F0604E) | in_light(#C43C54) | in_light(#6E2050)
+// Orange
+export ink felt_orange = in_light(#FA9C40) | in_light(#DC6A3A) | in_light(#8A3448)
+// Yellow, that turns to orange in the shade
+export ink felt_yellow = in_light(#FFD24A) | in_light(#F09C34) | in_light(#A6543E)
+// A leaf green
+export ink felt_green = in_light(#86B85A) | in_light(#3E8C62) | in_light(#1C4C58)
+// A clear blue
+export ink felt_blue = in_light(#4AAECE) | in_light(#2A78B4) | in_light(#20407C)
+// Violet
+export ink felt_violet = in_light(#A884D0) | in_light(#7656AC) | in_light(#3E2E74)
+// Brown, for wood
+export ink felt_brown = in_light(#C8926A) | in_light(#96604E) | in_light(#54304A)
+// A warm grey, for stone and streets
+export ink felt_grey = in_light(#C4BEC6) | in_light(#8E8AA2) | in_light(#4C4A6C)
+fn in_light(c: colour) -> colour = mix(look.haze, c, .94) * day_of()
+
+// ---- one coat ----
+// Ink on ink gets richer, not grey
+fn deeper(c: colour, by: float) -> colour = by > 0 ? mix(c, c * c * .86, min(1.7 * by, 1)) : c * (1 - by)
+struct Coat { col: colour; way: float; seed: int; dense: float }      // dense: how close a fine tip sets its lines
+struct Place {                                        // of a pixel on the thing
+  s, t: float                                         // metres along the strokes and across them
+  dot: float                                          // one pixel here, in metres
+  tooth: float                                        // how high the paper stands here, 0 to 1
+}
+// How much of the row's stroke is here, and how far inside its edge
+struct Trace { cover, deep, luck, rest: float }        // rest: how near to where the pen stood still
+fn trace(m: Marker, at_: Place, row: int, pitch, wide: float, seed: int) -> Trace {
+  let fine = m.tip == .fine; let luck = rnd(row, seed, 1)
+  let v = at_.t - (row + .5 + (m.tip == .fine ? .34 : .16) * (luck - .5)) * pitch
+  let long = pitch * (m.tip == .brush ? 7 : m.tip == .fine ? 26 : 11) * (.8 + .5 * rnd(row, seed, 2))
+  let slant = m.tip == .chisel ? .55 * v : 0          // it is cut off aslant
+  let b = (at_.s + slant) / long + 9 * rnd(row, seed, 3)
+  let n = floor(b); let e = b - n; let own = rnd(row, int(n), seed + 4)
+  let end = min(e, 1 - e) * long                      // metres to where the pen was set down or lifted
+  var half = wide / 2
+  if m.tip == .brush { half *= .42 + (.66 + .14 * m.press) * sqrt(max(sin(180° * e), 0)) }
+  if m.tip == .fine { half *= .62 + .76 * noise(at_.s / (7 * pitch), row, seed + 5) }
+  half *= 1 + .10 * (noise(at_.s / (1.7 * pitch), row, seed + 6) - .5)
+  if m.bleed > 0 {                                    // the ink creeps along the fibres
+    let far = noise(at_.s / (.62 * wide), at_.t / (.50 * wide), seed + 7) - .45
+    let near = noise(at_.s / (.17 * wide), at_.t / (.21 * wide), seed + 8) - .5
+    half += wide * m.bleed * (.10 + .34 * far + .16 * near)
+  }
+  // light hands lift the pen between two strokes, heavy ones run one into the next
+  if own > .25 + .75 * m.press {
+    if m.tip == .bullet { let far = clamp(half - end, 0, half); half = sqrt(max(half * half - far * far, 0)) }
+    else if m.tip == .chisel { half = min(half, end * 4) }
+    if m.tip == .fine && e < .16 * own { half = 0 }
+  }
+  let soft = at_.dot + .20 * wide * m.bleed; let deep = half - abs(v)
+  let cover = clamp(deep / soft + .5, 0, 1) * min(1, 2 * half / at_.dot)
+  let stood = hypot(end, v) / (.42 * wide)
+  return Trace(cover, deep, own, fine ? 0 : m.bleed * exp(-stood * stood) * smooth(.35, .75, own))
+}
+fn coat(below: colour, m: Marker, c: Coat, at_: Place, wide0: float) -> colour {
+  let fine = m.tip == .fine
+  // a chisel is broad only for strokes across its edge
+  let broad = m.tip == .chisel ? .45 + .55 * abs(cos(c.way - m.way)) : 1.0
+  let pitch = wide0 * broad * (fine ? mix(4.6, 2.3, c.dense) : .92)
+  let wide = wide0 * broad * (fine ? .55 + .75 * m.press + .5 * c.dense : .74 + .42 * m.press)
+  let wave = .10 * pitch * sin(at_.s / (6.5 * pitch) + c.seed) 
+    + (fine ? .5 * pitch * (noise(at_.s / (11 * pitch), at_.t / (7 * pitch), c.seed) - .5) : 0)
+  let own = Place(at_.s, at_.t + wave, at_.dot, at_.tooth)
+  let here = int(floor(own.t / pitch)); var dried = below               // each stroke over the dry one before it
+  var wet = (0, 0, 0) * 1.0; var most = 0.0; var sum_ = 1e-6           // or into it, while it is wet
+  let dry = m.grain * (1.05 - .75 * m.press) + (fine ? 0 : .30 * (1 - m.press) * (1 - m.press))
+  let cloud = m.pool <= 0 ? 0.0 : m.pool * (noise(at_.s / (3.1 * wide0), at_.t / (2.3 * wide0), 31)
+    + .5 * noise(at_.s / (.9 * wide0), at_.t / (.9 * wide0), 32) - .75)
+  for k in -1..2 {
+    let row = here + k; let q = trace(m, own, row, pitch, wide, c.seed)
+    if q.cover <= 0 { continue }
+    var a = q.cover * m.cover * (.72 + .28 * m.press) * (1 + .6 * cloud) * (1 + .5 * q.rest)
+    let fibre = noise(at_.s / (9 * wide0), own.t / (.085 * wide0), c.seed + row & 63)
+    if dry > 0 {                                      // the pen skips the hollows of the paper
+      let high = at_.tooth * .72 + fibre * .28
+      a *= smooth(dry - .13, dry + .13, high)
+    }
+    var col = deeper(c.col, .10 * (q.luck - .5) + m.streak * .5 * (fibre - .5) + .24 * cloud + .30 * q.rest)
+    if m.rim > 0 { col = deeper(col, .55 * m.rim * (.35 + 1.1 * q.luck) * exp(-max(q.deep, 0) / (.055 * wide + .7 * at_.dot))) }
+    if m.rim < 0 {                                    // thick paint: a bright edge and a dark one
+      let edge = exp(-max(q.deep, 0) / (.07 * wide + .5 * at_.dot)); let side = own.t > (row + .5) * pitch ? 1 : -1
+      col = deeper(col, .28 * m.rim * edge * side)
+    }
+    a = clamp(a, 0, 1); dried = mix(dried, col, a)
+    wet += (col.r, col.g, col.b) * a; most = max(most, a); sum_ += a
+  }
+  return mix(dried, mix(below, rgb(wet.x / sum_, wet.y / sum_, wet.z / sum_), most), min(1.25 * m.bleed, 1))
+}
+
+// ---- a surface ----
+// the same as a colour, for a material of your own, such as the ground's. It wants
+// traits = [.even, .steady], gap = 0 and, on the ground, plain = true. zero: see Marked
+export fn marked(c: Ink, pen: Marker, zero: vec3 = (0, 0, 0)) -> colour {
+  let unit = spot.dist * (cam.cy / 540) / plan.zoom   // 1/1080 of the picture there, when the camera is closest
+  let now = max(len(spot.p - cam.o), .001) / cam.zoom; let melts = smooth(.10, .32, spot.dist / plan.zoom / now)
+  let level = spot.shadow ? -1.0 : spot.light
+  let tone = spot.shadow ? 2 : level > lit_from ? 0 : level > half_from ? 1 : 2
+  let whole = tone == 0 ? c.lit : tone == 1 ? c.half : c.shade
+  let flat_ = mix(sheet.lit, whole, mix(pen.tip == .fine ? .3 : .8, 1, pen.press) * (.5 + .5 * pen.cover))
+  if melts <= 0 { return flat_ }                      // far off, strokes are too small to be seen
+  // the thing's own directions: rows lie level on what stands, and run along x on what lies
+  let right = turned((1, 0, 0)); let up = turned((0, 1, 0)); let front = turned((0, 0, 1)); let p = spot.p - zero
+  let q = (dot(p, right), dot(p, up), dot(p, front))
+  let nx = abs(dot(spot.n, right)); let ny = abs(dot(spot.n, up)); let nz = abs(dot(spot.n, front))
+  let s = ny > .83 ? q.x : nx > 1.07 * nz ? q.z : q.x; let t_ = ny > .83 ? q.z : q.y
+  // widths are powers of two times the marker's; near a step two are mixed
+  let k = log2(max(unit, 1e-6)); let set = floor(k); let more = smooth(.70, 1, k - set)
+  let gx = (q.x + .47 * q.z) / unit; let gy = (q.y + .39 * q.z) / unit                  // the paper: three grains, turned
+  let tooth = .5 + .62 * (noise(gx / 3.1, gy / 3.1, 41) - .5) + .55 * (noise((gx + .7 * gy) / 4.3, (gy - .7 * gx) / 4.3, 42) - .5)
+    + .45 * (noise((gx - .4 * gy) / 9.5, (gy + .4 * gx) / 9.5, 43) - .5)
+  var all = (0, 0, 0) * 1.0
+  for i in 0..2 {
+    let share = i == 1 ? more : 1 - more; if share <= 0 { continue }
+    let wide = pen.wide * exp2(set + i)
+    var col = sheet.lit
+    for n in 0..3 {
+      // where a coat ends, it ends with its strokes, not in a line
+      let way = pen.way + (n == 0 ? 4° : n == 1 ? 38° : -33°); let far = s * cos(way) + t_ * sin(way)
+      let over = t_ * cos(way) - s * sin(way)
+      let ragged = .08 * (rnd(int(floor(over / wide)), int(floor(far / (9 * wide))), 51 + n) - .5)
+      if n == 1 && level + ragged > lit_from { continue }
+      if n == 2 && level + ragged > half_from { continue }
+      let c_ = Coat(n == 0 ? c.lit : n == 1 ? c.half : c.shade, way, 60 + 7 * n, n == 0 ? 0 : n == 1 ? .5 : 1)
+      col = coat(col, pen, c_, Place(far, over, 1.1 * now, tooth), wide)
+    }
+    all += (col.r, col.g, col.b) * share
+  }
+  return mix(flat_, rgb(all.x, all.y, all.z), melts)
+}
+// a part for every shape: which of the film's inks, and with what marker. The engine gives it a soft dark edge
+//   zero: for what moves, its own (0, 0, 0): placed((0, 0, 0)) inside a place, or its middle. Then the strokes go with it
+export material Marked (c: Ink, pen: Marker = marker(), zero: vec3 = (0, 0, 0)) {
+  ink = sheet; traits = [.even, .steady, .casts, .nocrease]; gap = 0; paint = marked(c, pen, zero)
+}
+// the same without any edge: for `pen_lines`, or for colour that has no outline
+export material Filled (c: Ink, pen: Marker = marker(), zero: vec3 = (0, 0, 0)) {
+  ink = sheet; traits = [.even, .steady, .casts, .nocrease, .noedge]; gap = 0; paint = marked(c, pen, zero)
+}
+
+// ---- outlines ----
+fn near_at(x, y: int) -> float = 1 / distance_at(x, y)               // even over a flat face, so it bends only at folds
+// the finished picture with a line round everything, for `pass lines[x, y]() -> colour { return pen_lines(x, y) }`
+//   the pen says how: its tip, press and wide shape the line, its bleed feathers it and lets colour run past it
+//   paper: true makes the sky a bare sheet; c: the colour of the line; folds: 0 only outlines, 1 every edge, too
+export fn pen_lines(x, y: int, pen: Marker = marker(.fineliner), paper: bool = false, c: colour = sheet.shade,
+    folds: float = .7) -> colour {
+  let k = picture.unit; let bare = paper && distance_at(x, y) > 1e8
+  let wx = noise(x / (26 * k), y / (26 * k), 71) - .5; let wy = noise(x / (26 * k), y / (26 * k), 72) - .5
+  // paint does not keep to the lines: it runs over them by some of the bleed
+  let ax = x + int(round(16 * k * pen.bleed * wx)); let ay = y + int(round(16 * k * pen.bleed * wy))
+  var col = bare && distance_at(ax, ay) > 1e8
+    ? sheet.lit * (.985 + .03 * noise(x / (4 * k), y / (4 * k), 73))
+    : colour_at(ax, ay)
+  let press = pen.tip == .fine
+    ? .75 + .5 * noise(x / (30 * k), y / (30 * k), 74)
+    : .55 + .9 * noise(x / (42 * k), y / (42 * k), 74)
+  let l = (dot(sun, cam.right), -dot(sun, cam.up)); let to_sun = l / max(len(l), .001)
+  let feather = .6 * pen.bleed * (noise(x / (2.2 * k), y / (2.2 * k), 75) - .35)
+  let most = (pen.tip == .fine ? 1.0 : pen.tip == .bullet ? .42 : .55) * pen.wide * (.55 + .75 * pen.press)
+  let reach = int(ceil(most * k * .8 + 5 * k * pen.bleed)) + 1; let middle = near_at(x, y); var ink_ = 0.0
+  for d in 0..8 {
+    let dx = int(round(cos(45° * d))); let dy = int(round(sin(45° * d))); let step = hypot(dx, dy); let way = (dx, dy) / step
+    var before = near_at(x - dx, y - dy); var here = middle
+    for r in 0..reach {
+      let next = near_at(x + dx * (r + 1), y + dy * (r + 1)); let front = max(here, max(before, next))
+      let bend = abs(before + next - 2 * here) / (step * front)
+      if bend > .0007 {
+        let edge = abs(next - before) > .02 * front
+        if !edge && folds <= 0 { break }
+        let ahead = next > before                     // does the nearer thing lie ahead?
+        let out = ahead ? way * -1 : way              // from it to what is behind
+        var wide = most * press
+        if pen.tip == .chisel { wide *= .28 + .80 * abs(dot(out, (.77, -.64))) }          // held at 40°
+        if pen.tip == .brush {                        // heavy where no light comes from; a fold has no such side
+          wide *= edge ? .30 + .85 * smooth(.6, -.6, dot(out, to_sun)) : .85
+        }
+        if !edge { wide *= .55 }
+        if edge {                                     // a small thing gets a thin line
+          let lead = ahead ? 1 : -1; var thick = 0
+          let base = ahead ? r + 1 : -r; let near = near_at(x + dx * base, y + dy * base)
+          while thick < 6 {
+            let j = base + lead * int((thick + 1) * wide * k * .8 + 1)
+            if near_at(x + dx * j, y + dy * j) < .97 * near { break }
+            thick += 1
+          }
+          wide *= mix(.26, 1, smooth(1, 7, thick))
+        }
+        let half = wide * k / 2 + 5 * k * feather; let soft = 1 + 2.5 * k * pen.bleed
+        let cover = clamp((half - (r + .5) * step) / soft + .5, 0, 1) * min(1, wide * k)
+        ink_ = max(ink_, cover * (edge ? 1 : folds * smooth(.0006, .0022, bend)))
+        break
+      }
+      before = here; here = next
+    }
+  }
+  // a light hand lifts the pen here and there
+  let lift = smooth(.44 - .6 * pen.press, .56 - .6 * pen.press, noise(x / (55 * k), y / (55 * k), 76))
+  return mix(col, c, clamp(ink_ * lift * (.7 + .3 * pen.cover), 0, 1))
+}

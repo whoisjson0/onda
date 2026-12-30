@@ -106,7 +106,7 @@ sub names_in { # DECLARATION: what it says; two that say the same cannot both st
   $part =~ s/^\s*(?:$skip\s*)*(?:export\s+)?//;
   return "$1 $2" if $part =~ /^(shot|look|use)\s*("[^"]*"|\w+)/;
   return $1 if $part =~ /^(film|ground|scenery|world|casters|light|over)\b/;
-  my $named = qr/let|var|dial|fn|thing|struct|enum|mood|material/;
+  my $named = qr/let|var|dial|fn|thing|struct|enum|mood|material|pass/;
   $part =~ /^(?:$named)\s+(\w+(?:\s*,\s*\w+)*)/ ? split /\s*,\s*/, $1 : ();
 }
 sub within {

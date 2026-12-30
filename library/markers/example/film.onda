@@ -1,0 +1,54 @@
+// A street of eight houses, each coloured with another marker, and one pen that draws all the lines
+use markers
+film "Eight markers" { haze_range = Haze(near: 900, far: 9000, most: 0) }
+look day {
+  sky .98 .95 .89 | .98 .95 .89 | .97 .94 .88 | .97 .94 .88 | .97 .94 .88 | .97 .94 .88 | .97 .94 .88
+  sun 1 1 1; haze .97 .94 .88; under .22 .16 .24
+}
+let kinds: [Kind] = [.permanent, .alcohol, .watercolour, .acrylic, .fineliner, .brushpen, .highlighter, .chalk]
+let walls: [Ink] = [felt_red, felt_yellow, felt_blue, felt_orange, felt_violet, felt_green, felt_yellow, felt_red]
+let roofs: [Ink] = [felt_brown, felt_red, felt_violet, felt_blue, felt_brown, felt_grey, felt_green, felt_blue]
+let line_pen = marker(.brushpen, wide: 8)
+pass lines[x, y]() -> colour { return pen_lines(x, y, line_pen, paper: true) }
+
+fn gable(wide, high, up: float, kind: int) -> [vec2] {      // the front of a house: pointed, stepped or round
+  if kind == 0 { return both_sides([(0, high + up), (wide, high), (wide, 0)]) }
+  if kind == 1 {
+    return both_sides([(.3 * wide, high + up), (.3 * wide, high + .66 * up), (.6 * wide, high + .66 * up),
+      (.6 * wide, high + .33 * up), (wide, high + .33 * up), (wide, 0)])
+  }
+  return both_sides([(wide * sin(10° * i), high + up * cos(10° * i)) for i in 0..10] + [(wide, 0)])
+}
+thing house(x: float, i: int) {
+  let big = marker(kinds[i]); let small = marker(kinds[i], wide: big.wide * .5, press: .9)
+  let high = 6.4 + 2.6 * rnd(i, 1, 9); let up = 2.4 + rnd(i, 2, 9); let id = 40 * i; let front = (x, 0, 0)
+  box((x, high / 2, 3.2), (2.2, high / 2, 3), Filled(walls[i], big, id: id))
+  plate(front, gable(2.3, high, up, i % 3), -.25, .25, Filled(walls[i], big, id: id),
+    Filled(sheet, small, id: id + 1), axis: (0, 0, -1))
+  for side in [-1, 1] {
+    slab((x + side * 1.2, high + .42 * up, 3.2), (0, 0, 3.1), norm((side * 2.4, -.84 * up, 0)) * 1.5,
+      norm((side * .84 * up, 2.4, 0)) * .1, Filled(roofs[i], big, id: id + 2))
+  }
+  box((x - .9, high + .9 * up, 3.6), (.3, 1, .4), Filled(felt_brown, small, id: id + 3))
+  box((x + .9, .95, -.3), (.5, .95, .08), Filled(roofs[i], small, id: id + 4))
+  box((x + .9, .06, -.6), (.7, .1, .35), Filled(felt_grey, small, id: id + 5))
+  for row in 0..int(high / 2.1) { for k in [-1, 0, 1] {
+    if row == 0 && k == 1 { continue }
+    let p = (x + 1.35 * k, 1.5 + 2.1 * row, -.28)
+    box(p, (.36, .62, .06), Filled(sheet, small, id: id + 1))
+    box(p - (0, 0, .05), (.27, .52, .05), Filled(felt_blue, small, id: id + 6))
+    box(p - (0, .68, .1), (.48, .07, .14), Filled(sheet, small, id: id + 1))
+  } }
+}
+scenery {
+  box((0, -.5, 0), (21, .5, 7.6), Filled(felt_grey, marker(.alcohol, press: .4), id: 900))
+  for i in 0..8 { house(4.8 * i - 16.8, i) }
+  for i in 0..7 { let x = 4.8 * i - 14.4
+    revolve((x, 0, -4.6), [(.1, 0), (.09, 1.3)], Filled(felt_brown, marker(.permanent, wide: 6), id: 901), sides: 8)
+    lump((x, 2.1, -4.6), 1, Filled(felt_green, marker(kinds[i]), id: 910 + i), squash: 1.15, around: 20, down: 14)
+  }
+}
+shot "Down the street" 6s {
+  camera = Camera(from: (-26 ~> 4, 13, -36), to: (-3 ~> 3, 4.2, 0), angle: 27°)
+  sun = (-.6, .62, -.62); shadow_size = 40
+}
