@@ -189,7 +189,7 @@ typedef struct { // a field left out (0) gets the default in brackets
 } Material;
 
 // ---- colours for one time of day ------------------------------------------------
-#define ONDA_INKS 32
+#define ONDA_INKS 64
 typedef struct {
   V ink[ONDA_INKS][3];   // marker colours: lit, half, shade
   V band[7];             // sky, horizon to zenith
@@ -2517,7 +2517,7 @@ and an M1 or later; the refusal before macOS 15 was only imitated).
    needs another interface; wait until a film asks. The hut film draws its footpath as a kind of ground.
 3. **Only one ground**, a height for each x and z. Caves and overhangs must be built from shapes with a
    `hole`.
-4. **Numbers**: 60,000 powder puffs a frame (more are left out, with one warning), 254 materials, 32 inks,
+4. **Numbers**: 60,000 powder puffs a frame (more are left out, with one warning), 254 materials, 64 inks,
    part ids to 65535.
 5. **Marker sizes were tuned for one film.** Haze and the small shadow map can be set. Other constants, such as
    the 900 m of the big shadow map, cannot. Add a field when a second film needs it, not before.

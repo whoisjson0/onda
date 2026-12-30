@@ -19,7 +19,7 @@ export fn paint(f: Frame, var s: Spot, away: float) -> vec3 {
   s.haze = haze_share(f, m, away)
   var c = (0, 0, 0)
   if has_paint(m) { c = film_paint(f, &s) }
-  else { c = f.ink[(s.mat == GROUND ? ground_kind(f, s.p, s.n) : m.ink) & 31][s.tone] }
+  else { c = f.ink[(s.mat == GROUND ? ground_kind(f, s.p, s.n) : m.ink) & 63][s.tone] }
   c = film_light(f, s, c)
   return s.haze > 0 && s.glow == 0 ? mix(c, f.haze, s.haze) : c
 }

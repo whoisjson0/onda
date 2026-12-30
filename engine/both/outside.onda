@@ -45,7 +45,7 @@ extern struct FrameFlare { core, warm: vec3; size, turn: float }
 extern struct FrameFlash { dark, mid, light: vec3 }
 extern struct FrameFocus { amount, x, y: float; c: vec3 }
 extern struct Frame {
-  ink: [[vec3; 3]; 32]; haze: vec3; flare: FrameFlare; flash: FrameFlash; focus: FrameFocus
+  ink: [[vec3; 3]; 64]; haze: vec3; flare: FrameFlare; flash: FrameFlash; focus: FrameFocus
   scene: &Scene; plan: &Plan; cam: Cam; sky: Sky; sun, under, inside_light: vec3; inside, shadows: int
   t, sunline, sunline_rough, lit_from, half_from: float
 }

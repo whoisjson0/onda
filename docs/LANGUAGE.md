@@ -749,7 +749,7 @@ something else. The film needs neither the file nor ffmpeg for it afterwards. A 
 not: what the film draws is all in its code.
 
 A library that is there changes no stroke of the film. Only what the film reaches is in it, and only that
-counts for the 32 inks and 254 materials of a film.
+counts for the 64 inks and 254 materials of a film.
 
 **To write one**, put a folder with `.onda` files into `library/`. They see each other and the engine, and
 nothing of the film but its light, as `look`, and its land: `height(x, z)`, 0 if there is none, and
