@@ -36,7 +36,14 @@ HIDDEN_ void once_shot_(const Frame *f, bool is_new, bool in_moment); // is_new:
 #endif
 
 _Noreturn void fail(const Frame *f, const char *what); // the engine's, as the next two
-typedef struct { int w, h; float unit; float *near; uint32_t *tri; uint8_t *mat; V *colour; } Canvas;
+typedef struct { // to the last field as in engine/internal.h: with -flto the two are one variable for the C compiler
+  int w, h;
+  float unit, *near;
+  uint32_t *tri;
+  uint8_t *mat;
+  V *colour;
+  const Scene *scene;
+} Canvas;
 extern Canvas canvas;
 
 // ---- the structs of film.onda that onda.h does not have
@@ -133,6 +140,17 @@ HERE_ O_Shot the_shot_(void) {
 HERE_ L_Cam the_cams_(void) { return (L_Cam){(Cam *)F->plan->cam, COUNT(F->plan->cam), PART_}; }
 HERE_ O_Plan the_plan_(void) { return (O_Plan){the_cams_(), F->plan->mid, F->plan->zoom}; }
 HERE_ O_Picture the_picture_(void) { return (O_Picture){canvas.w, canvas.h, canvas.unit}; }
+
+// ---- outlines, for shapes.onda
+// The products of what two floats differ by fit into a double. So the sign is that of the true value, however the
+// compiler rounds: -ffast-math and fused multiply-add give corners in one line a little of either sign. A step a line,
+// for in one expression gcc may work it all out in float
+HERE_ float turn_left_(V2 a, V2 b, V2 c) {
+  double x = b.x, y = b.y, u = c.x, v = c.y;
+  x -= a.x; y -= a.y; u -= a.x; v -= a.y;
+  double left = x * v, right = y * u, turn = left - right;
+  return (float)turn;
+}
 
 // ---- looks
 HERE_ V vivid_(V c, float l) { // as in engine/looks.onda: half way between two looks colours turn grey

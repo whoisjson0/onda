@@ -457,7 +457,18 @@ def c_compilers(tmp):
     ccs = [[cc] for cc in ('clang', 'gcc') if shutil.which(cc)]     # clang's checkers are quicker
     if len(ccs) > 1 and 'clang' in run(tmp, 'gcc', '--version')[1].lower():
         ccs.pop()               # a Mac: both are one
-    return ccs or [['cc']]
+    # The first builds with the checkers. On Linux clang can be there without them: they are a package of their own
+    ccs = ccs or [['cc']]
+    with open(tmp + '/checkers.c', 'w') as file:
+        file.write('int main(void) { return 0; }\n')
+    said = ''
+    for cc in ccs:
+        status, why = run(tmp, *cc, *CHECKED, 'checkers.c', '-o', 'checkers')
+        if not status:
+            return [cc] + [other for other in ccs if other != cc]
+        said += why
+    cannot('no C compiler here has the checkers for memory and undefined C (Debian, Ubuntu: '
+           'libclang-rt-dev, or gcc):\n' + said)
 
 
 def set_up(tmp):                # all who are asked

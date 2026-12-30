@@ -1364,6 +1364,10 @@ fault can hide behind that, so look at new ones.
   farthest corner, since one just before the camera may lie millions of pixels away; `plane_between()` in
   `both/runs.onda` takes cross products instead of `aa * bb - ab * ab`; and an edge that two triangles share is
   cut at the near plane from the same end, so that both cut it alike. `early` films keep the older ways.
+- **Which side of a line?** A cross product of floats gets the wrong sign where three corners almost lie in one line, and
+  with `-ffast-math` and fused multiply-add even where they do. The window frames of `plate` lost their holes by that. So
+  `turn_left()` in `language/own/shapes.onda` is C (`onda-film.h`) and works in doubles, which hold the products of two
+  differences of floats without rounding: its sign is right in every build.
 - **A long thin triangle blurs places.** `Spot.local` comes from where the pixel lies in its triangle, and
   floats run out: on a strip .1 m wide about 100 m from the origin it was wrong by up to .001 m at 320 times
   its width and .006 m at 1000 times. A film that calls `tri()` or `quad()` with paint by place on something

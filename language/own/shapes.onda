@@ -310,7 +310,7 @@ export fn both_sides(half: [vec2]) -> [vec2] {   // an outline goes on: back aga
   for i in 0..half.count { let p = half[half.count - 1 - i]; if p.x != 0 { all += [(-p.x, p.y)] } }
   return all
 }
-fn turn_left(a, b, c: vec2) -> float = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+fn turn_left(a, b, c: vec2) -> float             // above 0: c lies left of the way from a to b; its sign is exact
 fn area_twice(rim: [vec2]) -> float =             // below 0 if it goes round the other way
   sum([turn_left(rim[0], p, rim[(i + 1) % rim.count]) for p, i in rim])
 fn wound_rim(rim: [vec2], outside: bool) -> [vec2] {                   // the material on its left
@@ -411,11 +411,15 @@ fn with_hole(ring, hole: [vec2]) -> [vec2] {      // one outline: a cut leads to
       if here >= eye.x && here < x { x = here; seen = p.x > q.x ? i : k }
     }
   }
-  let corner = ring[seen]; let hit = (x, eye.y); var least = 1e30
-  for p, i in ring {                              // corners that stand before it: the one nearest to the ray
-    let inside = corner.y > eye.y ? in_triangle(p, eye, hit, corner) : in_triangle(p, eye, corner, hit)
-    let lean = abs(p.y - eye.y) / max(p.x - eye.x, 1e-30)
-    if (inside || p == corner) && lean <= least && begins_inside(ring, i, eye) { least = lean; seen = i }
+  // corners that stand before it: the one nearest to the ray, and of several in one line the first. What lies behind
+  // the eye is not seen: if the corner is on the ray, too, the triangle is only a line, and that has no end
+  let corner = ring[seen]; let hit = (x, eye.y); let up = corner.y > eye.y
+  for p, i in ring {
+    if p.x < eye.x { continue }
+    let inside = up ? in_triangle(p, eye, hit, corner) : in_triangle(p, eye, corner, hit)
+    let best = ring[seen]; let off = up ? turn_left(eye, best, p) : turn_left(eye, p, best)
+    let nearer = off < 0 || (off == 0 && p.x <= best.x)
+    if (inside || p == corner) && nearer && begins_inside(ring, i, eye) { seen = i }
   }
   return ring[0..seen + 1] + hole[m..hole.count] + hole[0..m + 1] + ring[seen..ring.count]
 }
