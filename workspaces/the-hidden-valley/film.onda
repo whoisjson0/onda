@@ -1,0 +1,180 @@
+// The hidden valley: a green place between cliffs, with falling water and slender halls among old trees.
+// All of it is drawn with the markers of the library markers; the trees are those of arboreal.
+use wind
+use markers
+use arboreal
+film "The hidden valley" { haze_range = Haze(near: 120, far: 1100, most: .88); powder_ink = foam }
+ink meadow, rock, snow, ivory, slate, gilt, water, foam, cloak, traveller
+
+look evening {
+  meadow .78 .84 .34 | .30 .58 .32 | .07 .28 .34
+  rock   .88 .80 .70 | .56 .58 .66 | .26 .32 .52
+  snow     1   1 .97 | .86 .92 .98 | .56 .68 .88
+  ivory    1 .94 .78 | .92 .78 .72 | .54 .48 .68
+  slate  .50 .72 .66 | .28 .50 .56 | .14 .28 .44
+  gilt     1 .80 .38 | .84 .54 .30 | .46 .28 .36
+  water  .90 .98 .97 | .50 .80 .84 | .20 .50 .64
+  foam     1   1 .96 | .86 .94 .97 | .62 .76 .90
+  traveller .66 .46 .34 | .46 .30 .30 | .26 .18 .30
+  cloak  .62 .64 .66 | .42 .44 .54 | .24 .25 .40
+  sky      1 .90 .66 |   1 .86 .62 |   1 .88 .70 | .90 .90 .82 | .66 .84 .88 | .44 .72 .86 | .28 .56 .78
+  sun      1 .90 .64; haze .74 .85 .90; under .90 .62 .36
+}
+
+// ---- the land: a gorge from the camera to a wall of rock with mountains behind it
+fn river(z: float) -> float = 9 * sin(z * 1.35°) - 6 + .05 * z
+fn flat_at(x, z: float, c: vec2, inner, outer: float) -> float = smooth(outer, inner, len((x, z) - c))
+let terrace = (44, 66)                               // where the halls stand
+let upper = (80, 108)
+fn path(x: float) -> float = -47.6 + 1.1 * sin(12° * x) + .05 * (x + 16)              // trodden along the ledge
+let ledge = (-17, -52)                               // from where one looks
+ground { size = 4096
+  fn height(x, z: float) -> float {
+    let d = abs(x - river(z)); let far = smooth(230, 330, z)
+    let rough = noise(x / 23, z / 23, 1) - .5; let fine = noise(x / 7, z / 7, 2) - .5
+    var y = 24 * smooth(5, 48, d + 9 * rough) + 44 * smooth(62, 104, d + 26 * rough) + 7 * rough * smooth(6, 30, d) + 1.2 * fine
+    let steps = y / 13; let shelf = (floor(steps) + smooth(.35, .9, steps - floor(steps))) * 13     // the rock lies in beds
+    y = mix(y, shelf, .55 * smooth(30, 50, y))
+    y += far * (52 + 40 * noise(x / 60, 3, 4)) * smooth(8, 26, abs(x - 14) + 20 * smooth(330, 380, z))
+    let peaks = noise(x / 330 + 4, z / 330, 9); let teeth = noise(x / 90, z / 90, 10)
+    y += smooth(480, 1300, hypot(x, z)) * (60 + 720 * peaks * peaks + 130 * teeth)
+    y = mix(y, 31, flat_at(x, z, terrace, 24, 36)); y = mix(y, 47, flat_at(x, z, upper, 16, 25))
+    y = mix(y, 35 + 1.2 * rough + .3 * fine, flat_at(x, z, ledge, 17, 27))
+    return y
+  }
+  fn kind(p, n: vec3) -> Ink = p.y > 215 + 90 * (noise(p.x / 40, p.z / 40, 8) - .5) && n.y > .42 ? snow : n.y < .74 + .12 * noise(p.x / 5, p.z / 5, 7) || p.y > 170 || (abs(p.z - path(p.x)) < 1.15 + .5 * noise(p.x, p.z, 5) && len((p.x, p.z) - ledge) < 21) ? rock : meadow
+  fn lie(here: Ink) -> Lie = Lie(length: .02, plain: true)
+}
+let wash = marker(.watercolour, press: .72, bleed: .7, wide: 26)
+let felt = marker(.alcohol, press: .8, wide: 20)
+let pencil = marker(.fineliner, wide: 1.9)
+material Ground 1 { ink = meadow; traits = [.even, .steady]; plain = true; gap = 0
+  let c = kind(spot.p, spot.n); let q = spot.p              // rock in strokes that run down it, grass in level ones
+  paint = c != meadow ? marked_along(c, wash, q.y, abs(spot.n.x) > abs(spot.n.z) ? q.z : q.x, .6) : marked(c, wash) }
+fn on(x, z: float) -> vec3 = (x, height(x, z), z)
+
+// ---- water: strokes that run down with it
+material Fall 2 { ink = water; traits = [.even, .steady, .local, .nocrease, .noedge]; gap = 0
+  paint = marked_along(water, marker(.watercolour, tip: .brush, press: .55, wide: 15), spot.local.y - 9 * t, spot.local.x, .12) }
+material River 3 { ink = water; traits = [.even, .steady, .nocrease, .noedge]; gap = 0
+  paint = marked_along(water, marker(.watercolour, tip: .brush, press: .8, wide: 18), spot.p.z + 2.4 * t, spot.p.x - river(spot.p.z), .3) }
+thing falls(top: vec3, low, wide: float, face: vec3, id: int) {
+  let rows = 14; let side = norm(cross((0, 1, 0), face)); var ps: [vec3] = []; var marks: [vec3] = []; let tall = top.y - low
+  for j in 0..=rows { let u = j / (rows * 1.0); let out = face * (.05 * tall * sqrt(u) + .5 + .3 * sin(3 * u + id)); let w = wide * (.55 + .55 * u)
+    for k in -3..=3 { let e = k / 3.0 * w * (1 + .10 * sin(9 * u + 2 * k + id))
+      ps += [(top.x, top.y - tall * u, top.z) + out + side * e - face * (.18 * k * k)]; marks += [(e, tall * u, 0)] } }
+  mesh(6, ps, Fall(id: id), marks)
+  // single strokes of white and blue, that fall with it
+  for i in 0..int(34 * wide) { let s = 2 * rnd(i, id, 1) - 1; let c = t * (.16 + .10 * rnd(i, id, 2)) * 60 / tall + rnd(i, id, 3); let u = c - floor(c)
+    let w = wide * (.58 + .62 * u) * s; let long = (.04 + .07 * rnd(i, id, 4)) * tall; let y = top.y - tall * u * (.25 + .75 * u)
+    let p = (top.x, y, top.z) + face * (.05 * tall * sqrt(u) + .9) + side * w
+    line(p, (p.x, max(y - long * (.4 + u), low), p.z), .10 + .05 * wide * rnd(i, id, 5), i % 4 == 0 ? water.half : i % 9 == 0 ? water.shade : foam.lit, Pen(min: .8, taper: true)) }
+  for i in 0..8 { let a = t * .32 + i * .37 + id; let u = a - floor(a)
+    powder((top.x, low + 1 + .10 * tall * u, top.z) + face * (.06 * tall + 3 * u) + side * (wide * 1.5 * (rnd(i, id, 6) - .5)), (.035 * tall + .06 * tall * u) * (.8 + .06 * wide), .30 * (1 - u) * smooth(0, .2, u), i + 9 * id, turn: .4 * t) }
+}
+
+// ---- the halls: pointed arches on thin posts, roofs like folded leaves
+fn arch(wide, high: float, n: int = 9) -> [vec2] {   // a pointed one, its foot at 0
+  let half = [(wide * cos(75° * i / n) * (1 - .10 * sin(150° * i / n)), high + wide * 1.42 * sin(75° * i / n)) for i in 0..=n]
+  return [(-wide, 0), (wide, 0)] + half + [(-half[n - i].x, half[n - i].y) for i in 1..=n]
+}
+let stone = marker(.alcohol, press: .7, wide: 16)
+// a wall of arches from a to b
+thing arcade(a, b: vec3, bays: int, high: float, id: int) {
+  let way = b - a; let l = len(way); let n = norm(cross(way, (0, 1, 0))); let w = l / bays; let k = w * .40
+  let holes = [[(p.x + w * (i + .5) - l / 2, p.y + .02) for p in arch(k, high * .52)] for i in 0..bays]
+  let rim = [(-l / 2, 0), (l / 2, 0), (l / 2, high), (-l / 2, high)]
+  // plate lies in x and z of its own: stood up with its axis along n
+  plate((a + b) / 2, [(-p.x, p.y) for p in rim], -.16, .16, Marked(ivory, stone, id: 8 * id), Marked(ivory, stone, id: 8 * id), holes: [[(-p.x, p.y) for p in h] for h in holes], axis: n)
+  let up = (0, high + .12, 0); slab((a + b) / 2 + up, way / 2 * 1.02, (0, .16, 0), n * .34, Marked(gilt, stone, id: 8 * id + 1))
+}
+// its roof: two leaves that meet in a high ridge, their hems swung up at the ends
+thing leaf_roof(c, along: vec3, l, wide, high: float, id: int) {
+  let aside = norm(cross((0, 1, 0), along)); let rows = 12; var ps: [vec3] = []
+  for i in 0..=rows { let u = i / (rows * .5) - 1; let ridge = high * (1 + .34 * u * u * u * u); let e = 1 - .16 * u * u
+    for k in -5..=5 { let v = k / 5.0; let y = ridge * pow(1 - abs(v), 1.55) + .7 * high * .16 * v * v * u * u
+      ps += [c + along * (u * l * (1 + .12 * (1 - abs(v)))) + aside * (v * wide * e) + (0, y, 0)] } }
+  mesh(10, ps, Marked(slate, stone, id: 8 * (id) + 2))
+  line(c + along * (-1.12 * l) + (0, 1.34 * high, 0), c + along * (-1.2 * l) + (0, 1.75 * high, 0), .14, gilt.half, Pen(min: 1.5, taper: true))
+  line(c + along * (1.12 * l) + (0, 1.34 * high, 0), c + along * (1.2 * l) + (0, 1.75 * high, 0), .14, gilt.half, Pen(min: 1.5, taper: true))
+}
+thing hall(p: vec3, turn: float, l, wide, high: float, bays: int, id: int) {
+  let along = (cos(turn), 0, sin(turn)); let aside = (-sin(turn), 0, cos(turn)); let q = p + (0, .5, 0)
+  slab(p + (0, -1, 0), along * (l + .9), (0, 1.5, 0), aside * (wide + .9), Marked(ivory, stone, id: 8 * id))
+  for s in [-1, 1] { arcade(q + aside * (s * wide) - along * l, q + aside * (s * wide) + along * l, bays, high, id)
+    arcade(q + along * (s * l) - aside * wide, q + along * (s * l) + aside * wide, max(div(bays, 2), 1), high, id) }
+  leaf_roof(q + (0, high + .2, 0), along, l + .9, wide + 1.2, high * .95, id + 1)
+}
+thing spire(p: vec3, r, high: float, id: int) {
+  let h = high; revolve(p, [(r * 1.25, -3), (r * 1.2, .4), (r, 1), (r * .82, h * .5), (r * .86, h * .56), (r * 1.18, h * .585), (r * 1.18, h * .60)], Marked(ivory, stone, id: 8 * id), sides: 16)
+  for k in 0..8 { let a = 45° * k; let o = (cos(a), 0, sin(a)) * r * .98; box(p + o + (0, h * .66, 0), (.09 * r, h * .062, .09 * r), Marked(ivory, stone, id: 8 * id)) }
+  revolve(p, [(.5 * r, h * .60), (.5 * r, h * .72)], Marked(rock, stone, id: 8 * id + 3), sides: 10)
+  revolve(p, [(r * 1.55, h * .705), (r * 1.12, h * .735), (r * .62, h * .80), (r * .28, h * .89), (.02, h)], Marked(slate, stone, id: 8 * (id + 1) + 2), sides: 16)
+  line(p + (0, h, 0), p + (0, h * 1.07, 0), .12, gilt.lit, Pen(min: 1.4, taper: true))
+}
+// one leap over the gorge
+let from = (-27, 27.5, 26); let to_ = (32, 31.2, 47)
+fn deck(u: float) -> vec3 = mix(from, to_, u) + (0, 5.2 * (1 - (2 * u - 1) * (2 * u - 1)), 0)
+thing bridge() {
+  let n = 26; let way = norm(to_ - from); let aside = norm(cross((0, 1, 0), way))
+  for i in 0..n { let a = deck(i / 26.0); let b = deck((i + 1) / 26.0); let u = 2 * (i + .5) / 26 - 1; let deep = .45 + 3.6 * pow(abs(u), 2.4)
+    slab((a + b) / 2 - (0, deep, 0), (b - a) / 2 * 1.01, (0, deep, 0), aside * 1.5, Marked(ivory, stone, id: 8 * 90))
+    for s in [-1.4, 1.4] { let q = a + aside * s; box(q + (0, .55, 0), (.09, .55, .09), Marked(ivory, stone, id: 8 * 91))
+      line(q + (0, 1.15, 0), b + aside * s + (0, 1.15, 0), .16, ivory.half, Pen(min: 1.3)) } }
+}
+// a traveller in a hooded cloak, seen from behind; way: where to, from z towards x
+thing walker(p: vec3, tall: float, c: Ink, id: int, staff: bool = false) {
+  let cloth = marker(.alcohol, press: .8, wide: 9, way: 84°)
+  place (p, turn: 25° * (id % 3 - 1), size: tall) {
+    for x in [-.06, .06] { slab((x, .05, .02), (.04, 0, 0), (0, .08, 0), (0, 0, .07), Marked(rock, cloth, id: 8 * id + 6)) }
+    revolve((0, 0, 0), [(.19, .07), (.165, .26), (.145, .48), (.150, .60), (.158, .70), (.135, .765), (.06, .80)], Marked(c, cloth, placed((0, 0, 0)), id: 8 * id + 4), sides: 13)
+    lump((0, .885, .01), .082, Marked(c, cloth, placed((0, 0, 0)), id: 8 * id + 4), squash: 1.22, around: 11, down: 8)
+    lump((0, .945, -.055), .045, Marked(c, cloth, placed((0, 0, 0)), id: 8 * id + 4), squash: 1.5, turn: -35°, axis: (1, 0, 0))
+    lump((0, .62, -.15), .085, Marked(cloak, cloth, placed((0, 0, 0)), id: 8 * id + 5), squash: 1.25)
+  }
+  if staff { line(p + (.27 * tall, 0, .2), p + (.23 * tall, 1.2 * tall, .2), .055, arbor_bark.shade, Pen(min: 1.6)) }
+}
+let eye = (-12, 51, -82)
+// What stands before the halls stays below the line from the eye to their steps
+fn hides(p: vec3, tall: float) -> bool {
+  let far = p.z - eye.z; let u = far / (terrace.y - 16 - eye.z); if u >= 1 { return false }
+  let x = (p.x - eye.x) / far; return x > -.16 && x < .62 && p.y + tall > mix(eye.y, 27, u)
+}
+fn free(p: vec3) -> bool {
+  if abs(p.x - river(p.z)) < 8 || p.y > 150 { return false }
+  if len((p.x, p.z) - terrace - (-6, -9)) < 27 || len((p.x, p.z) - upper) < 14 || len((p.x, p.z) - ledge) < 16 { return false }
+  if ground_normal(p.x, p.z, 1.5).y < .55 || hides(p, 17) { return false }
+  let way = (to_.x - from.x, to_.z - from.z); let u = dot((p.x - from.x, p.z - from.z), way) / dot(way, way)
+  return u < -.1 || u > 1.1 || len((p.x, 0, p.z) - (deck(u).x, 0, deck(u).z)) > 7
+}
+let trees = marker(.alcohol, press: .75, wide: 24)
+let nib = marker(.fineliner)
+world {
+  for i in 0..46 { let z = -60 + 9 * i; let a = river(z); let b = river(z + 9)
+    quad((a - 7, 1.4, z), (a + 7, 1.4, z), (b + 7, 1.4, z + 9), (b - 7, 1.4, z + 9), (0, 1, 0), River(id: i)) }
+  falls((14, 88, 318), 4, 8, (0, 0, -1), 1)
+  falls((-44, 66, 150), 6, 4, norm((.75, 0, -.6)), 2); falls((-34, 76, 262), 6, 5, norm((.5, 0, -.8)), 3)
+  falls((25, 30.6, 49), 3, 2.6, norm((-.7, 0, -.6)), 4); falls((66, 76, 236), 6, 5, norm((-.5, 0, -.8)), 5)
+  // stone
+  hall(on(46, 62), 20°, 15, 7, 8, 7, 10); hall(on(33, 82), 96°, 8, 5, 6.6, 4, 14); hall(on(80, 107), 14°, 11, 5.5, 7, 6, 18)
+  spire(on(61, 76), 3.6, 44, 22); spire(on(27, 60), 2.3, 27, 26); spire(on(92, 100), 2.8, 34, 30); spire(on(48, 84), 2.4, 35, 34)
+  bridge(); for i in 0..5 { walker(deck(.26 + .05 * i) + (0, 0, .3 * (i % 2)), [2.1, 1.9, 1.3, 1.25, 1.35][i], cloak, 40 + i) }
+  // trees
+  forest((-56, 0, 70), 100, 250, 9, seed: 1, kinds: [.beech, .fir, .maple, .beech, .birch, .fir], pen: trees, nib: nib, near: .85, free: free)
+  forest((66, 0, 66), 110, 260, 9, seed: 2, kinds: [.beech, .cypress, .maple, .fir, .birch], pen: trees, nib: nib, near: .85, free: free)
+  forest((6, 0, 250), 280, 200, 12, seed: 3, kinds: [.fir, .fir, .beech, .pine], pen: trees, nib: nib, near: .8, free: free, under: 0)
+  for p, i in [(25, 52), (62, 58), (70, 100), (40, 94), (68, 70), (33, 71)] { arbor(on(p.x, p.y), i % 2 == 0 ? .cypress : .birch, height: 12 + 1.5 * i, seed: 60 + i, pen: trees, nib: nib, leaf: i % 2 == 0 ? [] : [arbor_gold, arbor_fresh]) }
+  // near
+  for i in 0..4 { let x = [-15, -17.2, -19, -20.4][i] + .42 * t               // on the path, one behind the other
+    walker(on(x, path(x) + [.1, -.3, .3, -.1][i]) + (0, .035 * abs(sin(200° * t + 70° * i)), 0), [2, 1.85, 1.3, 1.2][i], [cloak, traveller, arbor_deep, slate][i], 60 + i, staff: i == 0) }
+  arbor(on(-34, -46), .oak, height: 33, seed: 5, pen: trees, nib: nib, fall: .4)
+  arbor(on(17, -56), .birch, height: 19, seed: 9, pen: trees, nib: nib, leaf: [arbor_fresh, arbor_green], fall: .2)
+  for i in 0..46 { let x = -36 + 40 * rnd(i, 1, 8); let z = -62 + 20 * rnd(i, 2, 8)
+    if abs(z - path(x)) < 2.4 || (z < path(x) && x > -24 && x < -9) { continue }
+    shrub(on(x, z), [.fern, .fern, .bush, .blossom, .tussock, .fern][i % 6], size: [2.6, 3.2, 3.4, 3, 1.8, 2.4][i % 6], seed: i, pen: trees, nib: nib, flower: gilt) }
+}
+shot "The hidden valley" 10s {
+  look = evening; sun = (-.55, .46, -.62); clouds = true; shadow_size = 150; shadow_at = (14, 20, 40)
+  camera = Camera(from: eye + (0 ~> 3, 0, 0 ~> 4), to: (13, 34 ~> 30.5, 66), angle: 43°); wind = (mix(3, 19, smooth(3.2, 4, t) * smooth(9.5, 7, t)), 0, 3)
+  gusts = .5; wind_front = (-20, 40, 0)            // at 3 s a gust runs through the valley
+}

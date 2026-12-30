@@ -35,6 +35,7 @@ What stays C in the engine stays so on purpose (ENGINE.md section 7). Of the com
 | `workspaces/one-tide/` | the first film made in Onda alone (one shot of 24 s that loops, silent) |
 | `workspaces/the-turning-sky/` | a storm over a farm in Onda (one take of 1:58, silent): one wind, clouds, things that break |
 | `workspaces/to-the-sea/` | a river from its spring to the sea in Onda (one take of 5:06, silent): a whole day of light, a storm that breaks things, all waters |
+| `workspaces/the-hidden-valley/` | halls between waterfalls in Onda (one shot of 10 s, silent): the libraries `arboreal` and `markers`, a gust and its leaves |
 | `workspaces/ten-thousand-winters/` | in C: a valley from ice to ice (one take of 2:12.5 that loops, silent) |
 | `workspaces/the-long-way-out/` | in C: a space probe leaves the Earth (one take of 3:20, silent) |
 | `workspaces/the-squirrel-and-his-wonderous-forest/` | in C: a story in 11 shots (1:18, silent) |
