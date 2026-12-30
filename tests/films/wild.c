@@ -38,7 +38,7 @@ Film film;
 static Shot shots[4];
 static Look looks[3];
 static Material kinds[24];
-static Lie lies[32];
+static Lie lies[ONDA_INKS];
 static struct { int shape, inks; float high, often, bend; } land; // of the ground and the path
 
 static float height(float x, float z) {
