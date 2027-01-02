@@ -351,6 +351,7 @@ static void build_other(const char *engine) {
 }
 
 static int is_help(const char *s) { return !strcmp(s, "--help") || !strcmp(s, "-h"); }
+static int is_version(const char *s) { return !strcmp(s, "--version") || !strcmp(s, "-v"); }
 
 int main(int argc, char **argv) {
   signals_init();
@@ -359,6 +360,12 @@ int main(int argc, char **argv) {
   Rest a = {argv + 2, argc > 2 ? argc - 2 : 0, 0};
   if (!strcmp(command, "help") || is_help(command)) {
     help(!a.n ? "" : is_help(a.v[0]) ? "help" : a.v[0]);
+    return DONE;
+  }
+  if (is_version(command)) {
+    if (a.n)
+      fail(WRONG_USE, "\"%s\" is one argument too many. Write: onda --version", a.v[0]);
+    printf("onda %s\n", ONDA_VERSION);
     return DONE;
   }
   for (int i = 0; i < a.n && *command != '-'; i++)

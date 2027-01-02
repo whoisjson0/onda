@@ -54,6 +54,18 @@ A fault that no test sees gets a check of its own, in the same change.
 `CLAUDE.md` has the rules in full; it is written for agents, and is as useful to people. `docs/ENGINE.md`
 explains the engine and the command, `docs/COMPILER.md` the compiler, `docs/PLAN.md` what is open.
 
+## Versions
+
+`onda --version` says which Onda this is. The number stands in one place, `ONDA_VERSION` in `cli/cli.h`, and follows
+[semantic versioning](https://semver.org): MAJOR.MINOR.PATCH.
+
+- PATCH: faults are mended, and films need no change.
+- MINOR: something new, such as a command, an option, a library or a word of the language.
+- MAJOR: a film or a command line that worked has to be changed. Before 1.0.0 this raises MINOR instead.
+
+A release is a commit on `main` that changes the number, with the tag `v` and the number, such as `v0.1.0`.
+`install.sh --ref v0.1.0` then installs that one.
+
 ## Reporting a fault
 
 Open an issue on the Issues page of the repository. It needs:

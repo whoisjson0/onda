@@ -48,7 +48,8 @@ let commands = [
   Command("shots", "", "list the shots of the film: number, start, seconds, name", "onda shots", ""),
   Command("guide", "[PAGE]", "list the pages on how to make a film, or print one", "onda guide camera", ""),
   Command("help", "[COMMAND]", "show this, or what one command takes; so does onda COMMAND --help",
-    "onda help render", "")]
+    "onda help render", ""),
+  Command("--version", "", "say which version of Onda this is; so does onda -v", "onda --version", "")]
 
 struct Choice { name, value, what: text; of: text }                    // of: the commands, with a space between
 let choices_of = [
@@ -91,7 +92,7 @@ let of_window = "Keys in the window: space play or stop; left, right one picture
   the last change of a number."
 let of_conf = "Size, quality, engine and encoder come from onda.conf; an option changes them for one run."
 let last_lines = [of_ranges, of_window,
-  "All but new, guide and help work anywhere inside a workspace. What \
+  "All but new, guide, help and --version work anywhere inside a workspace. What \
   they make goes to its folder out/. {of_conf}",
   "A render that was stopped goes on where it was when you start it \
   again. Status: 0 done, 1 failed, 2 wrong use, \
