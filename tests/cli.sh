@@ -112,6 +112,11 @@ for command in new add render still sheet compare play live gif sound check expl
   check "$command stands in onda help" grep -q "^onda $command" help.txt
   run "help $command" 0 help $command; check "help $command is the same" cmp -s "$TMP/out" one.txt
 done
+version=$(sed -n 's/^#define ONDA_VERSION "\([^"]*\)".*/\1/p' "$REPO/cli/cli.h")
+check "the version is three numbers" grep -qxE '[0-9]+\.[0-9]+\.[0-9]+' <<< "$version"
+for option in --version -v; do run "$option" 0 $option; check "$option: the version" is "$(cat "$TMP/out")" "onda $version"; done
+check "--version stands in onda help" grep -q "^onda --version" help.txt
+wrong '"5" is one argument too many. Write: onda --version' --version 5
 wrong 'no command "rendr". There are: new, add, render, ' help rendr
 run "no command" 2; err "onda render"
 wrong 'no command "paint"' paint

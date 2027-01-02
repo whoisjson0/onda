@@ -7,6 +7,8 @@
 #include <stdio.h>
 #include <sys/types.h>
 
+#define ONDA_VERSION "0.1.0" // what onda --version says; when it changes: CONTRIBUTING.md, "Versions"
+
 // exit statuses; a run stopped by a signal ends with 128 + its number, 130 for Ctrl-C
 enum { DONE = 0, FAILED = 1, WRONG_USE = 2, NO_WINDOW = 3 };
 

@@ -1446,6 +1446,7 @@ onda add [NAME | FOLDER | PICTURE]... [--replace] [--cut] [--name N]
 onda new library -n NAME
 onda guide [PAGE]
 onda help [COMMAND]        # or: onda COMMAND --help
+onda --version             # or: onda -v
 ```
 
 `TIME` is seconds or `minutes:seconds`, such as `1:18.5`. Options override `onda.conf` for one run. Shots
